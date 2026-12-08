@@ -62,3 +62,37 @@ test('自动投放配置：GET /api/settings 必须回传三个顶层字段', ()
         assert.ok(block.includes(`${field}:`), `GET /api/settings 漏了 ${field}`);
     }
 });
+
+test('自动投放：getter 把字符串白名单归一化为数字，杜绝 Set.has 类型不匹配', () => {
+    // 2026-12-08 线上 15 次 no_item 的根因：DTO 的 itemId 是字符串，
+    // toNum 对字符串原样返回 → usableIds 是字符串集合，与数字白名单 Set.has 严格匹配必然 false。
+    const cfg = store.getFriendItemAutoPlaceConfig('__test_string_ids__');
+    assert.deepEqual(cfg.gids, []);
+    assert.deepEqual(cfg.itemIds, []);
+
+    const snapshot = store.applyConfigSnapshot({
+        friendItemAutoPlaceGids: ['1246388440', 111],
+        friendItemAutoPlaceItemIds: ['6011', '6012', 6001],
+    }, { accountId: '__test_string_ids__', persist: false });
+    assert.deepEqual(snapshot.friendItemAutoPlaceGids, [1246388440, 111]);
+    assert.deepEqual(snapshot.friendItemAutoPlaceItemIds, [6011, 6012, 6001]);
+
+    const normalized = store.getFriendItemAutoPlaceConfig('__test_string_ids__');
+    assert.ok(normalized.itemIds.every(id => typeof id === 'number'), 'getter 必须返回数字 id');
+    assert.ok(normalized.gids.every(gid => typeof gid === 'number'), 'getter 必须返回数字 gid');
+});
+
+test('自动投放：scheduler 必须用 Number() 归一化 DTO 的 itemId（字符串）后再 Set.has', () => {
+    // toNum("6011") === "6011"（string），裸用会让 usableIds 变成字符串集合。
+    const { toNum } = require('../dist/utils/utils');
+    assert.equal(toNum('6011'), '6011');
+    const bad = new Set(['6011'].map(id => toNum(id)));
+    assert.equal(bad.has(6011), false, '裸 toNum 的字符串集合匹配不上数字，正是线上 no_item 的成因');
+    const good = new Set(['6011'].map(id => Number(toNum(id))));
+    assert.equal(good.has(6011), true, 'Number() 归一化后才能命中数字白名单');
+
+    // 静态锁住 scheduler 的修复点，防止以后有人改回裸 toNum。
+    const src = fs.readFileSync(path.join(__dirname, '../src/services/friend/scheduler.ts'), 'utf8');
+    assert.match(src, /\.map\(\(item: any\) => Number\(toNum\(item\?\.itemId\)\)\)/,
+        'scheduler 的 usableIds 必须用 Number(toNum(...)) 归一化');
+});

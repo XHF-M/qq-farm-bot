@@ -506,9 +506,16 @@ function getFriendItemAutoPlaceConfig(accountId?: unknown): {
     intervalMinutes: number;
 } {
     const cfg = getAccountConfigSnapshot(accountId);
+    // 前端白名单可能以字符串形式落库（如 ["6011"]），而背包 usableIds 是数字集合，
+    // Set.has 严格匹配会失败。getter 统一归一化为 number，杜绝类型漂移。
+    const normalizeIds = (value: unknown): number[] => (
+        Array.isArray(value)
+            ? value.map(Number).filter(n => Number.isSafeInteger(n) && n > 0)
+            : []
+    );
     return {
-        gids: [...(cfg.friendItemAutoPlaceGids || [])],
-        itemIds: [...(cfg.friendItemAutoPlaceItemIds || [])],
+        gids: normalizeIds(cfg.friendItemAutoPlaceGids),
+        itemIds: normalizeIds(cfg.friendItemAutoPlaceItemIds),
         intervalMinutes: Math.max(1, Math.min(1440, Number(cfg.friendItemAutoPlaceIntervalMinutes) || 30)),
     };
 }

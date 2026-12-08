@@ -324,10 +324,13 @@ async function runFriendItemAutoPlacement(friends: any[]): Promise<void> {
         const { getFriendInteractionItems, useFriendFarmInteractionItem } = require('../friend-interaction-items');
         // 服务端清单决定「哪些道具现在确实可投好友农场」，避免配置里写了过期/无库存的 id。
         const inventory: any = await getFriendInteractionItems();
+        // DTO 的 itemId 是 String(itemId)（int64 序列化），而 toNum 对字符串原样返回，
+        // 直接用 toNum 会得到字符串集合 → 与数字白名单 Set.has 严格匹配失败（no_item）。
+        // 这里显式 Number() 归一化为 number，Long 经 toNum 先转 number 再进 Number 也安全。
         const usableIds: Set<number> = new Set((Array.isArray(inventory?.items) ? inventory.items : [])
             .filter((item: any) => item?.targetKind === 'farm')
-            .map((item: any) => toNum(item?.itemId))
-            .filter((id: number) => id > 0));
+            .map((item: any) => Number(toNum(item?.itemId)))
+            .filter((id: number) => Number.isSafeInteger(id) && id > 0));
         const itemIds: number[] = cfg.itemIds.filter((id: number) => usableIds.has(id));
         if (itemIds.length === 0) {
             log('好友', '自动投放：背包里没有配置的可投放道具', {
