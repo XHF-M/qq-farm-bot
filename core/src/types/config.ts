@@ -41,6 +41,14 @@ export interface AutomationConfig extends RanchAutomationConfig {
   mystery_shop_allow_diamond: boolean;
   mystery_shop_arrival_notify: boolean;
   mystery_shop_purchase_notify: boolean;
+  /** 稀有商店：每日自动购买当前 4 格货架里可负担的稀有种子，默认关闭。不做看广告刷新换架。 */
+  rare_shop_auto_buy: boolean;
+  /** 稀有商店自动购买是否允许花金币，默认允许。 */
+  rare_shop_allow_gold: boolean;
+  /** 稀有商店自动购买是否允许花钻石，默认关闭（保守）。 */
+  rare_shop_allow_diamond: boolean;
+  /** 稀有商店自动购买成功后是否推送提醒，默认关闭。 */
+  rare_shop_purchase_notify: boolean;
   sell: boolean;
   fertilizer: FertilizerMode;
   fertilizer_multi_season: boolean;

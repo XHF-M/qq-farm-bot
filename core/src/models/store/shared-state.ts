@@ -75,6 +75,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         mystery_shop_allow_diamond: false,
         mystery_shop_arrival_notify: false,
         mystery_shop_purchase_notify: false,
+        // 稀有商店自动化：会花真实货币的动作，保守默认全部关闭；
+        // 允许金币是「开关已开」后的口径，钻石必须显式打开。
+        rare_shop_auto_buy: false,
+        rare_shop_allow_gold: true,
+        rare_shop_allow_diamond: false,
+        rare_shop_purchase_notify: false,
         sell: true,
         fertilizer: 'none',
         fertilizer_multi_season: true,

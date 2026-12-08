@@ -15,6 +15,16 @@ const ERROR_MESSAGES: Record<string, string> = {
     INVALID_MYSTERY_NPC_ID: '神秘商人信息无效，请刷新后重试',
     MYSTERY_OFFER_STALE: '神秘商人货品已变化，请刷新后重试',
     MYSTERY_PURCHASE_NOT_CONFIRMED: '购买结果未确认，请刷新后查看',
+    INVALID_RARE_SHOP_SLOT: '货架位无效，请重新读取后重试',
+    INVALID_RARE_SHOP_COUNT: '购买数量必须是有效的正整数',
+    RARE_SHOP_SLOT_STALE: '稀有种子已变化，请重新读取后重试',
+    RARE_SHOP_SLOT_UNAVAILABLE: '该稀有种子当前不可购买',
+    RARE_SHOP_PRICE_CHANGED: '价格或币种已变化，请重新读取后确认',
+    RARE_SHOP_BALANCE_UNAVAILABLE: '货币余额未确认，请重新读取后重试',
+    RARE_SHOP_LIMIT_EXCEEDED: '超过该稀有种子剩余可买数量',
+    RARE_SHOP_SOLD_OUT: '该稀有种子已售罄',
+    RARE_SHOP_SLOT_INVALID: '货架数据不完整，请重新读取后重试',
+    RARE_SHOP_BUY_MISMATCH: '购买结果与货架不符，请打开背包确认',
 };
 
 function friendlyError(error: any): { code: string; message: string } {
@@ -115,6 +125,14 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/mystery-shop/purchase', withAccount((accountId: string, req: Request) => (
         ctx.provider.purchaseMysteryOffer(accountId, req.body?.npcId)
+    )));
+
+    // 稀有商店（shop_id=8）：只提供读取货架与按位购买。
+    // 「看广告刷新换架」不做——服务端只认手机端真实播放的广告回执，协议端无法代看；
+    // 面板「重新读取」复用 GET /api/rare-shop 同步游戏内换架后的最新货架。
+    app.get('/api/rare-shop', withAccount((accountId: string) => ctx.provider.getRareShop(accountId)));
+    app.post('/api/rare-shop/purchase', withAccount((accountId: string, req: Request) => (
+        ctx.provider.purchaseRareShop(accountId, req.body?.index, req.body?.count, req.body?.expected)
     )));
 }
 

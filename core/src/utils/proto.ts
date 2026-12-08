@@ -160,6 +160,11 @@ async function loadProto(): Promise<void> {
     types.ShopInfoReply = root.lookupType('gamepb.shoppb.ShopInfoReply');
     types.BuyGoodsRequest = root.lookupType('gamepb.shoppb.BuyGoodsRequest');
     types.BuyGoodsReply = root.lookupType('gamepb.shoppb.BuyGoodsReply');
+    // 稀有商店（shop_id=8）：读取 4 格轮换货架 + 按位购买
+    types.RefreshShopInfoRequest = root.lookupType('gamepb.shoppb.RefreshShopInfoRequest');
+    types.RefreshShopInfoReply = root.lookupType('gamepb.shoppb.RefreshShopInfoReply');
+    types.RefreshShopBuyRequest = root.lookupType('gamepb.shoppb.RefreshShopBuyRequest');
+    types.RefreshShopBuyReply = root.lookupType('gamepb.shoppb.RefreshShopBuyReply');
     types.GetMonthCardInfosRequest = root.lookupType('gamepb.mallpb.GetMonthCardInfosRequest');
     types.GetMonthCardInfosReply = root.lookupType('gamepb.mallpb.GetMonthCardInfosReply');
     types.ClaimMonthCardRewardRequest = root.lookupType('gamepb.mallpb.ClaimMonthCardRewardRequest');

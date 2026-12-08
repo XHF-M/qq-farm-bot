@@ -63,18 +63,46 @@ export interface MysteryShopDto {
   }
 }
 
+/** 稀有商店（shop_id=8）四格轮换货架中的一格 */
+export interface RareShopSlotDto {
+  index: number
+  reward: CommerceItemDto
+  price: CommerceItemDto & { balance: number | null }
+  remaining: number
+  totalLimit: number
+  boughtCount: number
+  discountText: string
+  isDiscounted: boolean
+  status: 'available' | 'soldout' | 'insufficient' | 'unavailable'
+  available: boolean
+  affordable: boolean | null
+}
+
+export interface RareShopDto {
+  shopId: number
+  serverTime: number
+  nextRefreshTime: number
+  adRemaining: number
+  currencies: Array<CommerceItemDto & { balanceKnown: boolean }>
+  goods: RareShopSlotDto[]
+}
+
 export const useCommerceStore = defineStore('commerce', () => {
   const mall = ref<MallCatalogDto | null>(null)
   const mystery = ref<MysteryShopDto | null>(null)
+  const rare = ref<RareShopDto | null>(null)
   const mallLoading = ref(false)
   const mysteryLoading = ref(false)
+  const rareLoading = ref(false)
   const mysteryPurchasing = ref(false)
+  const rarePurchasingIndex = ref<number | null>(null)
   const purchasingGoodsId = ref<number | null>(null)
   const error = ref('')
   const notice = ref('')
   let requestVersion = 0
   let mallAccountId = ''
   let mysteryAccountId = ''
+  let rareAccountId = ''
 
   function isCurrent(version: number, accountId: string) {
     return version === requestVersion && String(localStorage.getItem('current_account_id') || '') === accountId
@@ -89,12 +117,16 @@ export const useCommerceStore = defineStore('commerce', () => {
     requestVersion++
     mall.value = null
     mystery.value = null
+    rare.value = null
     mallAccountId = ''
     mysteryAccountId = ''
+    rareAccountId = ''
     mallLoading.value = false
     mysteryLoading.value = false
+    rareLoading.value = false
     purchasingGoodsId.value = null
     mysteryPurchasing.value = false
+    rarePurchasingIndex.value = null
     clearMessages()
   }
 
@@ -285,12 +317,92 @@ export const useCommerceStore = defineStore('commerce', () => {
     }
   }
 
+  /** 读取稀有商店货架。「重新读取」也复用这个方法（协议端不支持看广告换架）。 */
+  async function fetchRare(accountId: string) {
+    const id = String(accountId || '').trim()
+    if (!id) {
+      reset()
+      return
+    }
+    const version = ++requestVersion
+    if (rareAccountId !== id)
+      rare.value = null
+    rareAccountId = id
+    rareLoading.value = true
+    mallLoading.value = false
+    mysteryLoading.value = false
+    clearMessages()
+    try {
+      const response = await api.get('/api/rare-shop', {
+        headers: { 'x-account-id': id },
+        skipErrorToast: true,
+      } as any)
+      if (!isCurrent(version, id))
+        return
+      if (!response.data?.ok)
+        throw new Error(getApiErrorMessage(response.data, '稀有商店加载失败'))
+      rare.value = response.data.data as RareShopDto
+    }
+    catch (cause: any) {
+      if (!isCurrent(version, id))
+        return
+      error.value = getApiErrorMessage(cause, '稀有商店加载失败')
+    }
+    finally {
+      if (isCurrent(version, id))
+        rareLoading.value = false
+    }
+  }
+
+  async function purchaseRare(accountId: string, slot: RareShopSlotDto, count: number) {
+    const id = String(accountId || '').trim()
+    if (!id || rarePurchasingIndex.value !== null)
+      return false
+    rarePurchasingIndex.value = slot.index
+    clearMessages()
+    try {
+      const response = await api.post('/api/rare-shop/purchase', {
+        index: slot.index,
+        count,
+        expected: {
+          itemId: slot.reward.id,
+          priceId: slot.price.id,
+          price: slot.price.count,
+        },
+      }, {
+        headers: { 'x-account-id': id },
+        skipErrorToast: true,
+      } as any)
+      if (!response.data?.ok)
+        throw new Error(getApiErrorMessage(response.data, '购买失败'))
+      if (String(localStorage.getItem('current_account_id') || '') !== id)
+        return false
+      const catalog = response.data.data.catalog as RareShopDto | null
+      if (catalog)
+        rare.value = catalog
+      const reward = response.data.data.purchase?.reward as CommerceItemDto | undefined
+      notice.value = reward ? `购买成功：获得 ${reward.name} x${reward.count}` : '购买成功'
+      return true
+    }
+    catch (cause: any) {
+      if (String(localStorage.getItem('current_account_id') || '') === id)
+        error.value = getApiErrorMessage(cause, '购买失败')
+      return false
+    }
+    finally {
+      rarePurchasingIndex.value = null
+    }
+  }
+
   return {
     mall,
     mystery,
+    rare,
     mallLoading,
     mysteryLoading,
+    rareLoading,
     mysteryPurchasing,
+    rarePurchasingIndex,
     purchasingGoodsId,
     error,
     notice,
@@ -300,5 +412,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     purchaseMall,
     fetchMystery,
     purchaseMystery,
+    fetchRare,
+    purchaseRare,
   }
 })

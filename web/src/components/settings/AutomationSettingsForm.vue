@@ -74,14 +74,24 @@ function toNumber(value: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
+// 好友候选是「自动投放道具」的下拉数据源：离线时读缓存（账号未启动也能看到），
+// 连上后再实时拉取。两者不能同时调用——fetchFriends 会递增 sequence 并覆盖缓存结果。
+// 此前 Settings.vue 没传 accountId/connected，导致列表永远为空。
+function loadFriendOptions(accountId: string, connected: boolean) {
+  if (!accountId)
+    return
+  if (connected)
+    void friendStore.fetchFriends(accountId)
+  else
+    void friendStore.fetchFriendsCache(accountId)
+}
+
 onMounted(() => {
-  if (props.accountId && props.connected)
-    void friendStore.fetchFriends(props.accountId)
+  loadFriendOptions(String(props.accountId || ''), props.connected)
 })
 
 watch(() => [props.accountId, props.connected], ([accountId, connected]) => {
-  if (accountId && connected)
-    void friendStore.fetchFriends(String(accountId))
+  loadFriendOptions(String(accountId || ''), Boolean(connected))
 })
 
 const ripeningOnly = computed(() => ['normal_ripen', 'organic_ripen'].includes(settings.value.automation.fertilizer ?? 'none'))
@@ -663,6 +673,60 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
           <p v-else class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             到货提醒可单独开启；购买提醒需先打开自动购买。
           </p>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-900/25 dark:text-amber-400">
+              <span class="i-carbon-star text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                稀有商店
+              </h4>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                每日自动购买当前货架上的稀有种子（默认关闭）
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.rare_shop_auto_buy" class="automation-setting-item" label="自动购买" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch
+                v-model="settings.automation.rare_shop_purchase_notify"
+                class="automation-setting-item"
+                label="购买提醒"
+                :disabled="!settings.automation.rare_shop_auto_buy"
+              />
+            </div>
+          </div>
+
+          <div v-if="settings.automation.rare_shop_auto_buy" class="mt-3 rounded-lg bg-gray-50 p-3 space-y-3 dark:bg-gray-800/60">
+            <div class="text-sm text-gray-800 font-medium dark:text-gray-200">
+              允许使用的货币
+            </div>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.rare_shop_allow_gold" class="automation-setting-item" label="金币" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.rare_shop_allow_diamond" class="automation-setting-item" label="钻石" />
+              </div>
+            </div>
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              每天只买一轮：同一格货架当天买过不会重复买；余额不足会自动按可买数量购买。
+              钻石默认关闭，开启前请确认余额。
+            </p>
+          </div>
+          <div class="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-gray-600 dark:border-amber-800/50 dark:bg-amber-900/15 dark:text-gray-300">
+            <span class="i-carbon-warning-alt mt-0.5 shrink-0 text-sm text-amber-600 dark:text-amber-400" />
+            <span>
+              <strong class="text-gray-900 font-semibold dark:text-gray-100">看广告换架不支持</strong>：服务端只认手机端真实播放的广告回执，本工具无法代看。需要换架时请在游戏内看完广告，回来在「游戏商城 → 稀有」点「重新读取」同步最新货架；自动购买不受影响。
+            </span>
+          </div>
         </section>
 
         <section class="farm-card rounded-2xl p-4">

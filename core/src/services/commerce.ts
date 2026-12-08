@@ -4,6 +4,7 @@ const { getItemById, getItemImageById, getShopGoodsById } = require('../config/g
 const { getServerTimeSec, toNum } = require('../utils/utils');
 const mallService = require('./mall');
 const mysteryShopService = require('./mystery-shop');
+const rareShopService = require('./rare-shop');
 
 let purchaseTail: Promise<void> = Promise.resolve();
 
@@ -367,6 +368,91 @@ async function purchaseMysteryOffer(npcIdInput: unknown): Promise<any> {
     });
 }
 
+// 商店 shop_id=8 是游戏内「稀有」页签：4 格轮换货架。
+// 本项目不做「看广告刷新换架」（服务端只认手机端真实播放的广告回执，协议端做不到），
+// 面板上的「重新读取」就是再调一次本函数，同步游戏内换架后的最新货架。
+async function getRareShop(): Promise<any> {
+    const info = await rareShopService.getShopInfo();
+    const currencyIds: number[] = Array.from(new Set<number>(info.goods
+        .map((goods: any) => Math.max(0, toNum(goods.priceId)))
+        .filter((id: number) => id > 0)));
+    const balances = await currencyBalances(currencyIds);
+    return {
+        shopId: rareShopService.RARE_SHOP_ID,
+        serverTime: getServerTimeSec() * 1000,
+        nextRefreshTime: Math.max(0, info.nextRefreshTime) * 1000,
+        adRemaining: Math.max(0, info.adRemaining),
+        currencies: currencyIds.map(id => ({ ...itemDto({ id, count: balances[String(id)] || 0 }), balanceKnown: Object.hasOwn(balances, String(id)) })),
+        goods: info.goods.map((goods: any) => {
+            // 每次购买固定获得 1 颗种子；item_count 是剩余可买颗数，bought_count 是限购总颗数。
+            const reward = itemDto({ id: goods.itemId, count: 1 });
+            const price = {
+                ...itemDto({ id: goods.priceId, count: goods.price }),
+                balance: Object.hasOwn(balances, String(goods.priceId)) ? balances[String(goods.priceId)] : null,
+            };
+            const remaining = Math.max(0, toNum(goods.remaining));
+            const totalLimit = Math.max(0, toNum(goods.totalLimit)) || remaining;
+            const boughtCount = Math.max(0, totalLimit - remaining);
+            const valid = reward.id > 0 && goods.priceId > 0 && Number.isSafeInteger(goods.price) && goods.price >= 0;
+            const status = !valid ? 'unavailable'
+                : remaining <= 0 ? 'soldout'
+                    : price.balance !== null && price.balance < goods.price ? 'insufficient' : 'available';
+            const discount = String(goods.discount || '').trim();
+            const discountNumber = Number(discount);
+            return {
+                index: goods.index,
+                reward,
+                price,
+                remaining,
+                totalLimit,
+                boughtCount,
+                discountText: Number.isFinite(discountNumber) && discountNumber > 0 && discountNumber < 10 ? `${discountNumber}折` : '',
+                isDiscounted: Number.isFinite(discountNumber) && discountNumber > 0 && discountNumber < 10,
+                status,
+                available: status === 'available',
+                affordable: price.balance === null ? null : price.balance >= goods.price,
+            };
+        }),
+    };
+}
+
+async function purchaseRareShop(indexInput: unknown, countInput: unknown, expected?: any): Promise<any> {
+    const index = positiveInteger(indexInput, 'INVALID_RARE_SHOP_SLOT', 'index');
+    const count = positiveInteger(countInput, 'INVALID_RARE_SHOP_COUNT', 'count');
+    if (count > 999) throw businessError('INVALID_RARE_SHOP_COUNT', '购买数量超过上限');
+
+    return serializePurchase(async () => {
+        const before = await getRareShop();
+        const slot = before.goods.find((entry: any) => entry.index === index);
+        if (!slot) throw businessError('RARE_SHOP_SLOT_STALE', '货架已变化，请重新读取后重试');
+        if (!slot.available) throw businessError('RARE_SHOP_SLOT_UNAVAILABLE', '该稀有种子当前不可购买');
+        if (slot.remaining <= 0) throw businessError('RARE_SHOP_SOLD_OUT', '该稀有种子已售罄');
+        if (count > slot.remaining) throw businessError('RARE_SHOP_LIMIT_EXCEEDED', `该稀有种子仅剩 ${slot.remaining} 颗`);
+        if (slot.price.balance === null) throw businessError('RARE_SHOP_BALANCE_UNAVAILABLE', '货币余额未确认，请重新读取后重试');
+        const amount = slot.price.count * count;
+        if (!Number.isSafeInteger(amount)) throw businessError('INVALID_RARE_SHOP_COUNT', '购买数量无效');
+        if (slot.price.balance < amount) throw businessError('INSUFFICIENT_BALANCE', `${slot.price.name}余额不足`);
+
+        const reply = await rareShopService.buySlot(index, count, expected || {
+            itemId: slot.reward.id,
+            priceId: slot.price.id,
+            price: slot.price.count,
+        });
+        let catalog = null;
+        try { catalog = await getRareShop(); } catch {}
+        return {
+            purchase: {
+                index,
+                count,
+                reward: itemDto({ id: reply.itemId, count: reply.itemCount }),
+                cost: itemDto({ id: reply.costId, count: reply.costCount }),
+            },
+            catalog,
+            refreshRequired: !catalog,
+        };
+    });
+}
+
 module.exports = {
     getPropsShop,
     purchaseProps,
@@ -374,4 +460,6 @@ module.exports = {
     purchaseMallProduct,
     getMysteryShop,
     purchaseMysteryOffer,
+    getRareShop,
+    purchaseRareShop,
 };

@@ -928,6 +928,10 @@ const localAutomationSettings = ref({
     mystery_shop_allow_diamond: false,
     mystery_shop_arrival_notify: false,
     mystery_shop_purchase_notify: false,
+    rare_shop_auto_buy: false,
+    rare_shop_allow_gold: true,
+    rare_shop_allow_diamond: false,
+    rare_shop_purchase_notify: false,
     fertilizer: 'none',
     skip_own_weed_bug: false,
     skip_auto_social_cleanup: false,
@@ -990,6 +994,10 @@ function syncLocalAutomationSettings() {
         mystery_shop_allow_diamond: false,
         mystery_shop_arrival_notify: false,
         mystery_shop_purchase_notify: false,
+        rare_shop_auto_buy: false,
+        rare_shop_allow_gold: true,
+        rare_shop_allow_diamond: false,
+        rare_shop_purchase_notify: false,
         fertilizer: 'none',
         skip_own_weed_bug: false,
         skip_auto_social_cleanup: false,
@@ -1025,6 +1033,10 @@ function syncLocalAutomationSettings() {
         mystery_shop_allow_diamond: false,
         mystery_shop_arrival_notify: false,
         mystery_shop_purchase_notify: false,
+        rare_shop_auto_buy: false,
+        rare_shop_allow_gold: true,
+        rare_shop_allow_diamond: false,
+        rare_shop_purchase_notify: false,
         fertilizer: 'none',
         skip_own_weed_bug: false,
         skip_auto_social_cleanup: false,
@@ -2200,6 +2212,8 @@ onBeforeUnmount(() => {
             v-model="localAutomationSettings"
             :saving="automationSaving"
             :in-ranch="inRanch"
+            :account-id="String(currentAccountId ?? '')"
+            :connected="String(runtimeStatus?.accountId || '') === String(currentAccountId) && runtimeStatus?.connection?.connected === true"
             :fertilizer-land-type-options="fertilizerLandTypeOptions"
             :fertilizer-options="fertilizerOptions"
             @save="saveAutomationSettings"

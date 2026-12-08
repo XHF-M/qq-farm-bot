@@ -104,15 +104,16 @@ test('图鉴与物品静态表收录新条目，且不覆盖既有热更条目',
     assert.equal(sweetPotato.layer, 26);
 });
 
-test('新物品图标按已有贴图降级，缺口显式可见', () => {
-    // 2165/101627/204013 的官方图标在 mainscene 的 gui texture 里，
-    // 本仓库只抓了 seed_images 一套图，所以：
-    //   101627 福气金豆礼包 icon_res=pack_13，与 100013 新春种子包是同一个官方图标 → 复用直出；
-    //   2165 金魔方头像框、204013 七彩花弦 暂无本地图标 → 返回空串，前端走 @error 占位图。
-    // 后续补齐 gui 贴图后，把下面两条断言改成对应路径即可（缺口保持可见）。
-    assert.equal(getItemImageById(101627), '/game-config/seed_images_named/seed_images/100013.png');
-    assert.equal(getItemImageById(2165), '');
-    assert.equal(getItemImageById(204013), '');
+test('12/04 补齐图标后按各自 id 直出，未命中仍返回空串走占位图', () => {
+    // 历史口径：101627 福气金豆礼包曾与 100013 新春种子包共用官方图标而降级复用；
+    // 2165 金魔方头像框、204013 七彩花弦曾缺图返回空串。
+    // 12/04 上游补齐了这三个 seed_images 图标，随稀有商店/新作物一并合入，
+    // 现在三者都按自身 id 直出，不再降级、不再缺图。
+    assert.equal(getItemImageById(101627), '/game-config/seed_images_named/seed_images/101627.png');
+    assert.equal(getItemImageById(2165), '/game-config/seed_images_named/seed_images/2165.png');
+    assert.equal(getItemImageById(204013), '/game-config/seed_images_named/seed_images/204013.png');
+    // 真正的缺口仍需显式可见：未命中返回空串，前端 @error 占位图兜底，不崩。
+    assert.equal(getItemImageById(99999999), '');
 
     const gift = getItemById(101627);
     assert.equal(gift.name, '福气金豆礼包');

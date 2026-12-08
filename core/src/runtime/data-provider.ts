@@ -327,6 +327,10 @@ function createDataProvider(options: DataProviderOptions) {
         purchaseMysteryOffer: (accountRef: string, npcId: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'purchaseMysteryOffer', npcId)
         ),
+        getRareShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRareShop'),
+        purchaseRareShop: (accountRef: string, index: unknown, count: unknown, expected?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'purchaseRareShop', index, count, expected)
+        ),
         getSeeds: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getSeeds', true),
         purchaseSeed: (accountRef: string, goodsId: unknown, count: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'purchaseSeed', goodsId, count),
 
@@ -393,6 +397,10 @@ function createDataProvider(options: DataProviderOptions) {
                 'autoAcceptHarvestStealEnabled',
                 'autoAcceptHarvestStealHarvest',
                 'autoAcceptHarvestStealSteal',
+                // 自动投放道具的顶层配置：漏了这三个，前端保存的好友/道具白名单会被静默丢弃。
+                'friendItemAutoPlaceGids',
+                'friendItemAutoPlaceItemIds',
+                'friendItemAutoPlaceIntervalMinutes',
             ]) {
                 copyIfPresent(key);
             }

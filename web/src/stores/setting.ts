@@ -80,6 +80,14 @@ export interface AutomationConfig {
   mystery_shop_allow_diamond?: boolean
   mystery_shop_arrival_notify?: boolean
   mystery_shop_purchase_notify?: boolean
+  /** 稀有商店：每日自动购买当前货架可负担的稀有种子；默认关闭。不做看广告刷新换架。 */
+  rare_shop_auto_buy?: boolean
+  /** 稀有商店自动购买允许金币，默认允许。 */
+  rare_shop_allow_gold?: boolean
+  /** 稀有商店自动购买允许钻石，默认关闭。 */
+  rare_shop_allow_diamond?: boolean
+  /** 稀有商店自动购买成功后推送提醒，默认关闭。 */
+  rare_shop_purchase_notify?: boolean
   skip_own_weed_bug?: boolean
   /** 巡田自动务农时跳过清理已放置的互动道具（烟花桶等），留给农场主手动点燃；默认关闭。 */
   skip_auto_social_cleanup?: boolean
