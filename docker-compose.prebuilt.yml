@@ -1,0 +1,9 @@
+# 预构建产物上线覆盖层：把两个镜像的 Dockerfile 指向本地上传产物版。
+# 用法：docker compose -f docker-compose.yml -f docker-compose.prebuilt.yml build/up
+services:
+  qq-farm-bot:
+    build:
+      dockerfile: core/Dockerfile.prebuilt
+  session-host:
+    build:
+      dockerfile: core/Dockerfile.prebuilt

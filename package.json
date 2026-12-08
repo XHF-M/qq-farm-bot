@@ -18,6 +18,7 @@
     "package:linux": "pnpm build && pnpm -C core build:linux",
     "package:mac": "pnpm build && pnpm -C core build:mac",
     "package:release": "pnpm build && pnpm -C core build:release",
+    "deploy:upload": "node scripts/deploy-upload.js",
     "install:all": "pnpm install -r --prod=false"
   },
   "devDependencies": {

@@ -1,0 +1,74 @@
+# syntax=docker/dockerfile:1.7
+# 本地预构建产物版：vite / tsc 在本机跑完，服务器只做依赖安装 + 产物组装。
+# 前半段（pnpm-base / prod-deps）与 core/Dockerfile 逐字一致，命中 BuildKit 缓存；
+# runner 阶段改为 COPY 本机上传的 _artifacts/，不再在 1.6G 机器上跑编译。
+ARG NODE_IMAGE=node:20.19.6-alpine3.21
+ARG PNPM_VERSION=10.30.2
+ARG NPM_REGISTRY=https://registry.npmjs.org/
+
+FROM ${NODE_IMAGE} AS pnpm-base
+
+ARG PNPM_VERSION
+ARG NPM_REGISTRY
+
+WORKDIR /app
+
+RUN npm config set registry "${NPM_REGISTRY}" \
+    && npm install --global "pnpm@${PNPM_VERSION}" \
+    && pnpm config set registry "${NPM_REGISTRY}" \
+    && pnpm config set store-dir /pnpm/store \
+    && pnpm --version
+
+FROM pnpm-base AS prod-deps
+
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY core/package.json ./core/
+COPY web/package.json ./web/
+COPY packages/session-contract/package.json ./packages/session-contract/
+
+RUN --mount=type=cache,id=qq-farm-pnpm-store,target=/pnpm/store,sharing=locked \
+    pnpm -C core install --prod --frozen-lockfile
+
+# ==========================================
+
+FROM ${NODE_IMAGE} AS runner
+
+WORKDIR /app/core
+
+ENV NODE_ENV=production
+ENV TZ=Asia/Shanghai
+
+RUN apk add --no-cache tzdata && \
+    cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
+    echo "Asia/Shanghai" > /etc/timezone && \
+    apk del tzdata
+
+COPY --from=prod-deps /app/node_modules ../node_modules/
+COPY --from=prod-deps /app/core/node_modules ./node_modules/
+COPY --from=prod-deps /app/package.json ../package.json
+COPY --from=prod-deps /app/core/package.json ./package.json
+
+# 以下目录全部来自本机预构建产物（服务器上不再执行 vite / tsc）
+COPY _artifacts/contract-package.json ../packages/session-contract/package.json
+COPY _artifacts/contract-dist ../packages/session-contract/dist
+COPY _artifacts/activity-data ./src/activity-data
+COPY _artifacts/client.js ./client.js
+COPY _artifacts/core-dist ./dist
+COPY _artifacts/gameConfig ./src/gameConfig
+COPY _artifacts/proto ./src/proto
+RUN mkdir -p src/utils data/logs
+COPY _artifacts/tsdk.wasm ./src/utils/tsdk.wasm
+COPY _artifacts/tsdk-wx.wasm ./src/utils/tsdk-wx.wasm
+COPY _artifacts/web-dist ../web/dist
+COPY _artifacts/BUILD_INFO ./BUILD_INFO.txt
+
+RUN chmod -R 755 data
+
+VOLUME ["/app/core/data"]
+
+EXPOSE 3007
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
+    CMD wget -q --spider http://localhost:3007/api/game-version || exit 1
+
+CMD ["node", "client.js"]
