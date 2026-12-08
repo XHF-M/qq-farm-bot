@@ -25,6 +25,19 @@ test('自动投放道具：配置字段贯通前端 store 与设置表单', () =
     assert.ok(form.includes('v-model:value="settings.friendItemAutoPlaceItemIds"'), '设置页缺少道具多选')
 })
 
+test('自动投放道具：好友下拉必须有数据源（Settings.vue 传 accountId/connected）', () => {
+    const form = read('web/src/components/settings/AutomationSettingsForm.vue')
+    const settingsView = read('web/src/views/Settings.vue')
+
+    // 组件只有拿到 accountId + connected 才会拉好友列表；漏传会导致下拉永远「无数据」。
+    assert.ok(form.includes('props.accountId && props.connected') || form.includes('loadFriendOptions'),
+        '组件缺少按账号加载好友列表的逻辑')
+    assert.ok(/<AutomationSettingsForm[\s\S]*?:account-id=/.test(settingsView),
+        'Settings.vue 未传 account-id，好友下拉会无数据')
+    assert.ok(/<AutomationSettingsForm[\s\S]*?:connected=/.test(settingsView),
+        'Settings.vue 未传 connected，好友下拉会无数据')
+})
+
 test('自动投放道具：后端按白名单 + 库存清单 + 上限约束执行', () => {
     const scheduler = read('core/src/services/friend/scheduler.ts')
     const config = read('core/src/models/store/account-config.ts')

@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const store = require('../dist/models/store');
@@ -34,4 +36,29 @@ test('自动投放配置：账号之间隔离', () => {
     const other = store.getFriendItemAutoPlaceConfig('__test_other_account__');
     assert.deepEqual(other.gids, []);
     assert.deepEqual(other.itemIds, []);
+});
+
+test('自动投放配置：saveSettings 白名单必须透传三个顶层字段', () => {
+    // saveSettings 用 copyIfPresent 手写白名单，漏一个字段前端保存就会被静默丢弃（保存后下拉回显为空）。
+    const src = fs.readFileSync(path.join(__dirname, '../src/runtime/data-provider.ts'), 'utf8');
+    const start = src.indexOf("copyIfPresent('plantingStrategy')");
+    const end = src.indexOf('applyConfigSnapshot', start);
+    assert.ok(start > 0 && end > start, '未定位到 saveSettings 白名单段');
+    const block = src.slice(start, end);
+    for (const field of ['friendItemAutoPlaceGids', 'friendItemAutoPlaceItemIds', 'friendItemAutoPlaceIntervalMinutes']) {
+        assert.ok(block.includes(`'${field}'`), `saveSettings 白名单漏了 ${field}`);
+    }
+});
+
+test('自动投放配置：GET /api/settings 必须回传三个顶层字段', () => {
+    // GET handler 也是手写字段列表（不走 getConfigSnapshot），漏字段会导致 F5 刷新后回显被默认值清空。
+    // 保存侧与读取侧是两处独立白名单，必须同时锁住才算闭环。
+    const src = fs.readFileSync(path.join(__dirname, '../src/controllers/admin/account-routes.ts'), 'utf8');
+    const start = src.indexOf("app.get('/api/settings'");
+    const end = src.indexOf("app.get('/api/settings/default'", start);
+    assert.ok(start > 0 && end > start, '未定位到 GET /api/settings handler');
+    const block = src.slice(start, end);
+    for (const field of ['friendItemAutoPlaceGids', 'friendItemAutoPlaceItemIds', 'friendItemAutoPlaceIntervalMinutes']) {
+        assert.ok(block.includes(`${field}:`), `GET /api/settings 漏了 ${field}`);
+    }
 });
