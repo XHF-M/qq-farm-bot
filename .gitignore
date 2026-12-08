@@ -79,3 +79,8 @@ __pycache__/
 # 本机启动脚本：各人环境不同，不入库。
 # 也避免 redeploy.py 的 `git stash -u` 每次把它卷进 stash（中途失败可能丢本地改动）。
 /start-local.bat
+
+# 本机临时产物：预构建包缓存 / 一次性比对脚本 / 根目录构建指纹
+/.prebuilt-local/
+/.tmp-up/
+/dist/

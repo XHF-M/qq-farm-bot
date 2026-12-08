@@ -294,6 +294,11 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         }
     } else if (action === 'claimTasks') {
         const tasks = taskList(await rpc('tasks', { global_scene_id: 2 }));
+        // 保留服务端下发的任务明细，供每日例程记录实际任务清单（含任务 ID/文案/进度）。
+        plan.taskDetail = tasks.map((task: any) => ({
+            id: task.id, category: task.category, desc: task.desc,
+            progress: task.progress, total: task.total, claimed: task.claimed,
+        }));
         const wanted = input.all === true ? tasks.filter((task: any) => task.canClaim) : [tasks.find((task: any) => task.id === positiveId(input.taskId, '任务'))];
         if (wanted.some((task: any) => !task?.canClaim)) throw error('RANCH_TASK_UNAVAILABLE', '任务尚未完成或已领取');
         plan.tasks = wanted;
@@ -370,7 +375,7 @@ async function prepareAction(action: string, input: any = {}, feedRule?: RanchFe
         const raw = action === 'claimIllustrated' ? null : { ...await loadRaw(cells), recipient };
         const plan = await planAction(action, input, raw, undefined, feedRule);
         return { action, label: plan.label, costs: plan.costs, costItems: plan.costItems, rewards: plan.expectedRewards, count: plan.count,
-            expected: { signature: plan.signature }, skipped: plan.count === 0, message: plan.message };
+            expected: { signature: plan.signature }, skipped: plan.count === 0, message: plan.message, taskDetail: plan.taskDetail };
     });
 }
 

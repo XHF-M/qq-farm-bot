@@ -105,6 +105,11 @@ async function claimTasks(): Promise<void> {
             log('牧场', `牧场成长任务进度上报失败：${String(error?.message || error)}`, { module: 'ranch', event: 'ranch_task_report', result: 'error' });
         }
         const quote = await prepareAction('claimTasks', { all: true });
+        // 记录服务端实际下发的牧场任务明细（任务 ID / 文案 / 进度），便于核对改版后的每日任务。
+        // 放在领取之前，任务已全部领完（quote.skipped）时同样能看到清单。
+        const detail: any[] = Array.isArray(quote.taskDetail) ? quote.taskDetail : [];
+        if (detail.length) log('牧场', `牧场任务下发明细：${detail.map((task: any) => `${task.id}·${task.desc}·${task.category}·${task.progress}/${task.total}${task.claimed ? '·已领' : ''}`).join('；')}`,
+            { module: 'ranch', event: 'ranch_task_detail', result: 'ok', count: detail.length });
         if (quote.skipped) {
             tasks = { ...tasks, nextCheckAt: now + taskCheckMs(), result: tasks.result === 'error' ? 'none' : (tasks.result || 'none'), lastError: '' };
             return;
