@@ -30,6 +30,19 @@ export interface AutomationConfig extends RanchAutomationConfig {
   friend_help_protect_dog_ignore_exp_limit: boolean;
   /** 自动给白名单好友投放农场级道具（小兔子 / 发疯大葱 / 烟花桶）；默认关闭。 */
   friend_item_auto_place: boolean;
+  /**
+   * 好友互动自动化（密友玩法）：领取密友互动 / 等级提升奖励，并对选定好友放农场级互动道具。
+   * 默认关闭；即便开启，放道具也只对 close_friend_auto_gids 里显式勾选的好友执行，不遍历全部好友。
+   */
+  close_friend_auto_enabled: boolean;
+  /** 密友自动执行间隔（分钟，5-1440，默认 30）。 */
+  close_friend_auto_interval_minutes: number;
+  /** 是否自动放互动道具，默认开。 */
+  close_friend_auto_place_item: boolean;
+  /** 是否自动领取密友奖励，默认开。 */
+  close_friend_auto_claim_reward: boolean;
+  /** 允许自动放道具的目标好友 GID 白名单。 */
+  close_friend_auto_gids: number[];
   task: boolean;
   fertilizer_gift: boolean;
   fertilizer_buy_organic: boolean;

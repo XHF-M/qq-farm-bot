@@ -578,6 +578,54 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
           </div>
 
           <div class="mt-3 rounded-lg bg-blue-50 p-3 space-y-3 dark:bg-blue-900/20">
+            <BaseSwitch
+              v-model="settings.automation.close_friend_auto_enabled"
+              class="automation-setting-item"
+              label="密友互动自动化（自动领奖 / 放道具）"
+            />
+            <template v-if="settings.automation.close_friend_auto_enabled">
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div class="automation-setting-item">
+                  <BaseSwitch
+                    v-model="settings.automation.close_friend_auto_claim_reward"
+                    class="automation-setting-item"
+                    label="自动领取密友奖励"
+                  />
+                </div>
+                <div class="automation-setting-item">
+                  <BaseSwitch
+                    v-model="settings.automation.close_friend_auto_place_item"
+                    class="automation-setting-item"
+                    label="自动给选定好友放道具"
+                  />
+                </div>
+              </div>
+              <NSelect
+                v-if="settings.automation.close_friend_auto_place_item"
+                v-model:value="settings.automation.close_friend_auto_gids"
+                multiple
+                filterable
+                clearable
+                :options="friendItemOptions"
+                placeholder="选择要放道具的好友（可多选，不遍历全部好友）"
+              />
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-gray-600 dark:text-gray-300">扫描间隔（分钟，5–1440）</span>
+                <BaseInput
+                  v-model.number="settings.automation.close_friend_auto_interval_minutes"
+                  type="number"
+                  min="5"
+                  max="1440"
+                  class="w-24"
+                />
+              </div>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                奖励按「好友 + 事件 + 时间」去重；放道具前先查每周亲密度额度，额度不足会跳过。主开关关闭时不发任何请求。
+              </p>
+            </template>
+          </div>
+
+          <div class="mt-3 rounded-lg bg-blue-50 p-3 space-y-3 dark:bg-blue-900/20">
             <BaseSwitch v-model="settings.automation.friend_auto_accept" class="automation-setting-item" label="自动通过好友申请" />
             <template v-if="settings.automation.friend_auto_accept">
               <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">

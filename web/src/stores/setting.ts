@@ -70,6 +70,16 @@ export interface AutomationConfig {
   friend_help_protect_dog_ignore_exp_limit?: boolean
   /** 自动给白名单好友投放农场级道具；默认关闭。 */
   friend_item_auto_place?: boolean
+  /** 密友互动自动化：自动领取密友奖励 + 给选定好友放道具；默认关闭。 */
+  close_friend_auto_enabled?: boolean
+  /** 密友自动执行间隔（分钟，5–1440）。 */
+  close_friend_auto_interval_minutes?: number
+  /** 自动给选定好友放农场级互动道具。 */
+  close_friend_auto_place_item?: boolean
+  /** 自动领取密友互动 / 等级提升奖励。 */
+  close_friend_auto_claim_reward?: boolean
+  /** 密友自动放道具的目标好友 GID 白名单。 */
+  close_friend_auto_gids?: number[]
   fertilizer_gift?: boolean
   fertilizer_buy_organic?: boolean
   fertilizer_buy_normal?: boolean

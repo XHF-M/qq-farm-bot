@@ -216,6 +216,11 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
                 (next.automation as any)[k] = normalizeRanchSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
+            } else if (k === 'close_friend_auto_interval_minutes') {
+                // 数值档位不能落进布尔兜底，否则间隔会被写成 true。
+                (next.automation as any)[k] = Math.max(5, Math.min(1440, Number.parseInt(v as string, 10) || 30));
+            } else if (k === 'close_friend_auto_gids') {
+                (next.automation as any)[k] = normalizeKnownFriendGids(v, []);
             } else {
                 (next.automation as any)[k] = !!v;
             }

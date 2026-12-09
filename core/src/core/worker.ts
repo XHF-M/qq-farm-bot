@@ -601,6 +601,7 @@ function startBusinessLoops(): void {
     startDailyRoutineTimer(false);
     startMysteryShopTimer();
     startRareShopTimer();
+    startCloseFriendTimer();
     startYishuTimer(workerScheduler, () => loginReady);
 }
 
@@ -649,6 +650,37 @@ function startRareShopTimer(): void {
     if (!loginReady || !isRareShopAutomationEnabled(getAutomation())) return;
     workerScheduler.setIntervalTask('rare_shop_interval', RARE_SHOP_CHECK_INTERVAL_MS, () => {
         runExclusiveAutomationTask('rare_shop', runRareShopTick).catch(() => null);
+    });
+}
+
+// 密友互动自动化：首跑延后 2.5 分钟，登录后先让农场主循环跑完一轮，
+// 再进好友农场放道具，避免刚上线就多个场景切换互相打断。
+const CLOSE_FRIEND_FIRST_RUN_DELAY_MS = 150 * 1000;
+
+function stopCloseFriendTimer(): void {
+    workerScheduler.clear('close_friend_interval');
+    workerScheduler.clear('close_friend_first_run');
+    workerScheduler.clear('close_friend_after_save');
+}
+
+function runCloseFriendTick(): Promise<void> {
+    if (!loginReady) return Promise.resolve();
+    const automation = getAutomation();
+    const { checkCloseFriendTick, isCloseFriendAutomationEnabled } = require('../services/close-friend-auto');
+    if (!isCloseFriendAutomationEnabled(automation)) return Promise.resolve();
+    return checkCloseFriendTick(automation).then(() => undefined);
+}
+
+function startCloseFriendTimer(): void {
+    const { closeFriendAutoIntervalMs, isCloseFriendAutomationEnabled } = require('../services/close-friend-auto');
+    stopCloseFriendTimer();
+    if (!loginReady || !isCloseFriendAutomationEnabled(getAutomation())) return;
+    const intervalMs = closeFriendAutoIntervalMs(getAutomation());
+    workerScheduler.setTimeoutTask('close_friend_first_run', CLOSE_FRIEND_FIRST_RUN_DELAY_MS, () => {
+        runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
+    });
+    workerScheduler.setIntervalTask('close_friend_interval', intervalMs, () => {
+        runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
     });
 }
 
@@ -722,6 +754,15 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
 
             startMysteryShopTimer();
             startRareShopTimer();
+            startCloseFriendTimer();
+            // 刚保存配置就给一次立即执行的机会，避免开了开关还要等满一个间隔。
+            if (require('../services/close-friend-auto').closeFriendAutoConfigChanged(prevAuto, nextAuto)) {
+                workerScheduler.setTimeoutTask('close_friend_after_save', 800, () => {
+                    if (!loginReady) return;
+                    if (!require('../services/close-friend-auto').isCloseFriendAutomationEnabled(getAutomation())) return;
+                    runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
+                });
+            }
             // 稀有商店自动购买刚打开时立即跑一次，不用等下一个 30 分钟周期。
             const { rareShopConfigChanged } = require('../services/rare-shop-auto');
             if (rareShopConfigChanged(prevAuto, nextAuto)) {

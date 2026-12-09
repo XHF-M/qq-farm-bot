@@ -64,6 +64,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         friend_bad: true,
         friend_help_protect_dog_ignore_exp_limit: true,
         friend_item_auto_place: false,
+        // 密友互动自动化：默认关闭；开启后也只对显式勾选的好友放道具。
+        close_friend_auto_enabled: false,
+        close_friend_auto_interval_minutes: 30,
+        close_friend_auto_place_item: true,
+        close_friend_auto_claim_reward: true,
+        close_friend_auto_gids: [],
         task: true,
         fertilizer_gift: false,
         fertilizer_buy_organic: false,
