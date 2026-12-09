@@ -162,7 +162,7 @@ onMounted(load)
         class="min-h-[250px] min-w-0 flex flex-col overflow-hidden border rounded-lg bg-white shadow-sm dark:bg-gray-800"
         :class="slot.remaining > 0 ? 'border-gray-200 dark:border-gray-700' : 'border-gray-200 opacity-65 dark:border-gray-700'"
       >
-        <div class="relative grid h-28 place-items-center from-amber-50 to-white bg-gradient-to-br dark:from-amber-950/20 dark:to-gray-900/30">
+        <div class="book-well relative grid aspect-square place-items-center">
           <span class="absolute left-0 top-0 rounded-br-lg bg-gray-100 px-2 py-0.5 text-[10px] text-gray-600 font-semibold dark:bg-gray-700 dark:text-gray-300">
             货架 {{ slot.index }}
           </span>
@@ -178,7 +178,7 @@ onMounted(load)
           >
             剩 {{ slot.remaining }} 颗
           </span>
-          <CommerceItemImage :src="slot.reward.image" :alt="slot.reward.name" size="lg" />
+          <CommerceItemImage :src="slot.reward.image" :alt="slot.reward.name" variant="book" />
         </div>
 
         <div class="min-h-[122px] flex flex-1 flex-col p-3">
@@ -229,6 +229,10 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+/* 图鉴同款图位：正方形软底，无渐变/描边，与 BookTile 观感一致。 */
+.book-well {
+  background: var(--ui-surface-soft);
 }
 
 .shop-message {

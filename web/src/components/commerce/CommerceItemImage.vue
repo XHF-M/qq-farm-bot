@@ -5,10 +5,12 @@ const props = withDefaults(defineProps<{
   src?: string
   alt?: string
   size?: 'sm' | 'md' | 'lg'
+  variant?: 'commerce' | 'book'
 }>(), {
   src: '',
   alt: '',
   size: 'md',
+  variant: 'commerce',
 })
 
 const failed = ref(false)
@@ -16,7 +18,7 @@ watch(() => props.src, () => failed.value = false)
 </script>
 
 <template>
-  <div class="item-image" :class="`item-image--${size}`">
+  <div class="item-image" :class="[`item-image--${size}`, variant === 'book' ? 'item-image--book' : '']">
     <img v-if="src && !failed" :src="src" :alt="alt" @error="failed = true">
     <div v-else class="i-carbon-image text-gray-400" aria-hidden="true" />
   </div>
@@ -49,5 +51,18 @@ watch(() => props.src, () => failed.value = false)
 .item-image--lg {
   width: clamp(112px, 18vw, 164px);
   height: clamp(112px, 18vw, 164px);
+}
+/* book 风格：对齐图鉴 BookTile 的图位——软底、无描边、图片占 72%。 */
+.item-image--book {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 9px;
+  background: var(--ui-surface-soft);
+}
+.item-image--book img {
+  width: 72%;
+  height: 72%;
 }
 </style>
