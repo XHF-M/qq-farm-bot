@@ -205,6 +205,26 @@ async function toggleAccount(account: any) {
   }
 }
 
+const autoStartSaving = ref<Set<string>>(new Set())
+async function toggleAutoStart(account: any, value: boolean) {
+  const id = String(account?.id || '')
+  if (!id || autoStartSaving.value.has(id))
+    return
+  autoStartSaving.value = new Set(autoStartSaving.value).add(id)
+  try {
+    await accountStore.setAutoStart(id, value)
+  }
+  catch (e) {
+    console.error(`设置账号 ${id} 自动启动失败:`, e)
+    await accountStore.fetchAccounts()
+  }
+  finally {
+    const next = new Set(autoStartSaving.value)
+    next.delete(id)
+    autoStartSaving.value = next
+  }
+}
+
 function handleSaved() {
   accountStore.fetchAccounts()
 }
@@ -1873,7 +1893,15 @@ onBeforeUnmount(() => {
                   </span>
                 </div>
 
-                <div class="flex flex-1 justify-end gap-1 sm:flex-initial sm:gap-2">
+                <div class="flex flex-1 items-center justify-end gap-1 sm:flex-initial sm:gap-2">
+                  <div class="mr-auto flex items-center gap-1 sm:mr-1" @click.stop>
+                    <BaseSwitch
+                      :model-value="!!acc.autoStart"
+                      :disabled="autoStartSaving.has(String(acc.id))"
+                      label="自启"
+                      @update:model-value="(v: boolean) => toggleAutoStart(acc, v)"
+                    />
+                  </div>
                   <BaseButton
                     variant="ghost"
                     class="min-h-[36px] min-w-[36px] !p-2"

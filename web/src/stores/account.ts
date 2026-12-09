@@ -11,6 +11,7 @@ export interface Account {
   avatar?: string
   platform?: string
   running?: boolean
+  autoStart?: boolean
   // Add other fields as discovered
 }
 
@@ -116,6 +117,11 @@ export const useAccountStore = defineStore('account', () => {
     await fetchAccounts()
   }
 
+  async function setAutoStart(id: string, autoStart: boolean) {
+    await api.post('/api/account/auto-start', { id, autoStart })
+    await fetchAccounts()
+  }
+
   async function deleteAccount(id: string) {
     await api.delete(`/api/accounts/${id}`)
     if (currentAccountId.value === id) {
@@ -169,6 +175,7 @@ export const useAccountStore = defineStore('account', () => {
     selectAccount,
     startAccount,
     stopAccount,
+    setAutoStart,
     deleteAccount,
     fetchLogs,
     addAccount,

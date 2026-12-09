@@ -145,19 +145,24 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         }
     }
 
-    function startAllAccounts(): void {
+    function startAllAccounts(forceAll = false): void {
         const accounts = (store.getAccounts().accounts || []);
-        if (accounts.length > 0) {
-            log('系统', `发现 ${accounts.length} 个账号，正在启动...`);
-            accounts.forEach((acc: any) => startWorker(acc));
+        // 默认只拉起面板开启了「自动启动」的账号；FARM_AUTO_START=1 时忽略开关全启（应急/兼容）。
+        const targets = forceAll ? accounts : accounts.filter((acc: any) => acc.autoStart === true);
+        if (targets.length > 0) {
+            log('系统', `发现 ${targets.length} 个自动启动账号，正在启动...`);
+            targets.forEach((acc: any) => startWorker(acc));
         } else {
-            log('系统', '未发现账号，请访问管理面板添加账号');
+            log('系统', accounts.length
+                ? `有 ${accounts.length} 个账号，但未开启自动启动，请到面板开启`
+                : '未发现账号，请访问管理面板添加账号');
         }
     }
 
-    async function start(options: { startAdminServer?: boolean; autoStartAccounts?: boolean } = {}): Promise<void> {
+    async function start(options: { startAdminServer?: boolean; autoStartAccounts?: boolean; forceStartAll?: boolean } = {}): Promise<void> {
         const shouldStartAdminServer = options.startAdminServer !== false;
         const shouldAutoStartAccounts = options.autoStartAccounts !== false;
+        const forceStartAll = options.forceStartAll === true;
 
         const savedSystemConfig = store.getSystemConfig();
         if (savedSystemConfig) {
@@ -173,10 +178,14 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             const sessions = await listHostedSessions();
             for (const account of store.getAccounts().accounts) {
                 const session = findAccountSession(sessions, account);
-                if (session || shouldAutoStartAccounts) startWorker(account, session?.sessionId);
+                // 已有在线会话（backend 重启但 session-host 未重启）必须无条件恢复；
+                // 否则只有开启 autoStart 或 FARM_AUTO_START=1 才拉起新会话。
+                if (session || (shouldAutoStartAccounts && (forceStartAll || account.autoStart === true))) {
+                    startWorker(account, session?.sessionId);
+                }
             }
         } else if (shouldAutoStartAccounts) {
-            startAllAccounts();
+            startAllAccounts(forceStartAll);
         }
     }
 

@@ -68,8 +68,9 @@ if (isWorkerProcess) {
 
     runtimeEngine.start({
         startAdminServer: true,
-        // 默认仍由面板手动「启动」账号；本机/容器想开机即跑时可设 FARM_AUTO_START=1。
-        autoStartAccounts: process.env.FARM_AUTO_START === '1',
+        // 默认按每个账号的 autoStart 开关决定是否拉起；FARM_AUTO_START=1 强制全启（应急/兼容）。
+        autoStartAccounts: true,
+        forceStartAll: process.env.FARM_AUTO_START === '1',
     }).catch((err: any) => {
         mainLogger.error('runtime bootstrap failed', { error: err && err.message ? err.message : String(err) });
         void shutdown(1);

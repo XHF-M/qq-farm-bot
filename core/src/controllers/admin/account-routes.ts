@@ -64,6 +64,30 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    // API: 更新账号开机自动启动开关（只改字段，不重启账号、不动登录态）
+    app.post('/api/account/auto-start', (req: Request, res: Response) => {
+        try {
+            const body = (req.body && typeof req.body === 'object') ? req.body : {};
+            const rawRef = body.id || body.accountId || req.headers['x-account-id'];
+            const accountList = getAccountList(ctx);
+            const target = findAccountByRef(accountList, rawRef);
+            if (!target || !target.id) {
+                return res.status(404).json({ ok: false, error: 'Account not found' });
+            }
+            if (typeof body.autoStart !== 'boolean') {
+                return res.status(400).json({ ok: false, error: 'autoStart 必须是布尔值' });
+            }
+            const accountId = String(target.id);
+            const data = addOrUpdateAccount({ id: accountId, autoStart: body.autoStart });
+            if (ctx.provider.addAccountLog) {
+                ctx.provider.addAccountLog('update', `设置账号自动启动: ${body.autoStart ? '开启' : '关闭'}`, accountId, target.name || '');
+            }
+            res.json({ ok: true, data });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
     app.post('/api/accounts', async (req: Request, res: Response) => {
         try {
             const rawBody = (req.body && typeof req.body === 'object') ? req.body : {};
