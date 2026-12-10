@@ -9,18 +9,29 @@ const CAN_ITEM_ID = '80021'; // 普通罐头(1小时)，每日福利固定奖励
 let cached: any = null;
 const dateKey = () => require('./daily-share').getState().dateKey;
 
+/** 每日限购 1 且已买过 1 次 = 今日已领；是否已领只看 bought_count，不看 is_available。 */
+function isClaimedToday(entry: any): boolean {
+    const limit = entry?.purchase_limit;
+    return !!limit && limit.limit_type === 1 && quantity(limit.limit_count) === '1' && BigInt(quantity(limit.bought_count)) >= 1n;
+}
+
 /**
  * 每日福利商品按特征识别，不硬编码 goods_id：
  * 游戏改版会换商品 ID（12/5 起罐头 ×1 → ×5），旧 ID 2001 不再下发给本账号，
  * 只认旧 ID 会导致 read() 找不到商品、claim() 静默 skipped。
- * 匹配条件保持严格：免费、价格 0、每日限购 1、可购买、奖励含普通罐头。
+ *
+ * 关键：不能用 is_available 做硬过滤。服务端在商品领过后会把 is_available 置 false，
+ * 若按"不可购买"排除，会把"今天已领"误判成"商品不存在"（reason=none），
+ * 导致面板一直显示未领、例程反复重试、日志误导。是否为福利商品只看稳定特征
+ * （免费、价格 0、每日限购 1、奖励含普通罐头），是否已领交给 bought_count 判断。
  */
 function pickGift(goodsList: any[]): { good: any, reason: string } {
-    const legacy = goodsList.find((entry: any) => quantity(entry.goods_id) === LEGACY_GOODS_ID);
+    // 旧 ID 优先，但仅在它今日尚未领取时；已领则继续按特征找当前在售的福利商品。
+    const legacy = goodsList.find((entry: any) => quantity(entry.goods_id) === LEGACY_GOODS_ID && !isClaimedToday(entry));
     if (legacy) return { good: legacy, reason: 'legacy_id' };
     const match = goodsList.find((entry: any) => {
         if (!entry || !entry.is_free || !entry.price || BigInt(quantity(entry.price.count)) !== 0n) return false;
-        if (!entry.is_available || entry.is_owned || entry.ad_only || entry.share?.share_only) return false;
+        if (entry.is_owned || entry.ad_only || entry.share?.share_only) return false;
         const limit = entry.purchase_limit;
         if (!limit || limit.limit_type !== 1 || quantity(limit.limit_count) !== '1') return false;
         return (entry.reward_items || []).some((item: any) => quantity(item.id) === CAN_ITEM_ID);
@@ -33,11 +44,11 @@ async function read(): Promise<any> {
     const goodsList: any[] = Array.isArray(reply.goods_list) ? reply.goods_list : [];
     const { good, reason } = pickGift(goodsList);
     const goodsId = good ? quantity(good.goods_id) : '';
-    const limit = good?.purchase_limit;
-    const claimed = !!limit && limit.limit_type === 1 && quantity(limit.limit_count) === '1' && BigInt(quantity(limit.bought_count)) >= 1n;
+    const claimed = isClaimedToday(good);
+    // 可领只看稳定特征 + 未领；is_available 在领过后会变 false，不参与"能否领"判断。
     const available = !!good && good.is_free && !!good.price && BigInt(quantity(good.price.count)) === 0n
-        && limit?.limit_type === 1 && quantity(limit.limit_count) === '1'
-        && good.is_available && !good.is_owned && !good.ad_only && !good.share?.share_only && good.reward_items.length > 0;
+        && good.purchase_limit?.limit_type === 1 && quantity(good.purchase_limit.limit_count) === '1'
+        && !good.is_owned && !good.ad_only && !good.share?.share_only && good.reward_items.length > 0;
     cached = {
         dateKey: dateKey(), claimed, available: available && !claimed, hasGift: !!good,
         goodsId, matchReason: reason, rewards: (good?.reward_items || []).map(itemDto),
@@ -46,11 +57,12 @@ async function read(): Promise<any> {
     if (!good || reason !== 'legacy_id') {
         const freeGoods = goodsList.filter((entry: any) => entry?.is_free).map((entry: any) => ({
             id: quantity(entry.goods_id), available: !!entry.is_available, owned: !!entry.is_owned,
+            claimed: isClaimedToday(entry),
             limit: entry.purchase_limit ? `${entry.purchase_limit.limit_type}/${quantity(entry.purchase_limit.limit_count)}/${quantity(entry.purchase_limit.bought_count)}` : '',
             rewards: (entry.reward_items || []).map((item: any) => `${quantity(item.id)}×${quantity(item.count)}`).join(','),
         }));
-        log('牧场', `每日福利商品识别：${reason}·${goodsId || '未找到'}·免费商品 ${JSON.stringify(freeGoods)}`,
-            { module: 'ranch', event: 'ranch_benefit_goods', result: good ? 'ok' : 'none', goodsId });
+        log('牧场', `每日福利商品识别：${reason}·${goodsId || '未找到'}·${claimed ? '今日已领' : '待领'}·免费商品 ${JSON.stringify(freeGoods)}`,
+            { module: 'ranch', event: 'ranch_benefit_goods', result: good ? 'ok' : 'none', goodsId, claimed });
     }
     return cached;
 }

@@ -22,3 +22,13 @@ test('旧 ID 优先 + 免费/每日限购1/普通罐头奖励兜底识别', () =
 test('领取成功后缓存标记为已领且不可再领', () => {
     assert.ok(src.includes('claimed: true, available: false'), '领取后未锁定当日状态');
 });
+
+test('is_available=false 不再把已领福利误判成未找到', () => {
+    // 服务端在每日福利领过后会把 is_available 置 false（实测 id=2013 的 80021×5 商品），
+    // 若仍用它做硬过滤会把"今日已领"识别成 reason=none。
+    const pickGift = src.slice(src.indexOf('function pickGift'), src.indexOf('async function read'));
+    assert.ok(!pickGift.includes('entry.is_available'), '商品识别仍把 is_available 当硬过滤');
+    assert.ok(!pickGift.includes('good.is_available'), '可用判定仍把 is_available 当硬条件');
+    assert.ok(src.includes('function isClaimedToday'), '缺少独立的已领判定');
+    assert.ok(src.includes('BigInt(quantity(limit.bought_count)) >= 1n'), '已领仍不看 bought_count');
+});
