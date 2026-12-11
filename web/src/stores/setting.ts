@@ -98,6 +98,8 @@ export interface AutomationConfig {
   rare_shop_allow_diamond?: boolean
   /** 稀有商店自动购买成功后推送提醒，默认关闭。 */
   rare_shop_purchase_notify?: boolean
+  /** 节令自动答题 + 自动领取：只答题库有可靠答案的题，默认关闭。 */
+  solar_terms_auto_answer?: boolean
   skip_own_weed_bug?: boolean
   /** 巡田自动务农时跳过清理已放置的互动道具（烟花桶等），留给农场主手动点燃；默认关闭。 */
   skip_auto_social_cleanup?: boolean

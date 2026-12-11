@@ -779,6 +779,35 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
 
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-900/25 dark:text-sky-400">
+              <span class="i-carbon-sun text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                节令小札
+              </h4>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                自动答题与领取节令奖励（默认关闭）
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item sm:col-span-2">
+              <BaseSwitch
+                v-model="settings.automation.solar_terms_auto_answer"
+                class="automation-setting-item"
+                label="自动答题并领奖"
+              />
+            </div>
+          </div>
+          <p class="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+            每半小时检查一次：只对题库有明确答案、且服务端未标错的节令自动作答，缺答案就跳过、绝不猜题；答完顺手领取可领的节令奖励。答题每天只有一次机会，题库未覆盖的节令可在「节令日历」页手动作答。
+          </p>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
             <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600 dark:bg-orange-900/25 dark:text-orange-400">
               <span class="i-carbon-sprout text-xl" />
             </div>

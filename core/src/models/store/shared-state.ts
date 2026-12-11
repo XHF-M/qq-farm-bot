@@ -87,6 +87,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         rare_shop_allow_gold: true,
         rare_shop_allow_diamond: false,
         rare_shop_purchase_notify: false,
+        // 节令答题每天一次机会、答错当天作废，默认关闭，由用户主动开启。
+        solar_terms_auto_answer: false,
         sell: true,
         fertilizer: 'none',
         fertilizer_multi_season: true,

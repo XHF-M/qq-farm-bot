@@ -601,6 +601,7 @@ function startBusinessLoops(): void {
     startDailyRoutineTimer(false);
     startMysteryShopTimer();
     startRareShopTimer();
+    startSolarTermsTimer();
     startCloseFriendTimer();
     startYishuTimer(workerScheduler, () => loginReady);
 }
@@ -650,6 +651,72 @@ function startRareShopTimer(): void {
     if (!loginReady || !isRareShopAutomationEnabled(getAutomation())) return;
     workerScheduler.setIntervalTask('rare_shop_interval', RARE_SHOP_CHECK_INTERVAL_MS, () => {
         runExclusiveAutomationTask('rare_shop', runRareShopTick).catch(() => null);
+    });
+}
+
+// 节令自动答题 / 领取：答题一天只有一次机会，缺题库答案时跳过而不是猜，跳过原因按节令去重只提示一次。
+const solarTermsSkipNotified = new Set<string>();
+
+function runSolarTermsTick(): Promise<void> {
+    if (!loginReady) return Promise.resolve();
+    const { isSolarTermsAutoEnabled, runSolarTermsAutoTick } = require('../services/solar-terms-auto');
+    if (!isSolarTermsAutoEnabled(getAutomation())) return Promise.resolve();
+    return runSolarTermsAutoTick().then((result: any) => {
+        const answered: any[] = Array.isArray(result?.answered) ? result.answered : [];
+        const claimed: any[] = Array.isArray(result?.claimed) ? result.claimed : [];
+        const skipped: any[] = Array.isArray(result?.skipped) ? result.skipped : [];
+        const failed: any[] = Array.isArray(result?.failed) ? result.failed : [];
+        if (answered.length) {
+            const names = answered.map((item: any) => item.name || `节令${item.id}`).join(' / ');
+            log('活动', `节令自动答题 ${answered.length} 题 · ${names}`, {
+                module: 'activity', event: '节令自动答题', result: 'success', stage: 'answer',
+                terms: answered.map((item: any) => item.id),
+            });
+        }
+        if (claimed.length) {
+            const names = claimed.map((item: any) => item.name || `节令${item.id}`).join(' / ');
+            log('活动', `节令自动领取 ${claimed.length} 个 · ${names}`, {
+                module: 'activity', event: '节令自动领取', result: 'success', stage: 'claim',
+                terms: claimed.map((item: any) => item.id),
+            });
+        }
+        for (const item of skipped) {
+            const key = `${item.id}:${item.reason}`;
+            if (solarTermsSkipNotified.has(key)) continue;
+            solarTermsSkipNotified.add(key);
+            logWarn('活动', `节令答题跳过 · ${item.name || `节令${item.id}`} · ${item.reason}`, {
+                module: 'activity', event: '节令自动答题', result: 'skip', stage: 'answer', termId: item.id,
+            });
+        }
+        for (const item of failed) {
+            const stage = item.stage === 'answer' ? '答题' : '领取';
+            logWarn('活动', `节令自动${stage}失败 · ${item.name || `节令${item.id}`} · ${item.reason || '未知原因'}`, {
+                module: 'activity', event: '节令自动处理', result: 'error', stage: item.stage || 'claim', termId: item.id,
+            });
+        }
+    }).catch((e: any) => {
+        logWarn('活动', `节令自动处理失败: ${e.message}`, {
+            module: 'activity', event: '节令自动处理', result: 'error',
+        });
+    });
+}
+
+function stopSolarTermsTimer(): void {
+    workerScheduler.clear('solar_terms_interval');
+    workerScheduler.clear('solar_terms_first_run');
+    workerScheduler.clear('solar_terms_after_save');
+}
+
+function startSolarTermsTimer(): void {
+    const { isSolarTermsAutoEnabled, SOLAR_TERMS_AUTO_INTERVAL_MS, SOLAR_TERMS_AUTO_FIRST_RUN_DELAY_MS } = require('../services/solar-terms-auto');
+    stopSolarTermsTimer();
+    if (!loginReady || !isSolarTermsAutoEnabled(getAutomation())) return;
+    // 窗口通常 6~7 天，半小时查一次足够；登录后先等 20 秒让场景稳定。
+    workerScheduler.setTimeoutTask('solar_terms_first_run', SOLAR_TERMS_AUTO_FIRST_RUN_DELAY_MS, () => {
+        runExclusiveAutomationTask('solar_terms', runSolarTermsTick).catch(() => null);
+    });
+    workerScheduler.setIntervalTask('solar_terms_interval', SOLAR_TERMS_AUTO_INTERVAL_MS, () => {
+        runExclusiveAutomationTask('solar_terms', runSolarTermsTick).catch(() => null);
     });
 }
 
@@ -754,6 +821,16 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
 
             startMysteryShopTimer();
             startRareShopTimer();
+            startSolarTermsTimer();
+            // 节令窗口只有几天，刚打开开关就给一次立即执行的机会，不等半小时间隔。
+            const { solarTermsAutoConfigChanged } = require('../services/solar-terms-auto');
+            if (solarTermsAutoConfigChanged(prevAuto, nextAuto)) {
+                workerScheduler.setTimeoutTask('solar_terms_after_save', 800, () => {
+                    if (!loginReady) return;
+                    if (!require('../services/solar-terms-auto').isSolarTermsAutoEnabled(getAutomation())) return;
+                    runExclusiveAutomationTask('solar_terms', runSolarTermsTick).catch(() => null);
+                });
+            }
             startCloseFriendTimer();
             // 刚保存配置就给一次立即执行的机会，避免开了开关还要等满一个间隔。
             if (require('../services/close-friend-auto').closeFriendAutoConfigChanged(prevAuto, nextAuto)) {

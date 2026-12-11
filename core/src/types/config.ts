@@ -62,6 +62,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
   rare_shop_allow_diamond: boolean;
   /** 稀有商店自动购买成功后是否推送提醒，默认关闭。 */
   rare_shop_purchase_notify: boolean;
+  /** 节令自动答题 + 自动领取：只答题库有可靠答案的题，默认关闭。 */
+  solar_terms_auto_answer: boolean;
   sell: boolean;
   fertilizer: FertilizerMode;
   fertilizer_multi_season: boolean;
