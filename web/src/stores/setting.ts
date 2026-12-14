@@ -101,6 +101,24 @@ export interface AutomationConfig {
   /** 节令自动答题 + 自动领取：只答题库有可靠答案的题，默认关闭。 */
   solar_terms_auto_answer?: boolean
   skip_own_weed_bug?: boolean
+  /** 川蜀纪行 · 宠物旅行：主开关默认关，子开关在活动期内按粒度生效。 */
+  travel_auto_enabled?: boolean
+  travel_auto_claim_letter?: boolean
+  travel_auto_claim_settle?: boolean
+  travel_auto_claim_pass?: boolean
+  travel_auto_start_trip?: boolean
+  travel_auto_buy_food?: boolean
+  travel_auto_buy_allow_gold?: boolean
+  travel_auto_buy_allow_coupon?: boolean
+  travel_auto_buy_allow_diamond?: boolean
+  travel_auto_guard_swap?: boolean
+  /** 明信片社交：重复卡自动收；邀请/接受只对白名单好友生效，空列表=一个都不做。 */
+  travel_auto_claim_initial?: boolean
+  travel_auto_claim_card?: boolean
+  travel_auto_invite?: boolean
+  travel_auto_accept_invite?: boolean
+  travel_auto_invite_uids?: string[]
+  travel_auto_accept_uids?: string[]
   /** 巡田自动务农时跳过清理已放置的互动道具（烟花桶等），留给农场主手动点燃；默认关闭。 */
   skip_auto_social_cleanup?: boolean
   show_manual_fertilizer?: boolean

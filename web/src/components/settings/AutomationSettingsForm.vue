@@ -51,6 +51,20 @@ const emit = defineEmits<{
 
 const settings = defineModel<AutomationSettingsFormModel>({ required: true })
 
+// 同游白名单在面板里按逗号分隔的 uid 文本编辑，保存时还原成数组；空列表=一个都不邀请/接受。
+const travelInviteUidsText = computed({
+  get: () => (settings.value.automation.travel_auto_invite_uids || []).join(','),
+  set: (value: string) => {
+    settings.value.automation.travel_auto_invite_uids = value.split(',').map(item => item.trim()).filter(Boolean)
+  },
+})
+const travelAcceptUidsText = computed({
+  get: () => (settings.value.automation.travel_auto_accept_uids || []).join(','),
+  set: (value: string) => {
+    settings.value.automation.travel_auto_accept_uids = value.split(',').map(item => item.trim()).filter(Boolean)
+  },
+})
+
 // 自动投放道具的好友 / 道具候选：好友列表按需加载，道具清单跟随物品表按 type=23 + 无 interaction_type 判定。
 const friendStore = useFriendStore()
 const friendItemOptions = computed(() => (Array.isArray(friendStore.friends) ? friendStore.friends : [])
@@ -373,6 +387,56 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.skip_auto_social_cleanup" class="automation-setting-item" label="巡田时保留农场放置道具" />
             </div>
+            <div class="automation-setting-item col-span-full">
+              <BaseSwitch v-model="settings.automation.travel_auto_enabled" label="川蜀纪行 · 宠物旅行（领信/结算/出游/看护，活动期内生效）" />
+            </div>
+            <template v-if="settings.automation.travel_auto_enabled">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_letter" label="领明信片" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" label="领游历结算" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_pass" label="领战令奖励" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出游" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_food" label="自动买食物" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" label="看护换岗" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_gold" label="买食物可用金币" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_coupon" label="买食物可用点券" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" label="买食物可用钻石" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" label="领旅行初始道具" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_card" label="收好友寄来的明信片" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_invite" label="自动邀请同游" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_accept_invite" label="接受同游邀请" />
+              </div>
+              <div class="automation-setting-item col-span-full">
+                <BaseInput v-model="travelInviteUidsText" class="w-full" label="邀请白名单（好友 uid，逗号分隔）" />
+              </div>
+              <div class="automation-setting-item col-span-full">
+                <BaseInput v-model="travelAcceptUidsText" class="w-full" label="接受白名单（好友 uid，逗号分隔）" />
+              </div>
+            </template>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.land_upgrade" class="automation-setting-item" label="自动升级土地" />
             </div>

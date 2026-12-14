@@ -68,6 +68,8 @@ textarea * {
   --theme-bg: var(--ui-bg);
   --theme-text: var(--ui-ink);
   --theme-primary: var(--ui-primary);
+  /* 旅行组件用到的强调色别名 */
+  --ui-accent: var(--ui-primary);
   --theme-secondary: var(--ui-teal);
   --theme-primary-rgb: 67, 141, 99;
   --theme-radius-sm: 6px;

@@ -1,6 +1,7 @@
 import type { ActivityGameplayModule, ResolvedActivityGameplay } from './types'
 import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/activity-center'
 import { charityGameplay } from './charity'
+import { chuanshuGameplay } from './chuanshu'
 import { petGameplay } from './pet'
 import { qingMeiGameplay } from './qingmei'
 import { qixiGameplay } from './qixi'
@@ -19,9 +20,13 @@ const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   qingmei: qingMeiGameplay,
   charity: charityGameplay,
   weather: weatherGameplay,
+  chuanshu: chuanshuGameplay,
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
+  if (activity.detailTarget === 'chuanshu' || activity.gameplayKey === 'chuanshu'
+    || activity.activityIds.some(id => ['2026122500', '2026122501'].includes(id)))
+    return 'chuanshu'
   if (activity.detailTarget === 'yishuhuanfu' || activity.gameplayKey === 'yishuhuanfu')
     return 'yishuhuanfu'
   if (activity.detailTarget === 'wish' || activity.detailTarget === 'happy')
