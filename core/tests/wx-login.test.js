@@ -14,6 +14,10 @@ test('WeChat confirm fetches user info and uses nick_name for the session nickna
     ];
 
     global.fetch = async (url, init = {}) => {
+        // 连接预热：只建连，不消耗后续响应队列
+        if (new URL(String(url)).pathname === '/') {
+            return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from('') };
+        }
         calls.push({ url: String(url), init });
         const body = responses.shift();
         assert.notEqual(body, undefined);
@@ -68,6 +72,10 @@ test('WeChat confirm reuses the registered guid for state, cookie and client hea
     ];
 
     global.fetch = async (url, init = {}) => {
+        // 连接预热：只建连，不消耗后续响应队列
+        if (new URL(String(url)).pathname === '/') {
+            return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from('') };
+        }
         calls.push({ url: String(url), init });
         const body = responses.shift();
         assert.notEqual(body, undefined);
@@ -141,7 +149,7 @@ test('WeChat QR session registers a fresh guid before building the OAuth URL', a
     }
 });
 
-test('WeChat confirm re-activates the guid right before the OAuth callback', async () => {
+test('WeChat confirm warms the callback host before activating the guid, then calls back immediately', async () => {
     const originalFetch = global.fetch;
     const { guidRegistrar } = require('../dist/services/wx-login/service');
     const originalRegistrar = guidRegistrar.current;
@@ -154,7 +162,12 @@ test('WeChat confirm re-activates the guid right before the OAuth callback', asy
         JSON.stringify({ code: 0, nick_name: 'nick' }),
     ];
     global.fetch = async (url) => {
-        events.push(`fetch:${new URL(String(url)).pathname}`);
+        const path = new URL(String(url)).pathname;
+        events.push(`fetch:${path}`);
+        // 预热只建连，不消耗后续响应队列
+        if (path === '/') {
+            return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from('') };
+        }
         return {
             status: 200,
             headers: new Headers(),
@@ -170,7 +183,8 @@ test('WeChat confirm re-activates the guid right before the OAuth callback', asy
             oauthCode: 'oauth-code',
         };
         await new WxLoginService().confirm(session);
-        assert.deepEqual(events.slice(0, 2), [`register:${guid}`, 'fetch:/pc_yyb/pcyyb_oauth']);
+        // 激活窗口不足 200ms：预热必须排在激活之前，回调紧随其后
+        assert.deepEqual(events.slice(0, 3), ['fetch:/', `register:${guid}`, 'fetch:/pc_yyb/pcyyb_oauth']);
     }
     finally {
         global.fetch = originalFetch;
@@ -178,16 +192,21 @@ test('WeChat confirm re-activates the guid right before the OAuth callback', asy
     }
 });
 
-test('WeChat confirm retries once after a 403 callback with guid re-activation', async () => {
+test('WeChat confirm retries once after a 403 callback with a fresh warmup and guid re-activation', async () => {
     const originalFetch = global.fetch;
     const { guidRegistrar } = require('../dist/services/wx-login/service');
     const originalRegistrar = guidRegistrar.current;
     const guid = 'c'.repeat(32);
     let registrations = 0;
+    let warmups = 0;
     let callbackAttempts = 0;
     guidRegistrar.current = async () => { registrations++; };
     global.fetch = async (url) => {
         const path = new URL(String(url)).pathname;
+        if (path === '/') {
+            warmups++;
+            return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from('') };
+        }
         if (path === '/pc_yyb/pcyyb_oauth') {
             callbackAttempts++;
             return {
@@ -212,6 +231,7 @@ test('WeChat confirm retries once after a 403 callback with guid re-activation',
         await new WxLoginService().confirm(session);
         assert.equal(callbackAttempts, 2);
         assert.equal(registrations, 2, '每次回调前都要重新激活 guid');
+        assert.equal(warmups, 2, '重试也要先重新预热连接');
     }
     finally {
         global.fetch = originalFetch;

@@ -6,8 +6,10 @@
 
 - 扫码前必须经 `wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe` 注册 32 位 guid（TLS WebSocket 发 PING 控制帧，负载 `{"guid":"<guid>","type":2}`，收到 PONG 才算激活）。wss 主机是 `yybadaccessuse`，与 HTTP 的 `yybadaccess` 不是同一个主机。
 - 该 guid 同时充当 OAuth `state` 与回调 Cookie `guid`；回调还要带 `User-Agent: YYBAppClient/5.10.8200.6949`、`Referer: https://open.weixin.qq.com/`、`Ual-Access-Guid`。`pcyyb_get_user_info` 的 `Ual-Access-Guid` 也从写死的 `web` 改成同一 guid。
-- **guid 激活有很短的有效期**（实测约几秒）：只在建会话时注册一次，真人扫码耗时过后回调仍是 `403/-107`。只读探测对比（假 code）：新注册后立刻回调是 `200/-107`，等 2 秒后同一 guid 回调变 `403/-107`，对同一 guid 再发一次 PING 又回到 `200/-107`（6/6 稳定复现）。因此 `confirm()` 在回调前对同一 guid **重新激活**，state / Cookie 不变；冷连接首次回调也可能被拒，403 时再激活一次并重试一轮（最多两次）。
-- 早先"注册一次即可"的结论来自假 code 探测的时机差异，不成立；保留纠错记录。
+- **guid 激活窗口不足 200ms，且真正卡死人的是 TLS 冷建连**：实测新 guid 注册后立即回调 `200/-107`，等 200ms 就是 `403/-107`（延迟 0ms→200，200/400/600/900/1200/1800ms 全部 403）；每 400ms 重复 PING 也续不上这个窗口。而 `yybadaccess.3g.qq.com` 首次访问要 ~140ms 完成握手，正好把窗口吃光——`confirm()` 恰好是该主机的首次访问。
+- 冷热对照（各 3 个新 guid，假 code）：冷进程直接注册+回调只有 1/3 成功（首次 403 且 cbMs=146，后两次复用连接 200 且 cbMs≈68）；**先预热根路径**再注册 3/3 `200`（cbMs 78-81）；**先预热门授权路径**再注册 3/3 `200`（cbMs 76-93）。
+- 因此 `confirm()` 顺序固定为：**预热连接 → 同一 guid 重新激活 → 立刻回调**；403 时重连、重新预热、重新激活再试一轮（最多两次），state 与 Cookie guid 不变。冷进程直调 `confirm()` 5/5 越过 403 门。
+- 早先"注册一次即可"与"有效期约 2 秒"的结论都来自假 code 探测在**连接已热**前提下取得的样本，掩盖了冷建连问题，不成立；保留纠错记录。
 
 实现落在 `core/src/services/wx-login/ws.ts`（极简 RFC 6455 单帧往返，只服务这次激活）与 `service.ts` 的 `newAppStoreGuid/registerAppStoreGuid`。回调失败的报错改为带上业务码（如 `HTTP 403, -107/RC_NO_AUTH_ERR`），不再只剩状态码；cookie 值先去外层双引号再入库。上游同期把扫码拆成了多渠道注册表（应用宝 / 手游助手 / 雷电 / QQ 浏览器 / 电脑管家），本地只补了应用宝这一环——其余渠道是上游在误判"入口关闭"期间的备选，guid 校验补齐后不必引入。
 

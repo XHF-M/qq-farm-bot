@@ -20,6 +20,10 @@ const SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe';
 const YYB_CLIENT_UA = 'YYBAppClient/5.10.8200.6949';
 const WEIXIN_REFERER = 'https://open.weixin.qq.com/';
 const GUID_REGISTER_TIMEOUT_MS = 12_000;
+/** 回调所在的 HTTP 源：与 wss 激活端点 yybadaccessuse 不是同一主机。 */
+const YYB_HOST_ORIGIN = 'https://yybadaccess.3g.qq.com';
+/** 预热只用 8 秒：它只是给回调省掉 TLS 握手，失败要快速让位给主流程。 */
+const WARMUP_TIMEOUT_MS = 8_000;
 
 /** 农场小程序的 AppID：扫码、换取 code 与自动重登必须一致 */
 export const WX_FARM_APP_ID = 'wx5306c5978fdb76e4';
@@ -139,6 +143,24 @@ function describeCallbackFailure(status: number, body: Buffer): string {
         detail = body.toString('utf8').trim().slice(0, 120);
     }
     return detail ? `HTTP ${status}, ${detail}` : `HTTP ${status}`;
+}
+
+/**
+ * 预热回调主机，把 TLS 握手/ DNS 解析挪到 guid 激活之前。
+ *
+ * guid 激活窗口实测不足 200ms（激活后等 200ms 回调即 403，等 2 秒必 403，重发 PING
+ * 才恢复；每 400ms 重新 PING 也续不上窗口），而 yybadaccess 的 TLS 冷建连约 140ms，
+ * 正好吃光窗口。confirm 是该主机的首次访问，不预热就必 403 —— 早先用假 code 探测时
+ * 连接已被前一次请求预热，所以一直 200，把问题掩盖了。预热后回调只需约 80ms。
+ *
+ * 用独立 cookie 容器，避免预热响应污染扫码会话的 cookie。
+ */
+async function warmupCallbackHost(): Promise<void> {
+    try {
+        await request(`${YYB_HOST_ORIGIN}/`, new Map(), {}, WARMUP_TIMEOUT_MS);
+    } catch {
+        // 预热失败不阻断主流程：回调自身仍会建连，只是更容易撞上激活窗口
+    }
 }
 
 /** 可注入的 guid 注册入口：运行时走真实 WebSocket，测试里替换成桩。 */
@@ -281,9 +303,13 @@ export class WxLoginService {
         session.cookies.set('guid', guid);
         const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: guid });
         let callback!: HttpResult;
+        // 顺序不能换：预热必须先把连接建好，激活窗口才够回调一路跑完。
+        await warmupCallbackHost();
         for (let attempt = 0; attempt < 2; attempt++) {
-            // guid 激活在网关侧有效期很短，真人扫码常超过这个窗口；实测同 guid 等 2 秒后回调
-            // 必回 403/-107，重新发一次 PING 才放行。冷连接首次回调也会被拒，所以最多重试一次。
+            // guid 激活窗口只有约 150ms，而它到回调落地之间只剩一个 RTT。触发前重建连接
+            // （服务端可能已关掉空闲连接），激活后立刻发回调；403 说明没赶上窗口，
+            // 重连 + 重新激活再来一轮。
+            if (attempt > 0) await warmupCallbackHost();
             if (session.guid) {
                 try {
                     await guidRegistrar.current(guid);
