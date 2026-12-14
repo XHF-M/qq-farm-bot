@@ -152,6 +152,17 @@ test('服务端报同时在场上限时跳过而不算异常', async () => {
     assert.equal(result.errors, 0);
 });
 
+test('自动投放道具已开启时密友侧跳过放道具，避免重复投放', async () => {
+    const deps = createDeps();
+    const result = await checkCloseFriendTick(
+        baseAutomation({ close_friend_auto_claim_reward: false, friend_item_auto_place: true }),
+        deps,
+    );
+    assert.equal(result.placed, 0);
+    assert.equal(deps.calls.inventories, 0);
+    assert.equal(deps.calls.placements.length, 0);
+});
+
 test('未选定好友时不读库存也不发放置请求', async () => {
     const deps = createDeps();
     const result = await checkCloseFriendTick(

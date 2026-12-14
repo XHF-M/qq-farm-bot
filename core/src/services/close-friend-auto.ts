@@ -201,7 +201,11 @@ async function checkCloseFriendTick(automation: any = {}, overrides: any = {}): 
     }
 
     // 2) 放道具：只对选定好友、只放背包里能放到好友农场的农场级道具。
-    if (automation?.close_friend_auto_place_item === true) {
+    // 与好友互动里的 friend_item_auto_place 是两套独立调度器，同时开会重复投放、浪费背包道具；
+    // 统一由「自动投放道具」接管，密友侧只保留领奖。
+    if (automation?.friend_item_auto_place === true && automation?.close_friend_auto_place_item === true) {
+        skipOnce('dedup-item-place', '自动投放道具已接管好友放道具，密友自动化跳过本轮投放');
+    } else if (automation?.close_friend_auto_place_item === true) {
         const gids = selectedGids(automation);
         if (gids.length === 0) {
             skipOnce('no-targets', '好友互动自动化未选定好友，跳过放道具');

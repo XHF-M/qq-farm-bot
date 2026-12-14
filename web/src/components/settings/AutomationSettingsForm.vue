@@ -51,17 +51,29 @@ const emit = defineEmits<{
 
 const settings = defineModel<AutomationSettingsFormModel>({ required: true })
 
+// 两套放道具调度器同时开会重复投放、浪费背包道具：上方「自动投放道具」优先，密友侧只领奖。
+const friendItemPlaceOn = computed(() => settings.value.automation.friend_item_auto_place === true)
+
 // 同游白名单在面板里按逗号分隔的 uid 文本编辑，保存时还原成数组；空列表=一个都不邀请/接受。
+// 历史配置里可能是字符串或空值，读取时一律兜底，避免 .join is not a function 打挂整个设置页。
+function uidListToText(value: unknown): string {
+  if (Array.isArray(value)) return value.join(',')
+  if (typeof value === 'string') return value
+  return ''
+}
+function textToUidList(value: string): string[] {
+  return String(value ?? '').split(',').map(item => item.trim()).filter(Boolean)
+}
 const travelInviteUidsText = computed({
-  get: () => (settings.value.automation.travel_auto_invite_uids || []).join(','),
+  get: () => uidListToText(settings.value.automation.travel_auto_invite_uids),
   set: (value: string) => {
-    settings.value.automation.travel_auto_invite_uids = value.split(',').map(item => item.trim()).filter(Boolean)
+    settings.value.automation.travel_auto_invite_uids = textToUidList(value)
   },
 })
 const travelAcceptUidsText = computed({
-  get: () => (settings.value.automation.travel_auto_accept_uids || []).join(','),
+  get: () => uidListToText(settings.value.automation.travel_auto_accept_uids),
   set: (value: string) => {
-    settings.value.automation.travel_auto_accept_uids = value.split(',').map(item => item.trim()).filter(Boolean)
+    settings.value.automation.travel_auto_accept_uids = textToUidList(value)
   },
 })
 
@@ -387,56 +399,6 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.skip_auto_social_cleanup" class="automation-setting-item" label="巡田时保留农场放置道具" />
             </div>
-            <div class="automation-setting-item col-span-full">
-              <BaseSwitch v-model="settings.automation.travel_auto_enabled" label="川蜀纪行 · 宠物旅行（领信/结算/出游/看护，活动期内生效）" />
-            </div>
-            <template v-if="settings.automation.travel_auto_enabled">
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_claim_letter" label="领明信片" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" label="领游历结算" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_claim_pass" label="领战令奖励" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出游" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_buy_food" label="自动买食物" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" label="看护换岗" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_gold" label="买食物可用金币" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_coupon" label="买食物可用点券" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" label="买食物可用钻石" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" label="领旅行初始道具" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_claim_card" label="收好友寄来的明信片" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_invite" label="自动邀请同游" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_accept_invite" label="接受同游邀请" />
-              </div>
-              <div class="automation-setting-item col-span-full">
-                <BaseInput v-model="travelInviteUidsText" class="w-full" label="邀请白名单（好友 uid，逗号分隔）" />
-              </div>
-              <div class="automation-setting-item col-span-full">
-                <BaseInput v-model="travelAcceptUidsText" class="w-full" label="接受白名单（好友 uid，逗号分隔）" />
-              </div>
-            </template>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.land_upgrade" class="automation-setting-item" label="自动升级土地" />
             </div>
@@ -652,9 +614,13 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                     v-model="settings.automation.close_friend_auto_place_item"
                     class="automation-setting-item"
                     label="自动给选定好友放道具"
+                    :disabled="friendItemPlaceOn"
                   />
                 </div>
               </div>
+              <p v-if="friendItemPlaceOn && settings.automation.close_friend_auto_place_item" class="text-xs text-amber-600 dark:text-amber-400">
+                「互动行为 → 自动投放道具」已接管放道具；密友侧会自动跳过投放，只保留领取奖励，避免重复消耗背包道具。
+              </p>
               <NSelect
                 v-if="settings.automation.close_friend_auto_place_item"
                 v-model:value="settings.automation.close_friend_auto_gids"
@@ -716,6 +682,81 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                 默认按 8:1 比较收获/偷菜数量，不合格的申请会直接拒绝。
               </p>
             </template>
+          </div>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-600 dark:bg-teal-900/25 dark:text-teal-400">
+              <span class="i-carbon-map text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                川蜀纪行
+              </h4>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                宠物旅行：领信与结算、出游与看护、明信片同游（活动期内生效）
+              </p>
+            </div>
+          </div>
+
+          <div class="automation-setting-item">
+            <BaseSwitch v-model="settings.automation.travel_auto_enabled" label="川蜀纪行自动化总开关" />
+          </div>
+          <div v-if="settings.automation.travel_auto_enabled" class="mt-3 rounded-lg bg-teal-50 p-3 dark:bg-teal-900/15">
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_letter" label="领明信片" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" label="领游历结算" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_pass" label="领战令奖励" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" label="领旅行初始道具" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出游" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_food" label="自动买食物" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" label="看护换岗" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_card" label="收好友寄来的明信片" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_invite" label="自动邀请同游" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_accept_invite" label="接受同游邀请" />
+              </div>
+              <div class="automation-setting-item col-span-full">
+                <BaseInput v-model="travelInviteUidsText" class="w-full" label="邀请白名单（好友 uid，逗号分隔）" placeholder="留空=不邀请任何人" />
+              </div>
+              <div class="automation-setting-item col-span-full">
+                <BaseInput v-model="travelAcceptUidsText" class="w-full" label="接受白名单（好友 uid，逗号分隔）" placeholder="留空=不接受任何人" />
+              </div>
+              <div class="automation-setting-item col-span-full">
+                <span class="text-xs text-gray-600 dark:text-gray-300">买食物可用货币</span>
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_gold" label="金币" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_coupon" label="点券" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" label="钻石" />
+              </div>
+            </div>
+            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              活动窗口外所有旅行写动作自动停摆；同游白名单留空表示一个都不邀请 / 不接受。
+            </p>
           </div>
         </section>
 
@@ -832,7 +873,7 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
           </div>
         </section>
 
-        <section class="farm-card rounded-2xl p-4">
+        <section class="farm-card automation-card-wide rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
             <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-900/25 dark:text-sky-400">
               <span class="i-carbon-sun text-xl" />
@@ -886,25 +927,14 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
 .automation-card-layout {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: 1rem;
 }
 
+/* 让每张卡片直接成为网格项：两列按行对齐、等高填充，
+   不再出现某一列内容多、另一列下方留大块空白的情况。 */
 .automation-card-column {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.automation-setting-item {
-  display: flex;
-  min-height: 42px;
-  align-items: center;
-  padding: 9px 11px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: color-mix(in srgb, var(--ui-surface-strong) 58%, transparent);
+  display: contents;
 }
 
 .ranch-feed-setting {
@@ -915,18 +945,15 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
 
 @media (max-width: 1279px) {
   .automation-card-layout {
-    display: block;
-  }
-
-  .automation-card-column {
-    display: contents;
-  }
-
-  .automation-card-layout section {
-    margin-bottom: 1rem;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
+
 .automation-card-layout--single {
-  display: block;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.automation-card-wide {
+  grid-column: 1 / -1;
 }
 </style>

@@ -112,7 +112,15 @@ test('自动化开关在类型、默认配置、设置页三处口径一致', ()
   assert.match(types, /travel_auto_start_trip: boolean/)
   assert.match(source('core/src/services/travel-auto.ts'), /TRAVEL_ACTIVITY_END_SEC/)
   assert.match(defaults, /normalizeTravelSwitches/)
+  assert.match(source('core/src/config/travel-activity-window.ts'), /TRAVEL_UID_LIST_KEYS/)
   assert.ok(existsSync(resolve(repo, 'core/src/config/travel-activity-window.ts')))
+  // 历史白名单可能是字符串，面板读取必须兜底；旅行自动化单独成卡，不与日常农场混在一起。
+  assert.match(settings, /function uidListToText/)
+  assert.match(settings, /Array\.isArray\(value\)/)
+  assert.match(settings, /川蜀纪行自动化总开关/)
+  // 两处放道具调度器互斥，避免重复消耗背包道具。
+  assert.match(settings, /friendItemPlaceOn/)
+  assert.match(source('core/src/services/close-friend-auto.ts'), /friend_item_auto_place === true/)
 })
 
 test('前端 store 的接口路径与后端路由逐一对上', () => {

@@ -452,6 +452,20 @@ test('活动结束后把旅行开关归一化为关闭，边界时刻保持原�
     assert.equal(isTravelActivityActive(TRAVEL_ACTIVITY_END_SEC + 1), false);
 });
 
+test('同游白名单把历史字符串或空值归一化为数组', () => {
+    const { normalizeTravelSwitches, TRAVEL_ACTIVITY_BEGIN_SEC } =
+        require('../dist/config/travel-activity-window');
+    const automation = {
+        travel_auto_invite_uids: '10001, 10002,',
+        travel_auto_accept_uids: 12345,
+        travel_auto_enabled: true,
+    };
+    normalizeTravelSwitches(automation, TRAVEL_ACTIVITY_BEGIN_SEC);
+    assert.deepEqual(automation.travel_auto_invite_uids, ['10001', '10002']);
+    assert.deepEqual(automation.travel_auto_accept_uids, []);
+    assert.equal(automation.travel_auto_enabled, true, '活动期内开关不应被关掉');
+});
+
 // ===== 出游选狗与看护换岗 =====
 
 /** 两条狗：高加点的刚回来在休息，低加点的正在守护 —— 用户现场的场景。 */

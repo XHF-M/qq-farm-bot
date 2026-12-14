@@ -30,8 +30,21 @@ const TRAVEL_AUTOMATION_SWITCHES = [
     'travel_auto_guard_swap',
 ] as const;
 
+/** 同游白名单：历史配置可能是逗号字符串或空值，面板按数组使用，统一归一。 */
+const TRAVEL_UID_LIST_KEYS = ['travel_auto_invite_uids', 'travel_auto_accept_uids'] as const;
+
 /** 活动结束后把该活动的持久化开关全部归一化为关闭，防止历史配置再次拉起定时任务。 */
 export function normalizeTravelSwitches(automation: Record<string, any>, nowSec = Date.now() / 1000): void {
+    for (const key of TRAVEL_UID_LIST_KEYS) {
+        const value = automation[key];
+        if (Array.isArray(value)) {
+            automation[key] = value.map((uid: unknown) => String(uid).trim()).filter(Boolean);
+        } else if (typeof value === 'string') {
+            automation[key] = value.split(',').map(uid => uid.trim()).filter(Boolean);
+        } else {
+            automation[key] = [];
+        }
+    }
     if (isTravelActivityActive(nowSec)) return;
     for (const key of TRAVEL_AUTOMATION_SWITCHES) {
         if (automation[key] !== undefined) automation[key] = false;
