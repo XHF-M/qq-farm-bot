@@ -1,5 +1,15 @@
 # 微信连接适配与掉线诊断
 
+## 2026-12-14 扫码登录 403 补齐 guid 会话校验
+
+`pcyyb_oauth` 对任何 code 都返回 `HTTP 403` + `{"code":-107,"msg":"RC_NO_AUTH_ERR"}`，此前被当成授权入口对外关闭。实测是授权分支的会话校验缺口：
+
+- 扫码前必须经 `wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe` 注册 32 位 guid（TLS WebSocket 发 PING 控制帧，负载 `{"guid":"<guid>","type":2}`，收到 PONG 才算激活）。wss 主机是 `yybadaccessuse`，与 HTTP 的 `yybadaccess` 不是同一个主机。
+- 该 guid 同时充当 OAuth `state` 与回调 Cookie `guid`；回调还要带 `User-Agent: YYBAppClient/5.10.8200.6949`、`Referer: https://open.weixin.qq.com/`、`Ual-Access-Guid`。`pcyyb_get_user_info` 的 `Ual-Access-Guid` 也从写死的 `web` 改成同一 guid。
+- 只读探测对比（假 code，无扫码副作用）：未注册 guid 的原始请求是 `403/-107`；注册 guid 并补齐三项后同一假 code 变成 `200/-107`——HTTP 外层门已打开，剩下的 -107 是假 code 本身无效，真 code 可正常换 buffer。
+
+实现落在 `core/src/services/wx-login/ws.ts`（极简 RFC 6455 单帧往返，只服务这次激活）与 `service.ts` 的 `newAppStoreGuid/registerAppStoreGuid`。回调失败的报错改为带上业务码（如 `HTTP 403, -107/RC_NO_AUTH_ERR`），不再只剩状态码；cookie 值先去外层双引号再入库。上游同期把扫码拆成了多渠道注册表（应用宝 / 手游助手 / 雷电 / QQ 浏览器 / 电脑管家），本地只补了应用宝这一环——其余渠道是上游在误判"入口关闭"期间的备选，guid 校验补齐后不必引入。
+
 ## 2026-11-02 双端分别更新
 
 QQ 抓包确认 `1.16.1.6_20261028`、TSDK `v3.9.0.1793452320`。微信启动后下载第 78 版官方包，配置资源明确为 `version=1.16.1.6`、`proto=20261028`，微信 WeChatAppEx 小程序界面也显示 `1.16.1.6`；微信默认版本单独更新为 `1.16.1.6_20261028`。
