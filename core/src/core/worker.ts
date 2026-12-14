@@ -21,7 +21,6 @@ const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY } = require('../co
 const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/scheduler');
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
 const { refreshActivityWindows } = require('../services/activity-windows');
-const { startYishuTimer } = require('../services/yishuhuanfu-auto');
 const { resetSessionGains, recordOperation, initStatsWithPersistence, saveStats } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData } = require('../services/status');
 const { setRecordGoldExpHook } = require('../services/status');
@@ -603,7 +602,6 @@ function startBusinessLoops(): void {
     startRareShopTimer();
     startSolarTermsTimer();
     startCloseFriendTimer();
-    startYishuTimer(workerScheduler, () => loginReady);
 }
 
 function runMysteryShopTick(): Promise<void> {
@@ -848,7 +846,6 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                     runExclusiveAutomationTask('rare_shop', runRareShopTick).catch(() => null);
                 });
             }
-            startYishuTimer(workerScheduler, () => loginReady);
         }
     }
 
