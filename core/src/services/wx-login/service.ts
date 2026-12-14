@@ -280,13 +280,27 @@ export class WxLoginService {
         // 客户端 UA 与回调页来源，缺一项都回 403 / -107。
         session.cookies.set('guid', guid);
         const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: guid });
-        const callback = await request(`${CALLBACK_URL}?${params}`, session.cookies, {
-            headers: {
-                'User-Agent': YYB_CLIENT_UA,
-                'Referer': WEIXIN_REFERER,
-                'Ual-Access-Guid': guid,
-            },
-        });
+        let callback!: HttpResult;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            // guid 激活在网关侧有效期很短，真人扫码常超过这个窗口；实测同 guid 等 2 秒后回调
+            // 必回 403/-107，重新发一次 PING 才放行。冷连接首次回调也会被拒，所以最多重试一次。
+            if (session.guid) {
+                try {
+                    await guidRegistrar.current(guid);
+                } catch (error: any) {
+                    throw new Error(`扫码会话重新激活失败：${String(error?.message || error).slice(0, 120)}`);
+                }
+            }
+            callback = await request(`${CALLBACK_URL}?${params}`, session.cookies, {
+                headers: {
+                    'User-Agent': YYB_CLIENT_UA,
+                    'Referer': WEIXIN_REFERER,
+                    'Ual-Access-Guid': guid,
+                },
+            });
+            if (callback.status >= 200 && callback.status < 400) break;
+            if (callback.status !== 403) break;
+        }
         if (callback.status < 200 || callback.status >= 400) {
             throw new Error(`WeChat authorization callback failed (${describeCallbackFailure(callback.status, callback.body)})`);
         }

@@ -140,3 +140,81 @@ test('WeChat QR session registers a fresh guid before building the OAuth URL', a
         guidRegistrar.current = originalRegistrar;
     }
 });
+
+test('WeChat confirm re-activates the guid right before the OAuth callback', async () => {
+    const originalFetch = global.fetch;
+    const { guidRegistrar } = require('../dist/services/wx-login/service');
+    const originalRegistrar = guidRegistrar.current;
+    const guid = 'b'.repeat(32);
+    const events = [];
+    guidRegistrar.current = async (value) => { events.push(`register:${value}`); };
+    const responses = [
+        '{}',
+        JSON.stringify({ code: 0, ext_info: { list_s: { login_buffer: { value: ['login-buffer'] } } } }),
+        JSON.stringify({ code: 0, nick_name: 'nick' }),
+    ];
+    global.fetch = async (url) => {
+        events.push(`fetch:${new URL(String(url)).pathname}`);
+        return {
+            status: 200,
+            headers: new Headers(),
+            arrayBuffer: async () => Buffer.from(responses.shift()),
+        };
+    };
+
+    try {
+        const session = {
+            cookies: new Map([['openid', 'openid-value'], ['accesstoken', 'access-token-value']]),
+            uuid: 'uuid',
+            guid,
+            oauthCode: 'oauth-code',
+        };
+        await new WxLoginService().confirm(session);
+        assert.deepEqual(events.slice(0, 2), [`register:${guid}`, 'fetch:/pc_yyb/pcyyb_oauth']);
+    }
+    finally {
+        global.fetch = originalFetch;
+        guidRegistrar.current = originalRegistrar;
+    }
+});
+
+test('WeChat confirm retries once after a 403 callback with guid re-activation', async () => {
+    const originalFetch = global.fetch;
+    const { guidRegistrar } = require('../dist/services/wx-login/service');
+    const originalRegistrar = guidRegistrar.current;
+    const guid = 'c'.repeat(32);
+    let registrations = 0;
+    let callbackAttempts = 0;
+    guidRegistrar.current = async () => { registrations++; };
+    global.fetch = async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path === '/pc_yyb/pcyyb_oauth') {
+            callbackAttempts++;
+            return {
+                status: callbackAttempts === 1 ? 403 : 200,
+                headers: new Headers(),
+                arrayBuffer: async () => Buffer.from('{"code":-107,"msg":"RC_NO_AUTH_ERR"}'),
+            };
+        }
+        const body = path === '/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth'
+            ? JSON.stringify({ code: 0, ext_info: { list_s: { login_buffer: { value: ['login-buffer'] } } } })
+            : JSON.stringify({ code: 0 });
+        return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from(body) };
+    };
+
+    try {
+        const session = {
+            cookies: new Map([['openid', 'openid-value'], ['accesstoken', 'access-token-value']]),
+            uuid: 'uuid',
+            guid,
+            oauthCode: 'oauth-code',
+        };
+        await new WxLoginService().confirm(session);
+        assert.equal(callbackAttempts, 2);
+        assert.equal(registrations, 2, '每次回调前都要重新激活 guid');
+    }
+    finally {
+        global.fetch = originalFetch;
+        guidRegistrar.current = originalRegistrar;
+    }
+});
