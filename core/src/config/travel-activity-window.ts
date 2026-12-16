@@ -20,6 +20,8 @@ const TRAVEL_AUTOMATION_SWITCHES = [
     'travel_auto_claim_pass',
     'travel_auto_claim_initial',
     'travel_auto_claim_card',
+    'travel_auto_claim_book_progress',
+    'travel_auto_activate_collection',
     'travel_auto_invite',
     'travel_auto_accept_invite',
     'travel_auto_start_trip',

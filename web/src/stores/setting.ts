@@ -115,6 +115,9 @@ export interface AutomationConfig {
   /** 明信片社交：重复卡自动收；邀请/接受只对白名单好友生效，空列表=一个都不做。 */
   travel_auto_claim_initial?: boolean
   travel_auto_claim_card?: boolean
+  /** 自动领取图鉴进度达标档位 / 自动激活 0 星文创藏品 */
+  travel_auto_claim_book_progress?: boolean
+  travel_auto_activate_collection?: boolean
   travel_auto_invite?: boolean
   travel_auto_accept_invite?: boolean
   travel_auto_invite_uids?: string[]

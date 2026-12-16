@@ -730,6 +730,15 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                 <BaseSwitch v-model="settings.automation.travel_auto_claim_card" label="收好友寄来的明信片" />
               </div>
               <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_book_progress" label="自动领取图鉴进度奖励" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_activate_collection" label="自动激活收集到的文创藏品" />
+              </div>
+              <p v-if="settings.automation.travel_auto_enabled" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                图鉴进度每 30 分钟检查一次，达标就领、已领档位不重复领；文创藏品只点亮到 1 星，后续升星仍需在「个人 → 宠物 → 旅行 → 旅行纪念」手动确认材料。
+              </p>
+              <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.travel_auto_invite" label="自动邀请同游" />
               </div>
               <div class="automation-setting-item">

@@ -110,6 +110,10 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         // 明信片初始道具与好友赠卡自动收下；同游邀请/接受默认关，必须先填白名单。
         travel_auto_claim_initial: true,
         travel_auto_claim_card: true,
+        /** 图鉴进度达标就自动领取对应档位奖励（幂等，已领的不会重复发） */
+        travel_auto_claim_book_progress: true,
+        /** 文创藏品收集到后自动激活（0→1 星，只激活不额外升星） */
+        travel_auto_activate_collection: true,
         travel_auto_invite: false,
         travel_auto_accept_invite: false,
         travel_auto_invite_uids: [] as string[],
