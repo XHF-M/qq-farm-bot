@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RanchItem } from '@/stores/ranch'
+import { useStorage } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -24,7 +25,8 @@ const toast = useToastStore()
 const shopId = ref(5)
 const canSlot = ref(6)
 const shelf = ref<number | 'all'>('all')
-const autoPlace = ref(false)
+// 商城三个 tab 用不同 key 重建组件，开关状态必须离开组件实例持久化（切 tab / 刷新都保留）。
+const autoPlace = useStorage('ranch_auto_place', false)
 const { refresh } = useRanchLoader(props.tab === 'cans' ? 'mall' : props.tab, () => ({ shopId: props.tab === 'shop' ? shopId.value : props.tab === 'cans' ? canSlot.value : undefined }))
 
 const ACTION = { shop: 'buy', market: 'exchange', cans: 'buyMall' } as const
