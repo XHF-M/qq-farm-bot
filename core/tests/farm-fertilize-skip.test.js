@@ -72,3 +72,16 @@ test('fertilize skips 1001025 lands and continues, then stops on other errors', 
     assert.equal(count, 2);
     assert.equal(outcomes.length, 1);
 });
+
+test('自动施肥日志带目标地块 ID，可定位给哪块地施肥', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'services', 'farm', 'planting.ts'), 'utf8');
+
+    // 普通肥成功/0 块、有机肥三条汇总日志都要列出地块，并在 meta 带 landIds 便于筛选。
+    assert.ok(src.includes('块地施普通化肥（地块: ${normalTargets.join(\',\')}'), '普通肥成功日志缺少地块 ID');
+    assert.ok(src.includes('普通化肥施肥 0/${normalTargets.length} 块（地块: ${normalTargets.join(\',\')}'), '普通肥 0 块日志缺少地块 ID');
+    assert.ok(src.includes('共施 ${fertilizedOrganic} 次（地块: ${organicTargets.join(\',\')}'), '有机肥日志缺少地块 ID');
+    assert.ok(src.includes('landIds: normalTargets'), '普通肥 meta 缺少 landIds');
+    assert.ok(src.includes('landIds: organicTargets'), '有机肥 meta 缺少 landIds');
+});

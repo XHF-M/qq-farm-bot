@@ -1144,24 +1144,26 @@ async function runFertilizerByConfig(plantedLands: any[] = [], options: { skipNo
         } else {
         fertilizedNormal = await fertilize(normalTargets, NORMAL_FERTILIZER_ID, options.propagateErrors);
         if (fertilizedNormal > 0) {
-            log('施肥', `${reasonLabel}：已为${fertilizedNormal}/${normalTargets.length} 块地施普通化肥（范围: ${selectedLandTypeNames.join('、')}）`, {
+            log('施肥', `${reasonLabel}：已为${fertilizedNormal}/${normalTargets.length} 块地施普通化肥（地块: ${normalTargets.join(',')}；范围: ${selectedLandTypeNames.join('、')}）`, {
             module: 'farm',
             event: eventName,
             result: 'ok',
             reason,
             type: 'normal',
             count: fertilizedNormal,
+            landIds: normalTargets,
             landTypes: selectedLandTypes,
         });
             recordOperation('fertilize', fertilizedNormal);
             } else {
-                log('施肥', `${reasonLabel}：普通化肥施肥 0/${normalTargets.length} 块（可能化肥不足或地块不可施）`, {
+                log('施肥', `${reasonLabel}：普通化肥施肥 0/${normalTargets.length} 块（地块: ${normalTargets.join(',')}；可能化肥不足或地块不可施）`, {
                     module: 'farm',
                     event: eventName,
                     result: 'skip',
                     reason,
                     type: 'normal',
                     count: 0,
+                    landIds: normalTargets,
                     landTypes: selectedLandTypes,
                 });
             }
@@ -1184,13 +1186,14 @@ async function runFertilizerByConfig(plantedLands: any[] = [], options: { skipNo
 
         fertilizedOrganic = await fertilizeOrganicLoop(organicTargets, options.propagateErrors);
         if (fertilizedOrganic > 0) {
-            log('施肥', `${reasonLabel}：有机化肥循环施肥完成，共施 ${fertilizedOrganic} 次（范围: ${selectedLandTypeNames.join('、')}）`, {
+            log('施肥', `${reasonLabel}：有机化肥循环施肥完成，共施 ${fertilizedOrganic} 次（地块: ${organicTargets.join(',')}；范围: ${selectedLandTypeNames.join('、')}）`, {
                 module: 'farm',
                 event: eventName,
                 result: 'ok',
                 reason,
                 type: 'organic',
                 count: fertilizedOrganic,
+                landIds: organicTargets,
                 landTypes: selectedLandTypes,
             });
             recordOperation('fertilize', fertilizedOrganic);
