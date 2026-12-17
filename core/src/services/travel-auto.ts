@@ -522,6 +522,10 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
     if (traveling) {
         const left = number(state?.trip?.remainingSec);
         skip('traveling', `已有宠物犬在旅行中${left > 0 ? `（剩余 ${Math.ceil(left / 60)} 分钟）` : ''}，跳过本次出发`);
+        // 旅行中也要巡检守护位：换岗不该只在「本轮成功出发后」发生。
+        // 出发后 refresh 失败、或守护狗被手动收回时，守护位会空到下一趟旅行结束；
+        // 旅行期间一只狗在路上，另一只完全可以补上看护（canGuard 已排除旅行/疲劳狗）。
+        await ensureGuardCoverage(automation, deps, state, { summary, tlog, skip, run }, String(state?.trip?.dogId || ''));
     } else if (joinedCompanion) {
         skip('joined-companion', '本轮刚接受好友的同游邀请，跳过自己出发');
     } else if (!settleClearedThisTick && (state?.settlePending === true || state?.trip?.settlePending === true)) {
@@ -590,6 +594,34 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
     tlog(`宠物旅行自动化本轮结束：初始道具 ${summary.initial}、领信 ${summary.letters}、结算 ${summary.settle}、战令 ${summary.pass}、赠卡 ${summary.cards}、图鉴档位 ${summary.bookProgress}、藏品激活 ${summary.collections}、接受邀请 ${summary.accepted}、邀请同游 ${summary.invited}、购买 ${summary.bought}、出发 ${summary.trip}、换岗 ${summary.guard}、异常 ${summary.errors}`,
         summary.errors ? 'error' : 'ok', summary);
     return { skipped: false, ...summary };
+}
+
+/**
+ * 守护位巡检：旅行途中守护位空着时补一只可看护的狗。
+ *
+ * 与 startTrip 末尾的换岗相互独立——换岗原本只在「本轮成功出发且 refresh 成功」后发生，
+ * 一旦出发后刷新失败，或守护狗被手动收回，守护位就要空到下一趟旅行结束。
+ * 旅行中另一只狗完全可以补看护：canGuard 已排除旅行/疲劳狗，不会误选在途的那只。
+ *
+ * skip 按天去重，空闲时每 10 分钟一轮不会刷屏；只有真的空窗才发 DeployDog。
+ */
+async function ensureGuardCoverage(automation: any, deps: any, state: any,
+                                   ctx: { summary: any; tlog: any; skip: any; run: any },
+                                   tripDogId: string): Promise<void> {
+    if (automation.travel_auto_guard_swap !== true || !state || !deps.deployTravelDog) return;
+    const guardId = guardDogIdOf(state);
+    if (guardId) {
+        ctx.skip('guard-exists', '已有宠物犬在看护，无需换岗');
+        return;
+    }
+    const guard = rankTravelDogs(state?.dogs || []).find((row: any) => canGuard(row, tripDogId));
+    if (!guard) return;
+    const deployed = await ctx.run('巡检补上看护位', 'ensure-guard', () => deps.deployTravelDog(guard.id));
+    if (!deployed) return;
+    ctx.summary.guard++;
+    ctx.tlog(`旅行中守护位空置，已让「${guard.name || guard.id}」看护`, 'success', {
+        action: 'ensure-guard', dogId: guard.id,
+    });
 }
 
 /**

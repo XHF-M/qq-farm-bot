@@ -245,3 +245,13 @@ test('素材清单、本地文件与 sha256 逐一对应', () => {
     assert.ok(assets.includes(`'${item.dir}'`), `assets.ts 缺少目录映射 ${item.dir}`)
   }
 })
+
+test('休息倒计时基准只跟 serverTime 走，分区刷新不重置', () => {
+  const trip = source('web/src/components/activity/gameplays/chuanshu/ChuanshuTripTab.vue')
+  // 监听整个 activity 会在每次 loadSection('trip') 后重置 loadedAt，而 trip 分区不带
+  // serverTime，倒计时会退回旧快照、看起来变长/回跳。必须只监听 serverTime。
+  assert.match(trip, /watch\(\(\) => props\.activity\?\.serverTime,/)
+  assert.doesNotMatch(trip, /watch\(\(\) => props\.activity, \(\) =>/)
+  // restLeft 用 serverTime + 本地 tick，不能用已按分区时刻算好的 restRemainingSec 硬扛
+  assert.match(trip, /props\.activity\?\.serverTime \?\? 0\) \+ tickSinceLoad\.value/)
+})

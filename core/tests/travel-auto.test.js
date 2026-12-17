@@ -301,15 +301,40 @@ test('默认全开：领结算 → 领信 → 领战令 → 收回守护高加�
 test('已有旅行中的狗：跳过整个出发流程，领取照常执行', async () => {
     const state = baseState({
         trip: { status: 2, endTime: 1796987200, remainingSec: 7200 },
-        dogs: [dog(90031, { busy: true, state: 2 }), dog(90003)],
+        guardDogId: '90003',
+        dogs: [dog(90031, { busy: true, state: 2 }), dog(90003, { guarding: true })],
         letters: [{ state: 1, letterId: '7', createdAt: 2 }],
     });
     const h = harness(state, { 'claim-letter': cur => ({ ...cur, letters: [] }) });
     const result = await runTravelAutomation(DEFAULT_FLAGS, h.deps);
-    assert.deepEqual(h.names(), ['claim-letter', 'claim-pass']);
+    assert.deepEqual(h.names(), ['claim-letter', 'claim-pass'], '守护位已有狗，旅行中不重复补岗');
     assert.equal(result.trip, 0);
     assert.equal(result.settle, 0, '旅行途中不能误领结算');
     assert.ok(h.logs.some(row => /已有宠物犬在旅行中/.test(row.message)));
+});
+
+test('旅行中守护位空置时巡检补岗，避免换岗空窗拖到下一趟', async () => {
+    const state = baseState({
+        trip: { status: 2, endTime: 1796987200, remainingSec: 7200, dogId: '90031' },
+        guardDogId: '',
+        dogs: [dog(90031, { busy: true, state: 2 }), dog(90003)],
+    });
+    const h = harness(state, { passState: () => ({ claimable: [] }) });
+    const result = await runTravelAutomation(DEFAULT_FLAGS, h.deps);
+    assert.equal(h.names().includes('deploy-guard'), true, '旅行中另一只空闲狗应补上看护');
+    assert.equal(h.calls.find(call => call.name === 'deploy-guard').value.dogId, '90003');
+    assert.equal(result.trip, 0, '补岗不算出发');
+    assert.equal(result.guard, 1);
+});
+
+test('旅行中关闭看护换岗时不补岗', async () => {
+    const state = baseState({
+        trip: { status: 2, endTime: 1796987200, remainingSec: 7200, dogId: '90031' },
+        dogs: [dog(90031, { busy: true, state: 2 }), dog(90003)],
+    });
+    const h = harness(state, { passState: () => ({ claimable: [] }) });
+    await runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_guard_swap: false }, h.deps);
+    assert.ok(!h.names().includes('deploy-guard'));
 });
 
 test('status=1 但仍在旅行中时不发 ClaimSettle（status 只是行程序号）', async () => {

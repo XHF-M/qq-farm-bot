@@ -215,10 +215,18 @@ function dogBlocked(dog?: TravelDogDto | null): { value: boolean, reason: string
   return { value: false, reason: '' }
 }
 
-/** 服务端给的是加载时刻的服务器时间，这里用本地时钟往前推，保证倒计时不掉线。 */
+/**
+ * 服务端给的是加载时刻的服务器时间，这里用本地时钟往前推，保证倒计时不掉线。
+ *
+ * 只监听 serverTime 变化，不能监听整个 activity：分区刷新（领信/换岗/邀请后都会调
+ * loadSection('trip')）会换掉 activity 引用，但 trip 分区不带 serverTime，若跟着重置
+ * loadedAt，会让 nowSec 退回旧快照，休息倒计时看起来变长/回跳。serverTime 只在整包
+ * load 或 memory 分区刷新时更新，以它为准才是正确的计时基准。
+ */
 const loadedAt = ref(Date.now())
-watch(() => props.activity, () => {
-  loadedAt.value = Date.now()
+watch(() => props.activity?.serverTime, () => {
+  if (props.activity?.serverTime)
+    loadedAt.value = Date.now()
 }, { immediate: true })
 const tickSinceLoad = computed(() => Math.max(0, Math.floor((nowTick.value - loadedAt.value) / 1000)))
 
