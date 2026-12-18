@@ -77,6 +77,28 @@ test('ripening selects only configured land types and sends one batch of the cho
     assert.deepEqual(calls, [[1011, 1], [1012, 1, 2], ['legacy', 1, 2]]);
 });
 
+test('ripening-only modes fertilize the first season of a multi-season crop too', async () => {
+    const calls = [];
+    const { runRipeningFertilizer } = load('../dist/services/farm/ripening', {
+        './api': {
+            getAllLands: async () => assert.fail('reuse supplied snapshot'),
+            fertilizeBatch: async (ids, fertilizer) => {
+                calls.push([fertilizer, ...ids]);
+                return { land: [{ id: ids[0] }] };
+            },
+            fertilizeOrganicLoop: async ids => { calls.push(['legacy', ...ids]); return ids.length; },
+        },
+        '../stats': { recordOperation() {} },
+        '../../utils/utils': { toNum: value => Number(value) || 0, log() {} },
+    });
+    const firstSeason = growingLand(1, 120);
+    firstSeason.plant.season = 1;
+    firstSeason.plant.seasons = 2;
+    const config = { fertilizer: 'normal_ripen', fertilizer_land_types: ['normal'], fertilizer_smart_seconds: 300 };
+    assert.equal(await runRipeningFertilizer(config, [firstSeason]), 1);
+    assert.deepEqual(calls, [[1011, 1]]);
+});
+
 test('ripening-only modes do not spend fertilizer in sowing or multi-season top-up', async () => {
     for (const fertilizer of ['normal_ripen', 'organic_ripen']) {
         const { runFertilizerByConfig } = load('../dist/services/farm/planting', {

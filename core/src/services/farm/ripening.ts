@@ -52,7 +52,7 @@ export async function runRipeningFertilizer(
     if (count > 0) {
         recordOperation('fertilize', count);
         log('施肥', `临熟催熟：${normal ? '普通化肥' : '有机化肥'}已施 ${count} 次`, {
-            module: 'farm', event: '临熟催熟', result: 'ok', type: normal ? 'normal' : 'organic', count,
+            module: 'farm', event: '临熟催熟', result: 'ok', type: normal ? 'normal' : 'organic', count, landIds: targets,
         });
     }
     return count;
