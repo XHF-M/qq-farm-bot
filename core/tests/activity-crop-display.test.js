@@ -101,3 +101,30 @@ test('activity crop merged into the official table shows up in the seed pool', (
     // 所以它现在是常驻作物，getAllSeeds() 应当包含它。
     assert.equal(getAllSeeds().some(seed => seed.seedId === 20307), true);
 });
+
+// 2026-12-18：红薯/森野甜橙/森野红柚的种子·果实·解锁卡贴图曾被批量同步成
+// 「南瓜金币/元宝」等错图——名称对、图不符，背包里最直观。基准取自官方同款
+// （上游 muyuewang/main），锁定 md5 防止配置同步再次带回错图。
+test('activity crop artwork matches the official images, not the misplaced pumpkin art', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const crypto = require('node:crypto');
+    const imageDir = path.join(__dirname, '..', 'src', 'gameConfig', 'seed_images_named', 'seed_images');
+    const expectedMd5 = {
+        20307: '89398db2545988dbce69098e1e10612e',   // 红薯种子 / 果实
+        40307: '89398db2545988dbce69098e1e10612e',
+        1020307: 'd67e6d94b6f571188fa5748fcf25a081', // 红薯解锁卡
+        1040307: '811e843dc6702f2e42660ac1768a029d', // 黄金·红薯
+        20527: 'd8081548b041905f80890261d2f5f3e2',   // 森野甜橙
+        40527: 'd8081548b041905f80890261d2f5f3e2',
+        1020527: 'd8081548b041905f80890261d2f5f3e2',
+        20528: 'e6978d621cb961abe7220c5e7ab0a306',   // 森野红柚
+        40528: 'e6978d621cb961abe7220c5e7ab0a306',
+        1020528: 'e6978d621cb961abe7220c5e7ab0a306',
+    };
+    for (const [id, md5] of Object.entries(expectedMd5)) {
+        const file = path.join(imageDir, `${id}.png`);
+        assert.ok(fs.existsSync(file), `缺少贴图 ${id}.png`);
+        assert.equal(crypto.createHash('md5').update(fs.readFileSync(file)).digest('hex'), md5, `${id}.png 贴图不符（可能是错图回流）`);
+    }
+});
