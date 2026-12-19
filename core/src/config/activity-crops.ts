@@ -70,6 +70,18 @@ const ACTIVITY_CROP_LIST: ActivityCropOverride[] = [
         size: 1,
         landLevelNeed: 0,
     },
+    // 琼酿换万金：官方 Plant.json / ItemInfo.json 已含黑布林（1020017 / 20017 / 40017），
+    // 这里只保留「活动种子优先种植」与贴图兜底（新增 png 未重启时仍能出图），
+    // 名称 / 生长阶段 / 等级仍以官方主表为准。
+    {
+        plantId: 1020017,
+        seedId: 20017,
+        fruitId: 40017,
+        name: '黑布林',
+        image: `${IMAGE_BASE}/1020017.png`,
+        size: 1,
+        landLevelNeed: 1,
+    },
 ];
 
 const ACTIVITY_ITEM_LIST: ActivityItemOverride[] = [
@@ -80,6 +92,9 @@ const ACTIVITY_ITEM_LIST: ActivityItemOverride[] = [
     { id: 20307, type: 5, name: '红薯种子', image: `${IMAGE_BASE}/20307.png` },
     { id: 40307, type: 6, name: '红薯', image: `${IMAGE_BASE}/40307.png` },
     { id: 1040307, type: 17, name: '黄金·红薯', image: `${IMAGE_BASE}/1040307.png` },
+    // 黑布林：官方 ItemInfo 已有名称，这里补的是图片索引未刷新时的 URL 兜底。
+    { id: 20017, type: 5, name: '黑布林种子', image: `${IMAGE_BASE}/20017.png` },
+    { id: 40017, type: 6, name: '黑布林', image: `${IMAGE_BASE}/40017.png` },
 ];
 
 const byPlantId = new Map<number, ActivityCropOverride>();

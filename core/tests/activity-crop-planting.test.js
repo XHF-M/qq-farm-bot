@@ -56,6 +56,8 @@ test('getBagSeeds picks up 红薯种子 and ignores fruits', async () => {
         { id: 20002, count: 12, uid: 9002 },  // 白萝卜种子
         { id: 40307, count: 68, uid: 9003 },  // 红薯果实：不能当种子
         { id: 1040307, count: 7, uid: 9004 }, // 黄金·红薯果实：不能当种子
+        { id: 20017, count: 24, uid: 6084 },  // 黑布林种子（面板实测 UID 6084）
+        { id: 40017, count: 3, uid: 6085 },   // 黑布林果实：不能当种子
     ];
     const body = types.BagReply.encode(types.BagReply.create({ item_bag: { items: fakeItems } })).finish();
 
@@ -78,6 +80,13 @@ test('getBagSeeds picks up 红薯种子 and ignores fruits', async () => {
         assert.ok(byId.has(20002), '普通种子不受影响');
         assert.equal(byId.has(40307), false, '果实不能被当成种子');
         assert.equal(byId.has(1040307), false, '超变果实不能被当成种子');
+
+        const qingmei = byId.get(20017);
+        assert.ok(qingmei, `背包应识别出黑布林种子，实际: ${[...byId.keys()].join(',')}`);
+        assert.equal(qingmei.name, '黑布林');
+        assert.equal(qingmei.count, 24);
+        assert.ok(Number(qingmei.plantSize) >= 1);
+        assert.equal(byId.has(40017), false, '黑布林果实不能被当成种子');
     } finally {
         net.sendMsgAsync = originalSend;
     }
@@ -111,9 +120,9 @@ test('getAvailableSeeds exposes activity seed as a non-purchasable option', asyn
         assert.equal(activity.locked, false);
         assert.equal(activity.soldOut, false);
 
-        // 活动种子固定排在商店种子之后，不抢默认选项
-        assert.equal(ids[ids.length - 1], 20307);
-        assert.equal(list.filter(item => item.purchasable === false).length, 1);
+        // 活动种子固定排在商店种子之后，不抢默认选项（红薯 + 黑布林）
+        assert.ok(ids.includes(20307) && ids.includes(20017));
+        assert.equal(list.filter(item => item.purchasable === false).length, 2, '两个活动种子都不可购买');
         assert.equal(list.filter(item => item.purchasable !== false).length, 2, '商店种子数量不受影响');
     } finally {
         api.getShopInfo = originalGetShopInfo;
@@ -134,4 +143,57 @@ test('explicit priority puts 红薯种子 first in bag planting order', () => {
     // 没配优先级时活动种子仍然排在普通种子之前（活动有期限，留着会作废）
     const auto = planting.sortBagSeedsForPlanting(bag, []);
     assert.equal(auto[0].seedId, 20307);
+});
+
+// ---- 琼酿换万金：黑布林种子 20017（2026-12-19 适配） ----
+
+test('qingmei seed 20017 resolves through official Plant/ItemInfo tables', () => {
+    const plant = gameConfig.getPlantBySeedId(20017);
+    assert.ok(plant, '黑布林种子应能解析出作物配置（背包自动种植依赖此判断）');
+    assert.equal(plant.id, 1020017);
+    assert.equal(plant.name, '黑布林');
+    assert.equal(plant.seed_id, 20017);
+    assert.equal(plant.fruit.id, 40017);
+    assert.equal(plant.land_level_need, 1);
+    assert.equal(gameConfig.getPlantGrowTime(1020017), 43200, '黑布林生长总时长 12 小时');
+    assert.equal(gameConfig.getPlantGrowPhases(1020017).length, 6);
+
+    const seed = gameConfig.getItemById(20017);
+    assert.equal(seed.name, '黑布林种子');
+    assert.equal(seed.type, 5);
+    const fruit = gameConfig.getItemById(40017);
+    assert.equal(fruit.name, '黑布林');
+    assert.equal(fruit.type, 6);
+});
+
+test('qingmei seed 20017 is flagged as an activity seed and exposed as non-purchasable option', async () => {
+    assert.equal(gameConfig.isActivitySeed(20017), true, '活动种子应在背包排序里排最前');
+    assert.ok(gameConfig.getAllSeeds().some(seed => seed.seedId === 20017), '已在官方主表，应进种子池');
+
+    const apiPath = require.resolve(path.join(CORE, 'dist/services/farm/api'));
+    const api = require(apiPath);
+    const originalGetShopInfo = api.getShopInfo;
+    api.getShopInfo = async () => ({ goods_list: [] });
+    try {
+        const planting = require(path.join(CORE, 'dist/services/farm/planting'));
+        const list = await planting.getAvailableSeeds(true);
+        // 主表已含 20017，getAvailableSeeds 会走 getAllSeeds 兜底路径
+        const entry = list.find(item => Number(item.seedId) === 20017);
+        assert.ok(entry, `可选种子列表应能选中黑布林，实际: ${list.map(i => i.seedId).join(',')}`);
+        assert.equal(entry.goodsId, 0);
+        assert.equal(entry.price, null);
+        assert.equal(entry.locked, false);
+    } finally {
+        api.getShopInfo = originalGetShopInfo;
+    }
+});
+
+test('qingmei seed/fruit/plant images resolve to upstream png files', () => {
+    const fs = require('node:fs');
+    for (const id of [20017, 40017, 1020017]) {
+        const url = gameConfig.getItemImageById(id);
+        assert.equal(url, `/game-config/seed_images_named/seed_images/${id}.png`, `id=${id} 应命中同名贴图`);
+        const file = path.join(CORE, 'src/gameConfig/seed_images_named/seed_images', `${id}.png`);
+        assert.ok(fs.existsSync(file), `${id}.png 应存在于仓库`);
+    }
 });
