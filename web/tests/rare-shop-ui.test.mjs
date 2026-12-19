@@ -15,9 +15,10 @@ test('稀有面板复用本地 commerce 组件体系，不使用参考仓库的 
     assert.match(panel, new RegExp(component), `面板应复用 ${component}`)
   assert.doesNotMatch(panel, /from 'naive-ui/)
   assert.doesNotMatch(panel, /NCard|NModal|PurchaseQuantityModal|ShopEmptyState/)
-  // 面板提示「看广告换架不支持」，但没有刷新按钮/接口。
+  // 面板保留「重新读取」，并新增看广告刷新按钮（走 commerce store，不直接调 API）。
   assert.match(panel, /重新读取/)
-  assert.doesNotMatch(panel, /\/api\/rare-shop\/refresh|refreshRare/)
+  assert.match(panel, /看广告刷新/)
+  assert.match(panel, /refreshRare\(/)
 })
 
 test('游戏商城接入「稀有商店」页签，并把购买中状态纳入防切页判断', () => {
@@ -38,11 +39,12 @@ test('commerce store 稀有接口带账号隔离、价格漂移复核与购买�
   assert.match(store, /async function purchaseRare\(/)
   assert.match(store, /api\.get\('\/api\/rare-shop'/)
   assert.match(store, /api\.post\('\/api\/rare-shop\/purchase'/)
+  assert.match(store, /api\.post\('\/api\/rare-shop\/refresh'/)
   assert.match(store, /headers: \{ 'x-account-id': id \}/)
   // 购买前把页面展示的物品/币种/单价发给后端复核，防止价格漂移。
   assert.match(store, /expected:\s*\{[\s\S]*?itemId: slot\.reward\.id[\s\S]*?priceId: slot\.price\.id[\s\S]*?price: slot\.price\.count/)
   assert.match(store, /rarePurchasingIndex/)
-  assert.doesNotMatch(store, /\/api\/rare-shop\/refresh/)
+  assert.match(store, /rareRefreshing/)
 })
 
 test('4 个自动化开关在类型 / 默认值 / 表单三处齐全（automation 整体透传）', () => {
@@ -60,17 +62,18 @@ test('4 个自动化开关在类型 / 默认值 / 表单三处齐全（automatio
   assert.match(settingsView, /rare_shop_allow_gold: true/)
   assert.match(settingsView, /rare_shop_allow_diamond: false/)
   assert.match(settingsView, /rare_shop_purchase_notify: false/)
-  assert.match(form, /看广告换架不支持/)
-  assert.match(form, /自动购买不受影响/)
+  assert.match(form, /看广告刷新每轮限一次/)
+  assert.match(form, /自动刷新并购买/)
 })
 
-test('裁剪范围：前端无「看广告刷新」入口', () => {
+test('看广告刷新入口已接线，但不引入上游 rare_shop_auto_refresh 新开关', () => {
+  assert.match(read('web/src/stores/commerce.ts'), /async function refreshRare\(/)
+  assert.match(read('web/src/components/commerce/RareShopPanel.vue'), /看广告刷新/)
   for (const relative of [
     'web/src/stores/commerce.ts',
     'web/src/components/commerce/RareShopPanel.vue',
     'web/src/components/settings/AutomationSettingsForm.vue',
   ]) {
-    const source = read(relative)
-    assert.doesNotMatch(source, /rare_shop_auto_refresh|refreshRare|RequestAd|ReportAd/, `${relative} 不应残留刷新入口`)
+    assert.doesNotMatch(read(relative), /rare_shop_auto_refresh|RequestAd|ReportAd/, `${relative} 不应残留上游命名`)
   }
 })

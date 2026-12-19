@@ -735,6 +735,24 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.travel_auto_activate_collection" label="自动激活收集到的文创藏品" />
               </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_claim_collection_score" label="自动领藏品评分奖励" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.pet_auto_feed" label="宠物看护自动喂食" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseInput v-model.number="settings.automation.pet_auto_feed_target_days" label="目标看护天数" type="number" min="1" max="30" class="w-36" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.pet_auto_feed_use_coupon" label="看护可用点券买粮" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="琼酿：自动领黑布林种子" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="琼酿：自动酿造并出售" />
+              </div>
               <p v-if="settings.automation.travel_auto_enabled" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                 图鉴进度每 30 分钟检查一次，达标就领、已领档位不重复领；文创藏品只点亮到 1 星，后续升星仍需在「个人 → 宠物 → 旅行 → 旅行纪念」手动确认材料。
               </p>
@@ -845,7 +863,7 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
 
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.rare_shop_auto_buy" class="automation-setting-item" label="自动购买" />
+              <BaseSwitch v-model="settings.automation.rare_shop_auto_buy" class="automation-setting-item" label="自动刷新并购买" />
             </div>
             <div class="automation-setting-item">
               <BaseSwitch
@@ -870,14 +888,14 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               </div>
             </div>
             <p class="text-xs text-gray-500 dark:text-gray-400">
-              每天只买一轮：同一格货架当天买过不会重复买；余额不足会自动按可买数量购买。
-              钻石默认关闭，开启前请确认余额。
+              每轮货架先看广告刷新一次，再购买新刷出的稀有种子；同一格货架买过不会重复买。
+              刷新次数用完会自动跳过，余额不足时按可买数量购买。钻石默认关闭，开启前请确认余额。
             </p>
           </div>
           <div class="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-gray-600 dark:border-amber-800/50 dark:bg-amber-900/15 dark:text-gray-300">
             <span class="i-carbon-warning-alt mt-0.5 shrink-0 text-sm text-amber-600 dark:text-amber-400" />
             <span>
-              <strong class="text-gray-900 font-semibold dark:text-gray-100">看广告换架不支持</strong>：服务端只认手机端真实播放的广告回执，本工具无法代看。需要换架时请在游戏内看完广告，回来在「游戏商城 → 稀有」点「重新读取」同步最新货架；自动购买不受影响。
+              <strong class="text-gray-900 font-semibold dark:text-gray-100">看广告刷新每轮限一次</strong>：自动模式先买当前货架再看广告刷新并购买新货架；也可在「游戏商城 → 稀有」手动刷新。刷新失败不影响自动购买。
             </span>
           </div>
         </section>

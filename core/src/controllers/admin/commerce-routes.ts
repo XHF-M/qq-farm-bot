@@ -127,10 +127,10 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
         ctx.provider.purchaseMysteryOffer(accountId, req.body?.npcId)
     )));
 
-    // 稀有商店（shop_id=8）：只提供读取货架与按位购买。
-    // 「看广告刷新换架」不做——服务端只认手机端真实播放的广告回执，协议端无法代看；
-    // 面板「重新读取」复用 GET /api/rare-shop 同步游戏内换架后的最新货架。
+    // 稀有商店（shop_id=8）：读取、看广告刷新、按位购买。
+    // 刷新走 IaaService RequestAd → ReportAd，成功后等待 RefreshShopRefreshedNotify。
     app.get('/api/rare-shop', withAccount((accountId: string) => ctx.provider.getRareShop(accountId)));
+    app.post('/api/rare-shop/refresh', withAccount((accountId: string) => ctx.provider.refreshRareShop(accountId)));
     app.post('/api/rare-shop/purchase', withAccount((accountId: string, req: Request) => (
         ctx.provider.purchaseRareShop(accountId, req.body?.index, req.body?.count, req.body?.expected)
     )));

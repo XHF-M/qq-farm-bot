@@ -14,7 +14,7 @@ const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { rare, rareLoading, rarePurchasingIndex, error, notice } = storeToRefs(commerceStore)
+const { rare, rareLoading, rareRefreshing, rarePurchasingIndex, error, notice } = storeToRefs(commerceStore)
 
 const selected = ref<RareShopSlotDto | null>(null)
 const dialogOpen = ref(false)
@@ -34,6 +34,7 @@ const refreshLabel = computed(() => {
     month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   }) + ' 轮换'
 })
+const adRemaining = computed(() => Math.max(0, Number(rare.value?.adRemaining) || 0))
 
 /** 把一格稀有货架映射成 PurchaseDialog 需要的 MallGoodsDto 形状，复用数量/余额确认弹窗。 */
 const dialogGoods = computed<MallGoodsDto | null>(() => {
@@ -105,6 +106,17 @@ async function confirmPurchase(count: number) {
   }
 }
 
+async function refreshByAd() {
+  const accountId = String(currentAccountId.value || '')
+  if (!accountId || rareRefreshing.value)
+    return
+  const succeeded = await commerceStore.refreshRare(accountId)
+  if (succeeded)
+    toast.success('稀有货架已刷新')
+  else
+    toast.error(error.value || '看广告刷新失败')
+}
+
 function load() {
   commerceStore.fetchRare(String(currentAccountId.value || ''))
 }
@@ -130,11 +142,20 @@ onMounted(load)
       @refresh="load"
     />
 
-    <div class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-gray-600 dark:border-amber-800/50 dark:bg-amber-900/15 dark:text-gray-300">
-      <span class="i-carbon-warning-alt mt-0.5 shrink-0 text-sm text-amber-600 dark:text-amber-400" />
-      <span>
-        本工具<strong class="text-gray-900 font-semibold dark:text-gray-100">不支持看广告换架</strong>：服务端只认手机端真实播放的广告回执。需要换架时请在游戏内看完广告，回来点「重新读取」同步最新货架。已购买的种子会保留，未购买的货架在轮换后会被替换。
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-gray-600 dark:border-amber-800/50 dark:bg-amber-900/15 dark:text-gray-300">
+      <span class="flex items-center gap-1.5">
+        <span class="i-carbon-flash text-sm text-amber-600 dark:text-amber-400" />
+        广告刷新剩余 {{ adRemaining }} 次；每轮货架限一次，成功后货架补满。
       </span>
+      <button
+        type="button"
+        class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs text-white font-medium transition disabled:cursor-not-allowed disabled:opacity-50 hover:bg-amber-600"
+        :disabled="!currentAccountId || !rare || rareRefreshing || adRemaining <= 0"
+        :title="adRemaining <= 0 ? '本周期刷新次数已用完' : '看广告刷新稀有货架'"
+        @click="refreshByAd"
+      >
+        {{ rareRefreshing ? '刷新中' : '看广告刷新' }}
+      </button>
     </div>
 
     <div v-if="(error && rare) || notice" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">

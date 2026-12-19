@@ -93,23 +93,23 @@ test('22:34 抓包：剩余颗数、单价与整格总价对齐游戏内显示',
     assert.deepEqual(shop.goods.map(item => item.price * item.remaining), [120000, 140000, 140000, 87500]);
 });
 
-test('裁剪范围：不做看广告刷新换架，只保留读取 + 按位购买 + 每日自动购买', () => {
-    // 协议端拿不到广告平台 S2S 回执，上游 3560e669 已判定看广告刷新确定性失败。
+test('看广告刷新换架已接线：协议、服务、路由、自动化与前端齐全', () => {
     const service = read('core/src/services/rare-shop.ts');
-    assert.doesNotMatch(service, /RequestAd|ReportAd|refreshWithAd|iaapb|IaaService/);
-    assert.equal(typeof rareShop.refreshWithAd, 'undefined', '不应导出 refreshWithAd');
+    assert.match(service, /IaaService\.RequestAd/);
+    assert.match(service, /ReportAd\(/);
+    assert.match(service, /RefreshShopRefreshedNotify/);
+    assert.equal(typeof rareShop.refreshWithAd, 'function', '应导出 refreshWithAd');
 
     const routes = read('core/src/controllers/admin/commerce-routes.ts');
-    assert.doesNotMatch(routes, /rare-shop\/refresh/, '不应有刷新路由');
-    const webStore = read('web/src/stores/commerce.ts');
-    assert.doesNotMatch(webStore, /rare-shop\/refresh|refreshRare/, '前端不应调刷新接口');
-
-    // 但读取 / 购买 / 自动购买必须在。
     assert.match(routes, /app\.get\('\/api\/rare-shop'/);
+    assert.match(routes, /app\.post\('\/api\/rare-shop\/refresh'/);
     assert.match(routes, /app\.post\('\/api\/rare-shop\/purchase'/);
     assert.match(read('core/src/services/commerce.ts'), /function getRareShop/);
+    assert.match(read('core/src/services/commerce.ts'), /function refreshRareShop/);
     assert.match(read('core/src/services/commerce.ts'), /function purchaseRareShop/);
+    assert.match(read('core/src/services/rare-shop-auto.ts'), /decision\.shouldRefresh/);
     assert.match(read('core/src/services/rare-shop-auto.ts'), /rare_shop_auto_buy/);
+    assert.match(read('web/src/stores/commerce.ts'), /api\.post\('\/api\/rare-shop\/refresh'/);
 });
 
 test('buySlot 购买数量不得超过剩余颗数，校验失败不下单', async () => {
@@ -217,8 +217,12 @@ test('稀有商店从协议到路由、worker、配置与前端完整接线', ()
         assert.ok(exists(relative), `缺少 ${relative}`);
 
     const proto = read('core/src/utils/proto.ts');
-    for (const name of ['RefreshShopInfoRequest', 'RefreshShopInfoReply', 'RefreshShopBuyRequest', 'RefreshShopBuyReply'])
-        assert.match(proto, new RegExp(`types\\.${name}\\s*=`));
+    assert.match(proto, /iaapb\.proto/);
+    for (const name of [
+        'RefreshShopInfoRequest', 'RefreshShopInfoReply', 'RefreshShopBuyRequest', 'RefreshShopBuyReply',
+        'RefreshShopRefreshedNotify', 'RequestAdRequest', 'RequestAdReply', 'ReportAdRequest', 'ReportAdReply',
+    ])
+        assert.match(proto, new RegExp(`['"]${name}['"]`));
 
     const commerce = read('core/src/services/commerce.ts');
     assert.match(commerce, /getRareShop,/);

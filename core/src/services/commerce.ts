@@ -369,8 +369,7 @@ async function purchaseMysteryOffer(npcIdInput: unknown): Promise<any> {
 }
 
 // 商店 shop_id=8 是游戏内「稀有」页签：4 格轮换货架。
-// 本项目不做「看广告刷新换架」（服务端只认手机端真实播放的广告回执，协议端做不到），
-// 面板上的「重新读取」就是再调一次本函数，同步游戏内换架后的最新货架。
+// 看广告换架走 rare-shop.refreshWithAd()；面板「重新读取」复用本函数同步最新货架。
 async function getRareShop(): Promise<any> {
     const info = await rareShopService.getShopInfo();
     const currencyIds: number[] = Array.from(new Set<number>(info.goods
@@ -416,6 +415,12 @@ async function getRareShop(): Promise<any> {
     };
 }
 
+/** 看广告刷新稀有货架：RequestAd → ReportAd → 等待换架推送/回包确认，再按页面口径返回货架。 */
+async function refreshRareShop(): Promise<any> {
+    await rareShopService.refreshWithAd();
+    return getRareShop();
+}
+
 async function purchaseRareShop(indexInput: unknown, countInput: unknown, expected?: any): Promise<any> {
     const index = positiveInteger(indexInput, 'INVALID_RARE_SHOP_SLOT', 'index');
     const count = positiveInteger(countInput, 'INVALID_RARE_SHOP_COUNT', 'count');
@@ -453,13 +458,54 @@ async function purchaseRareShop(indexInput: unknown, countInput: unknown, expect
     });
 }
 
+/**
+ * 狗粮在售清单（看护自动化用，只读）。商城里按奖励物品与币种筛出 1/3/5 天狗粮，
+ * ShopService 的动态商品作为回退合入。
+ */
+const DOG_FOOD_ITEM_IDS = new Set([90004, 90005, 90006]);
+const DOG_FOOD_MALL_SLOTS = [1, 2, 3, 4, 5, 6];
+const DOG_FOOD_PURCHASABLE_SLOTS = new Set([1, 4, 5]);
+
+async function getDogFoodOffers(): Promise<any[]> {
+    const offers: any[] = [];
+    for (const slotType of DOG_FOOD_MALL_SLOTS) {
+        let catalog: any;
+        try { catalog = await getMallCatalog(slotType, 0); } catch { continue; }
+        for (const goods of (catalog?.goods || [])) {
+            const reward = (goods?.rewards || []).find((item: any) => DOG_FOOD_ITEM_IDS.has(Math.max(0, toNum(item?.id))));
+            if (!reward) continue;
+            offers.push({
+                source: 'mall',
+                shopId: slotType,
+                goodsId: Math.max(0, toNum(goods?.id)),
+                itemId: Math.max(0, toNum(reward?.id)),
+                itemCount: Math.max(1, toNum(reward?.count)),
+                currencyId: Math.max(0, toNum(goods?.price?.id)),
+                price: Math.max(0, toNum(goods?.price?.count)),
+                balance: goods?.price?.balance ?? null,
+                unlocked: goods?.purchasable === true,
+                canPurchase: DOG_FOOD_PURCHASABLE_SLOTS.has(slotType),
+                limitCount: Math.max(0, toNum(goods?.limit?.max)),
+                bought: Math.max(0, toNum(goods?.limit?.bought)),
+            });
+        }
+    }
+    try {
+        const shopOffers = await require('./skin-shop').getDogFoodShop();
+        for (const offer of (shopOffers || [])) offers.push({ ...offer, source: 'shop' });
+    } catch { /* 商店读取失败不影响商城清单 */ }
+    return offers;
+}
+
 module.exports = {
     getPropsShop,
     purchaseProps,
     getMallCatalog,
     purchaseMallProduct,
+    getDogFoodOffers,
     getMysteryShop,
     purchaseMysteryOffer,
     getRareShop,
+    refreshRareShop,
     purchaseRareShop,
 };

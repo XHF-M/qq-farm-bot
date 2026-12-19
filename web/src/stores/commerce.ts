@@ -94,6 +94,7 @@ export const useCommerceStore = defineStore('commerce', () => {
   const mallLoading = ref(false)
   const mysteryLoading = ref(false)
   const rareLoading = ref(false)
+  const rareRefreshing = ref(false)
   const mysteryPurchasing = ref(false)
   const rarePurchasingIndex = ref<number | null>(null)
   const purchasingGoodsId = ref<number | null>(null)
@@ -124,6 +125,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     mallLoading.value = false
     mysteryLoading.value = false
     rareLoading.value = false
+    rareRefreshing.value = false
     purchasingGoodsId.value = null
     mysteryPurchasing.value = false
     rarePurchasingIndex.value = null
@@ -354,6 +356,36 @@ export const useCommerceStore = defineStore('commerce', () => {
     }
   }
 
+  /** 看广告刷新稀有货架；成功后用回包货架覆盖页面数据。 */
+  async function refreshRare(accountId: string) {
+    const id = String(accountId || '').trim()
+    if (!id || rareRefreshing.value)
+      return false
+    rareRefreshing.value = true
+    clearMessages()
+    try {
+      const response = await api.post('/api/rare-shop/refresh', {}, {
+        headers: { 'x-account-id': id },
+        skipErrorToast: true,
+      } as any)
+      if (!response.data?.ok)
+        throw new Error(getApiErrorMessage(response.data, '看广告刷新失败'))
+      if (String(localStorage.getItem('current_account_id') || '') !== id)
+        return false
+      rare.value = response.data.data as RareShopDto
+      notice.value = '稀有货架已刷新'
+      return true
+    }
+    catch (cause: any) {
+      if (String(localStorage.getItem('current_account_id') || '') === id)
+        error.value = getApiErrorMessage(cause, '看广告刷新失败')
+      return false
+    }
+    finally {
+      rareRefreshing.value = false
+    }
+  }
+
   async function purchaseRare(accountId: string, slot: RareShopSlotDto, count: number) {
     const id = String(accountId || '').trim()
     if (!id || rarePurchasingIndex.value !== null)
@@ -401,6 +433,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     mallLoading,
     mysteryLoading,
     rareLoading,
+    rareRefreshing,
     mysteryPurchasing,
     rarePurchasingIndex,
     purchasingGoodsId,
@@ -413,6 +446,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     fetchMystery,
     purchaseMystery,
     fetchRare,
+    refreshRare,
     purchaseRare,
   }
 })

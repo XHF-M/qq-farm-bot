@@ -2,23 +2,30 @@ export {};
 /**
  * 稀有商店（游戏内「商店 → 稀有」，shop_id=8）。
  *
- * 协议来自上游 2026-12-04 抓包：
- * - ShopService.RefreshShopInfo({ shop_id: 8 }) 读取当前 4 格轮换货架；
- * - ShopService.RefreshShopBuy({ shop_id: 8, source: 1, index, count }) 按位购买。
- *
- * 本项目**不实现「看广告刷新换架」**：服务端只认手机端真实播放激励视频后的
- * 广告平台 S2S 回执，纯协议客户端无法代看（上游 3560e669 已判定为确定性失败）。
- * 需要换架时请在游戏内看完广告，回来调用 getShopInfo 重新读取即可。
+ * 协议来自抓包：
+ * - ShopService.RefreshShopInfo({ shop_id: 8 }) 读当前 4 格货架；
+ * - IaaService.RequestAd({ ad_unit_id: 10002, scene: 1 }) → ReportAd({ token, result: 0 })
+ *   → 服务端刷新货架（status 增加、库存补满）并推送 RefreshShopRefreshedNotify；
+ *   每期看广告刷新仅一次，次数用完时 RequestAd 返回 1004019；
+ * - ShopService.RefreshShopBuy({ shop_id: 8, source: 货架 status, index, count }) 购买。
+ *   status/source：1=普通货架，2=看广告刷新后的货架（2026-12-18 微信抓包，
+ *   看广告推送 source=2 后 RefreshShopInfo.status=2，购买请求 source 必须同为 2，否则参数错误）。
  *
  * 所有写操作串行，避免并发请求撞上同一份货架状态。
  */
 
-const { sendMsgAsync } = require('../utils/network');
+const { sendMsgAsync, networkEvents } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { toLong, toNum } = require('../utils/utils');
+const { toLong, toNum, sleep, log } = require('../utils/utils');
 
 const SHOP_SERVICE = 'gamepb.shoppb.ShopService';
+const IAA_SERVICE = 'gamepb.iaapb.IaaService';
 const RARE_SHOP_ID = 8;
+const AD_UNIT_ID = 10002;
+const AD_SCENE = 1;
+const AD_PERIOD_USED_CODE = 1004019;
+const AD_REFRESH_POLL_INTERVAL_MS = 500;
+const AD_REFRESH_TIMEOUT_MS = 12_000;
 const BUY_SOURCE = 1;
 
 let operationTail: Promise<void> = Promise.resolve();
@@ -27,6 +34,11 @@ function serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = operationTail.then(operation, operation);
     operationTail = result.then(() => undefined, () => undefined);
     return result;
+}
+
+function resolveBuySource(shop: any): number {
+    const status = Math.max(0, Number(shop?.status) || 0);
+    return status || BUY_SOURCE;
 }
 
 function businessError(code: string, message: string): Error {
@@ -60,6 +72,108 @@ async function getShopInfo(): Promise<any> {
     })).finish();
     const { body: replyBody } = await sendMsgAsync(SHOP_SERVICE, 'RefreshShopInfo', body);
     return decodeShop(types.RefreshShopInfoReply.decode(replyBody));
+}
+
+function mapAdError(error: any): never {
+    if (Number(error?.code) === AD_PERIOD_USED_CODE) {
+        throw businessError('RARE_SHOP_AD_PERIOD_USED', '本周期看广告刷新次数已用完，下一轮货架刷新后再试');
+    }
+    throw error;
+}
+
+async function requestAd(): Promise<{ token: string; extra: string; adUnit: string }> {
+    const body = types.RequestAdRequest.encode(types.RequestAdRequest.create({
+        ad_unit_id: toLong(AD_UNIT_ID),
+        scene: toLong(AD_SCENE),
+    })).finish();
+    let replyBody: Buffer;
+    try {
+        ({ body: replyBody } = await sendMsgAsync(IAA_SERVICE, 'RequestAd', body));
+    } catch (error: any) {
+        mapAdError(error);
+    }
+    const reply = types.RequestAdReply.decode(replyBody!);
+    const token = String(reply?.token || '');
+    if (!token) throw businessError('RARE_SHOP_AD_TOKEN_MISSING', '广告凭据为空，无法刷新稀有商店');
+    return {
+        token,
+        extra: String(reply?.extra || ''),
+        adUnit: String(reply?.ad_unit || ''),
+    };
+}
+
+async function reportAd(token: string, result = 0): Promise<{ success: boolean }> {
+    const body = types.ReportAdRequest.encode(types.ReportAdRequest.create({
+        token,
+        result: toLong(result),
+    })).finish();
+    let replyBody: Buffer;
+    try {
+        ({ body: replyBody } = await sendMsgAsync(IAA_SERVICE, 'ReportAd', body));
+    } catch (error: any) {
+        mapAdError(error);
+    }
+    const reply = types.ReportAdReply.decode(replyBody!);
+    return { success: reply?.success === true };
+}
+
+function goodsSignature(shop: any): string {
+    return (Array.isArray(shop?.goods) ? shop.goods : [])
+        .map((item: any) => `${item.index}:${item.itemId}:${item.remaining}:${item.priceId}:${item.price}`)
+        .join('|');
+}
+
+function shopRefreshed(before: any, after: any): boolean {
+    if (!after) return false;
+    if (Number(after.status) !== Number(before?.status)) return true;
+    if (Number(after.nextRefreshTime) !== Number(before?.nextRefreshTime)) return true;
+    return goodsSignature(after) !== goodsSignature(before);
+}
+
+/**
+ * 看广告刷新稀有货架：RequestAd(scene=1) 领凭据 → ReportAd(token, result=0) →
+ * 等待服务端换架（RefreshShopRefreshedNotify 推送或重新查询看到 status 变化 / 货架补满）。
+ * 每期次数用完后 RequestAd 返回 1004019，映射为 RARE_SHOP_AD_PERIOD_USED。
+ */
+async function refreshWithAd(options: { timeoutMs?: number; pollIntervalMs?: number } = {}): Promise<any> {
+    const timeoutMs = Math.max(0, Number(options.timeoutMs) || AD_REFRESH_TIMEOUT_MS);
+    const pollIntervalMs = Math.max(10, Number(options.pollIntervalMs) || AD_REFRESH_POLL_INTERVAL_MS);
+    return serialize(async () => {
+        const before = await getShopInfo();
+        let pushed = 0;
+        const onRefreshed = () => { pushed++; };
+        if (networkEvents && typeof networkEvents.on === 'function') {
+            networkEvents.on('rareShopRefreshed', onRefreshed);
+        }
+        try {
+            const ad = await requestAd();
+            log('稀有商店', `已领广告凭据 scene=${AD_SCENE} token=${ad.token.slice(0, 8)}…${ad.extra || ad.adUnit ? '（含票据）' : ''}`, {
+                module: 'shop', event: '稀有商店广告刷新', result: 'request',
+            });
+            const report = await reportAd(ad.token, 0);
+            if (!report.success) {
+                throw businessError('RARE_SHOP_AD_REPORT_FAILED', '广告观看未确认，稀有商店尚未刷新');
+            }
+            const deadline = Date.now() + timeoutMs;
+            let after = await getShopInfo();
+            while (!shopRefreshed(before, after) && pushed <= 0 && Date.now() < deadline) {
+                await sleep(pollIntervalMs);
+                after = await getShopInfo();
+            }
+            if (!shopRefreshed(before, after)) {
+                throw businessError('RARE_SHOP_AD_NOT_CONFIRMED',
+                    '广告上报已返回成功，但服务端暂未换架；请稍后点击「重新读取」确认（本周期刷新次数可能已被使用）');
+            }
+            log('稀有商店', `看广告刷新成功：status ${before.status} → ${after.status}，货架已补满`, {
+                module: 'shop', event: '稀有商店广告刷新', result: 'success',
+            });
+            return after;
+        } finally {
+            if (networkEvents && typeof networkEvents.removeListener === 'function') {
+                networkEvents.removeListener('rareShopRefreshed', onRefreshed);
+            }
+        }
+    });
 }
 
 /**
@@ -96,7 +210,7 @@ async function buySlot(indexInput: unknown, countInput: unknown, expected?: any)
 
         const body = types.RefreshShopBuyRequest.encode(types.RefreshShopBuyRequest.create({
             shop_id: toLong(RARE_SHOP_ID),
-            source: toLong(BUY_SOURCE),
+            source: toLong(resolveBuySource(before)),
             index: toLong(index),
             count: toLong(count),
         })).finish();
@@ -126,8 +240,16 @@ async function buySlot(indexInput: unknown, countInput: unknown, expected?: any)
 
 module.exports = {
     RARE_SHOP_ID,
+    AD_UNIT_ID,
+    AD_SCENE,
+    AD_PERIOD_USED_CODE,
+    GOLD_ITEM_ID: 1001,
+    DIAMOND_ITEM_ID: 1004,
     BUY_SOURCE,
+    resolveBuySource,
+    shopRefreshed,
     decodeShop,
     getShopInfo,
+    refreshWithAd,
     buySlot,
 };

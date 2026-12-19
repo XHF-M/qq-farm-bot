@@ -107,6 +107,18 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_accept_uids: string[];
   skip_auto_social_cleanup: boolean;
   show_manual_fertilizer: boolean;
+  /** 藏品总评分达标后自动领取对应档位的评分奖励（一次打包领取所有达标档） */
+  travel_auto_claim_collection_score: boolean;
+  /** 宠物看护：看护时长不足目标天数时自动买狗粮并喂食 */
+  pet_auto_feed: boolean;
+  /** 目标看护天数（1~30，默认 3） */
+  pet_auto_feed_target_days: number;
+  /** 允许自动用点券买狗粮（默认关闭，钻石永不自动花） */
+  pet_auto_feed_use_coupon: boolean;
+  /** 琼酿换万金：每日自动领取黑布林种子 */
+  qingmei_auto_claim_seed: boolean;
+  /** 琼酿换万金：自动酿造并分享出售 */
+  qingmei_auto_brew_sell: boolean;
 }
 
 export interface IntervalConfig {

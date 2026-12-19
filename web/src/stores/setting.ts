@@ -125,6 +125,12 @@ export interface AutomationConfig {
   /** 巡田自动务农时跳过清理已放置的互动道具（烟花桶等），留给农场主手动点燃；默认关闭。 */
   skip_auto_social_cleanup?: boolean
   show_manual_fertilizer?: boolean
+  travel_auto_claim_collection_score?: boolean
+  pet_auto_feed?: boolean
+  pet_auto_feed_target_days?: number
+  pet_auto_feed_use_coupon?: boolean
+  qingmei_auto_claim_seed?: boolean
+  qingmei_auto_brew_sell?: boolean
 }
 
 export interface IntervalsConfig {

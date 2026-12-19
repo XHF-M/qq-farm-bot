@@ -10,6 +10,7 @@ const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
 const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
+const { normalizeQingMeiSwitches } = require('../../config/qingmei-activity-window');
 
 const STORE_FILE: string = getDataFile('store.json');
 const ACCOUNTS_FILE: string = getDataFile('accounts.json');
@@ -121,6 +122,16 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         // 默认跟随一键务农清理：点燃烟花能拿经验，留着反而挡住下一次放置。
         skip_auto_social_cleanup: false,
         show_manual_fertilizer: true,
+        /** 藏品评分达标后自动领取档位奖励（一次打包领所有达标档） */
+        travel_auto_claim_collection_score: true,
+        // 宠物看护：看护剩余时长不足目标天数时自动买狗粮并喂食；默认只花金币，点券需另开开关，钻石永不自动花。
+        pet_auto_feed: true,
+        pet_auto_feed_target_days: 3,
+        pet_auto_feed_use_coupon: false,
+        /** 琼酿换万金：每日自动领取黑布林种子 */
+        qingmei_auto_claim_seed: true,
+        /** 琼酿换万金：自动酿造并分享出售 */
+        qingmei_auto_brew_sell: true,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -350,6 +361,7 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
     }
     // 限时活动结束后把历史开关归一化为关闭，配置保存时写回，定时任务也不会再被拉起。
     normalizeTravelSwitches(automation as Record<string, any>);
+    normalizeQingMeiSwitches(automation as Record<string, any>);
 
     const rawBlacklist: number[] = Array.isArray(base.friendBlacklist) ? base.friendBlacklist : [];
     const rawRanchFriendBlacklist: number[] = Array.isArray(base.ranchFriendBlacklist) ? base.ranchFriendBlacklist : [];
@@ -430,6 +442,12 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                 (cfg.automation as any)[k] = normalizeRanchSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 cfg.automation.fertilizer_smart_seconds = Math.max(30, Math.min(3600, Number(v) || 300));
+            } else if (k === 'pet_auto_feed_target_days') {
+                // 目标天数同样是数值，落布尔兜底会写成 true。
+                const parsed = Math.floor(Number(v));
+                cfg.automation.pet_auto_feed_target_days = Number.isFinite(parsed) && parsed > 0
+                    ? Math.min(30, parsed)
+                    : DEFAULT_ACCOUNT_CONFIG.automation.pet_auto_feed_target_days;
             } else {
                 (cfg.automation as any)[k] = !!v;
             }
