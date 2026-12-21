@@ -21,3 +21,17 @@ test('牧场商店「购买后自动放养」开关：切 tab / 刷新后保留'
     assert.ok(panel.includes('autoPlace: place'), '购买请求未携带 autoPlace')
     assert.ok(panel.includes('v-model="autoPlace"'), '开关未绑定 autoPlace')
 })
+
+test('培育所/闪耀装扮自动化开关在设置页可见并已接线', () => {
+    const form = read('web/src/components/settings/AutomationSettingsForm.vue')
+    const setting = read('web/src/stores/setting.ts')
+    const config = read('core/src/config/ranch-automation.ts')
+    const automation = read('core/src/services/ranch/automation.ts')
+    for (const key of ['ranch_lab_auto', 'ranch_decor_place', 'ranch_decor_gift']) {
+        assert.ok(form.includes(`['${key}',`), `设置页缺少 ${key} 开关`)
+        assert.ok(setting.includes(`${key}?: boolean`), `前端类型缺少 ${key}`)
+        assert.ok(config.includes(`${key}:`), `后端默认配置缺少 ${key}`)
+        assert.ok(automation.includes(`enabled('${key}')`), `后端自动化未消费 ${key}`)
+    }
+    assert.ok(automation.includes("act('ranch_lab_auto', 'research'"), '培育开关必须实际调用 research')
+})

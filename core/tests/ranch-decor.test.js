@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const protobuf = require('protobufjs');
@@ -98,4 +99,13 @@ test('收回确认文案按同色动物数量生成，与游戏内提示一致',
     ];
     assert.equal(decor.recallDecorMessage(placed[1], placed), '收回后，黄金光环将从 2 只档降至 1 只档，此后新入栏动物按新档位结算，是否继续？');
     assert.equal(decor.recallDecorMessage(placed[2], placed), '收回后，紫晶光环将从 1 只档降至 0 只档（光环失效），此后新入栏动物按新档位结算，是否继续？');
+});
+
+test('闪耀幼崽图片命中仓库贴图，不在背包优先顺序里显示占位图', () => {
+    const gameConfig = require('../dist/config/gameConfig');
+    const imageDir = path.join(__dirname, '../src/gameConfig/seed_images_named/seed_images');
+    for (const id of [67002, 67003, 67004, 67005]) {
+        assert.equal(gameConfig.getItemImageById(id), `/game-config/seed_images_named/seed_images/${id}.png`, `闪耀幼崽 ${id} 应有官方贴图`);
+        assert.ok(fs.existsSync(path.join(imageDir, `${id}.png`)), `${id}.png 必须随构建进镜像`);
+    }
 });
