@@ -36289,7 +36289,7 @@
   {
     "id": 70013,
     "type": 105,
-    "name": "袋鼠",
+    "name": "猫头鹰",
     "interaction_type": null,
     "sells": "1007:10032",
     "sell_cond": null,
@@ -36355,7 +36355,7 @@
   {
     "id": 70015,
     "type": 105,
-    "name": "长颈鹿",
+    "name": "长尾兔",
     "interaction_type": null,
     "sells": "1007:11040",
     "sell_cond": null,
@@ -37457,7 +37457,7 @@
   {
     "id": 75013,
     "type": 105,
-    "name": "巨大袋鼠幼崽",
+    "name": "巨大猫头鹰幼崽",
     "interaction_type": null,
     "sells": "1007:10032",
     "sell_cond": null,
@@ -37523,7 +37523,7 @@
   {
     "id": 75015,
     "type": 105,
-    "name": "巨大长颈鹿幼崽",
+    "name": "巨大长尾兔幼崽",
     "interaction_type": null,
     "sells": "1007:11040",
     "sell_cond": null,
@@ -41369,7 +41369,7 @@
   {
     "id": 2070013,
     "type": 106,
-    "name": "袋鼠",
+    "name": "猫头鹰",
     "interaction_type": null,
     "sells": "1007:40128",
     "sell_cond": null,
@@ -41435,7 +41435,7 @@
   {
     "id": 2070015,
     "type": 106,
-    "name": "长颈鹿",
+    "name": "长尾兔",
     "interaction_type": null,
     "sells": "1007:44160",
     "sell_cond": null,

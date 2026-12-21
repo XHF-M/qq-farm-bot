@@ -109,3 +109,20 @@ test('闪耀幼崽图片命中仓库贴图，不在背包优先顺序里显示�
         assert.ok(fs.existsSync(path.join(imageDir, `${id}.png`)), `${id}.png 必须随构建进镜像`);
     }
 });
+
+test('牧场商店新增动物的普通/巨大/闪耀贴图全部随构建进镜像', () => {
+    const imageDir = path.join(__dirname, '../src/gameConfig/seed_images_named/seed_images');
+    // 普通 + 巨大 + 闪耀成体 + 闪耀巨大；与上游 887708d 新增动物一一对应。
+    const addedIds = [
+        60018, 60019, 60020, 65018, 65019, 65020, 1060018, 1060019, 1060020, 2060018, 2060019, 2060020,
+        70013, 70014, 70015, 70016, 75013, 75014, 75015, 75016, 1070016, 2070016,
+    ];
+    for (const id of addedIds) {
+        assert.ok(fs.existsSync(path.join(imageDir, `${id}.png`)), `${id}.png 缺失，牧场商店会显示占位图`);
+    }
+    // 商店列表按 item id 取图，解析必须命中本地仓库路径。
+    const gameConfig = require('../dist/config/gameConfig');
+    for (const id of [60018, 60019, 60020, 70013, 70014, 70015, 70016]) {
+        assert.equal(gameConfig.getItemImageById(id), `/game-config/seed_images_named/seed_images/${id}.png`, `商店动物 ${id} 应解析到官方贴图`);
+    }
+});
