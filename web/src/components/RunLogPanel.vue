@@ -8,6 +8,8 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import {
   LOG_CACHE_LIMIT,
+  type LogFilterOption,
+  type LogLevel,
   LOG_EVENTS,
   LOG_LEVELS,
   LOG_MODULES,
@@ -18,6 +20,7 @@ import {
   SUBMODULE_EVENTS,
   buildEventLabelMap,
   getModulePath,
+  inferLogLevel,
 } from '@/constants/log-filters'
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
@@ -39,13 +42,32 @@ const props = withDefaults(defineProps<{
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
 const toastStore = useToastStore()
-const { logs: statusLogs, realtimeConnected, realtimeLogsEnabled } = storeToRefs(statusStore)
+const { logs: statusLogs, logFacets, realtimeConnected, realtimeLogsEnabled } = storeToRefs(statusStore)
 const { currentAccountId } = storeToRefs(accountStore)
 
-const modules = LOG_MODULES
-const events = LOG_EVENTS
+// 静态表覆盖源码全量取值；后端 /api/logs/facets 的真实分布再动态补齐运行时新增值
+function mergeFacets(base: LogFilterOption[], facets: any[]): LogFilterOption[] {
+  const out = [...base]
+  const known = new Set(out.map(o => o.value))
+  for (const f of facets || []) {
+    const value = String(f?.value || '')
+    if (!value || known.has(value)) continue
+    known.add(value)
+    out.push({ label: f.label || value, value, count: f.count })
+  }
+  return out
+}
+const modules = computed<LogFilterOption[]>(() => mergeFacets(LOG_MODULES, logFacets.value?.modules))
+const events = computed<LogFilterOption[]>(() => mergeFacets(LOG_EVENTS, logFacets.value?.events))
 const levels = LOG_LEVELS
-const eventLabelMap = buildEventLabelMap()
+const eventLabelMap = computed(() => {
+  const map = buildEventLabelMap()
+  for (const f of logFacets.value?.events || []) {
+    const value = String(f?.value || '')
+    if (value && !map[value]) map[value] = f.label || value
+  }
+  return map
+})
 
 const logContainer = ref<HTMLElement | null>(null)
 const autoScroll = ref(true)
@@ -104,24 +126,15 @@ const allLogs = computed(() => {
     .sort((a: any, b: any) => a.ts - b.ts)
 })
 
-type LogLevel = 'error' | 'warn' | 'success' | 'info'
-function getLogLevel(log: any): LogLevel {
-  const result = String(log?.meta?.result || '')
-  if (log?.tag === '错误' || result === 'error' || result === 'failed')
-    return 'error'
-  if (log?.isWarn || log?.tag === '警告' || result === 'defer' || result === 'skip')
-    return 'warn'
-  if (['ok', 'success', 'done', 'resume', 'resumed'].includes(result))
-    return 'success'
-  return 'info'
-}
+// 等级判定与后端 filterLogs 共用 constants 里的 inferLogLevel（优先 meta.level）
+const getLogLevel = inferLogLevel
 
 function isRanchLog(log: any) {
   return log.meta?.module === 'ranch' || String(log.meta?.event || '').startsWith('ranch_') || log.tag === '牧场'
 }
 function getEventLabel(event?: string) {
   const key = event || ''
-  return eventLabelMap[key] || (/[\u3400-\u9FFF]/u.test(key) ? key : '')
+  return eventLabelMap.value[key] || (/[\u3400-\u9FFF]/u.test(key) ? key : '')
 }
 
 function logDateKey(log: any): string {
@@ -298,9 +311,9 @@ watch(() => filter.keyword, () => {
 interface ActiveFilterChip { key: keyof typeof filter, label: string }
 const activeFilterChips = computed<ActiveFilterChip[]>(() => {
   const chips: ActiveFilterChip[] = []
-  if (filter.module) chips.push({ key: 'module', label: `模块：${modules.find(m => m.value === filter.module)?.label || filter.module}` })
-  if (filter.submodule) chips.push({ key: 'submodule', label: `子模块：${submoduleOptions.value.find(s => s.value === filter.submodule)?.label || filter.submodule}` })
-  if (filter.event) chips.push({ key: 'event', label: `事件：${events.find(e => e.value === filter.event)?.label || filter.event}` })
+  if (filter.module) chips.push({ key: 'module', label: `模块：${modules.value.find((m: LogFilterOption) => m.value === filter.module)?.label || filter.module}` })
+  if (filter.submodule) chips.push({ key: 'submodule', label: `子模块：${submoduleOptions.value.find((s: LogFilterOption) => s.value === filter.submodule)?.label || filter.submodule}` })
+  if (filter.event) chips.push({ key: 'event', label: `事件：${events.value.find((e: LogFilterOption) => e.value === filter.event)?.label || filter.event}` })
   if (filter.level) chips.push({ key: 'level', label: `等级：${levels.find(l => l.value === filter.level)?.label || filter.level}` })
   if (filter.keyword) chips.push({ key: 'keyword', label: `关键词：${filter.keyword}` })
   return chips
@@ -333,8 +346,8 @@ async function loadLogs(force = false) {
       module: filter.module ? (PARENT_MODULE_QUERY[filter.module] || filter.module) : undefined,
       event: filter.event && !byEvents ? filter.event : undefined,
       keyword: filter.keyword || undefined,
-      // success/error 无后端布尔映射，靠前端 getLogLevel 过滤（拉全量）
-      isWarn: filter.level === 'warn' ? true : filter.level === 'info' ? false : undefined,
+      // 等级统一走后端 level（读 meta.level），前端 getLogLevel 同源兜底
+      level: filter.level || undefined,
     })
   }
 }
@@ -395,6 +408,7 @@ onMounted(async () => {
   if (props.defaultModule) filter.module = props.defaultModule
   const filteredBefore = !realtimeLogsEnabled.value
   statusStore.setRealtimeLogsEnabled(!hasActiveLogFilter.value)
+  await statusStore.fetchLogFacets()
   await loadLogs(filteredBefore)
   scrollToBottom()
 })

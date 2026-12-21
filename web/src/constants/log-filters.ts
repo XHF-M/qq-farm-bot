@@ -1,20 +1,69 @@
 // 运行日志的模块与事件筛选项（Dashboard 与 RunLogCard 共用，避免两处不同步）
+// 这里的取值必须与 core 实际发出的日志字段一致：
+//  - module 见 core/src/utils/utils.ts 的 inferModuleFromTag / 调用处显式 module
+//  - event 见 core/src 里所有 event: 'xxx'（共 101 种，中文为主）
+//  - level 见 core/src/runtime/log-taxonomy.ts 的 inferEntryLevel
+// 后端另有 /api/logs/facets 返回真实分布，前端会动态补齐静态表覆盖不到的值。
 
 // 日志缓存冗余上限：逐块务农日志密集，缓存比实际显示行数多，
 // 保证聚合前不被截断、聚合成四条后有足够多的实际日志可显示。
-export const LOG_CACHE_LIMIT = 500
+export const LOG_CACHE_LIMIT = 1000
 
 export interface LogFilterOption {
   label: string
   value: string
+  count?: number
 }
 
-// 一级模块：好友/仓库已降为「农场」下的子模块，不再单列
+// 模块真实值 -> 中文名（与后端 log-taxonomy.MODULE_LABELS 镜像）
+export const MODULE_LABELS: Record<string, string> = {
+  farm: '农场',
+  ranch: '牧场',
+  friend: '好友',
+  warehouse: '仓库',
+  task: '任务',
+  system: '系统',
+  activity: '活动',
+  'close-friend': '密友',
+  shop: '商店',
+  mall: '商城',
+  dog: '宠物',
+  scheduler: '调度',
+  admin: '管理',
+  runtime: '运行时',
+  qqbot: 'QQ机器人',
+}
+
+export const TAG_MODULE: Record<string, string> = {
+  '农场': 'farm',
+  '好友': 'friend',
+  '仓库': 'warehouse',
+  '商店': 'warehouse',
+  '购买': 'warehouse',
+  '牧场': 'ranch',
+  '任务': 'task',
+  '活跃': 'task',
+  '系统': 'system',
+  '错误': 'system',
+  '活动': 'activity',
+  '密友': 'close-friend',
+  'QQ机器人': 'qqbot',
+  'WS': 'system',
+  '心跳': 'system',
+  '推送': 'system',
+}
+
+// 一级模块：好友/仓库仍降为「农场」下的子模块；其余按源码真实 module 值单列
 export const LOG_MODULES: LogFilterOption[] = [
   { label: '所有模块', value: '' },
   { label: '农场', value: 'farm' },
   { label: '牧场', value: 'ranch' },
+  { label: '活动', value: 'activity' },
   { label: '任务', value: 'task' },
+  { label: '密友', value: 'close-friend' },
+  { label: '商店', value: 'shop,mall' },
+  { label: '宠物', value: 'dog' },
+  { label: '调度', value: 'scheduler' },
   { label: '系统', value: 'system' },
 ]
 
@@ -36,7 +85,6 @@ export const SUBMODULES_BY_PARENT: Record<string, LogFilterOption[]> = {
 // 子模块过滤规则：
 //  - byModule：按日志 meta.module / tag 匹配（好友/仓库整个模块降级为农场子模块）
 //  - byEvents：按 event 白名单匹配（土地、牧场下的好友/仓库）
-// 注意：日志里的 event 既有英文 code 也有中文（多为中文），两种都要能匹配
 export const SUBMODULE_BY_MODULE: Record<string, string> = {
   'farm:friend': 'friend',
   'farm:warehouse': 'warehouse',
@@ -45,76 +93,178 @@ export const SUBMODULE_BY_TAG: Record<string, string> = {
   'farm:friend': '好友',
   'farm:warehouse': '仓库',
 }
+// 事件白名单用源码真实 event 值（中文 + 英文 ranch_*），不再用已废弃的英文旧名
 export const SUBMODULE_EVENTS: Record<string, string[]> = {
-  'farm:land': ['farm_cycle', 'plant_seed', '土地推送通知', '种植种子', '农场循环', '铲除植物', '收获后状态分类'],
-  'ranch:friend': ['ranch_cleanFriend', 'ranch_steal', 'ranch_produceFriend', '好友牧场清理', '牧场产物偷取'],
-  'ranch:warehouse': ['ranch_sell', 'ranch_feed', '出售牧场产物', '牧场罐头喂养'],
+  'farm:land': [
+    '农场循环', '种植种子', '铲除植物', '收获作物', '收获后状态分类', '收获后状态补拉',
+    '收获后出售', '偷菜后出售', '施肥', '一键施肥', '临熟催熟', '多季节施肥', '手动施肥',
+    '施肥后收获作物', 'check_fertilizer', 'check_fertilizer_normal', 'check_fertilizer_organic',
+    '购买化肥', '购买化肥计时器', '开启化肥礼包', '跳过不可售物品', '蔬菜黑名单跳过',
+    '进入农场', '自动投放道具', '放虫放草失败', '放虫放草次数上限', '放虫放草次数用完',
+    'interact_records', 'fertilizer_auto_buy',
+  ],
+  'ranch:friend': [
+    'ranch_friend', 'ranch_friend_leave', 'ranch_friend_blacklist', 'ranch_automation',
+    '照顾好友', '好友巡查循环', '开始好友巡查', '好友巡查跳过', '好友巡查失败',
+    '好友扫描', '获取好友列表',
+  ],
+  'ranch:warehouse': [
+    'ranch_benefit_goods', 'ranch_daily_benefit', 'ranch_daily_share', 'ranch_feed', '使用狗粮',
+  ],
 }
 
 // 一级模块 -> 后端 module 参数（逗号分隔支持多选）；农场需含降级为子模块的 friend/warehouse
 export const PARENT_MODULE_QUERY: Record<string, string> = {
   farm: 'farm,friend,warehouse',
   ranch: 'ranch',
+  activity: 'activity',
   task: 'task',
+  'close-friend': 'close-friend',
+  'shop,mall': 'shop,mall',
+  dog: 'dog',
+  scheduler: 'scheduler',
   system: 'system',
 }
 
+// 英文旧名 -> 源码实际发出的中文 event（与后端 log-taxonomy.EVENT_ALIASES 镜像）
+// 旧面板下拉用这套命名，多数源码从不发出；保留只作兼容，不再作为选项展示。
+export const EVENT_ALIASES: Record<string, string> = {
+    farm_cycle: '农场循环',
+    harvest_crop: '收获作物',
+    remove_plant: '铲除植物',
+    plant_seed: '种植种子',
+    fertilize: '施肥',
+    seed_pick: '选择种子',
+    seed_buy: '购买种子',
+    fertilizer_buy: '购买化肥',
+    fertilizer_gift_open: '开启化肥礼包',
+    task_scan: '扫描任务',
+    task_claim: '领取任务',
+    illustrated_rewards: '图鉴奖励',
+    email_rewards: '领取活跃奖励',
+    sell_success: '收获后出售',
+    upgrade_land: '升级土地',
+    unlock_land: '解锁土地',
+    friend_cycle: '好友巡查循环',
+    visit_friend: '进入农场',
+}
+
+export function normalizeEventValue(value: unknown): string {
+  const s = String(value || '').trim()
+  return EVENT_ALIASES[s] || s
+}
+
+// 源码实际发出的 101 种 event（core/src/**/*.ts 里 event: 'xxx' 全集），
+// 中文 event 直接作为 label，英文 event 给出中文译名。
+const RAW_EVENTS: Array<[string, string?]> = [
+  // 中文 event（源码原值，label 同值）
+  ['一键施肥'],
+  ['上场宠物'],
+  ['上报成长任务'],
+  ['临熟催熟'],
+  ['使用狗粮'],
+  ['偷菜后出售'],
+  ['农场循环'],
+  ['删除好友'],
+  ['加黑名单'],
+  ['升级土地'],
+  ['同步好友GID'],
+  ['同气连枝礼包'],
+  ['启动序列'],
+  ['图鉴奖励'],
+  ['多季节施肥'],
+  ['好友任务超时'],
+  ['好友列表接口'],
+  ['好友宠物同步'],
+  ['好友巡查失败'],
+  ['好友巡查循环'],
+  ['好友巡查跳过'],
+  ['好友扫描'],
+  ['好友统一任务'],
+  ['宠物旅行回包解码'],
+  ['宠物旅行地图'],
+  ['宠物旅行自动'],
+  ['宠物旅行邀请列表'],
+  ['宠物看护自动'],
+  ['开启化肥礼包'],
+  ['开始好友巡查'],
+  ['手动施肥'],
+  ['扫描任务'],
+  ['扫描活跃奖励'],
+  ['收回宠物'],
+  ['收获作物'],
+  ['收获后出售'],
+  ['收获后状态分类'],
+  ['收获后状态补拉'],
+  ['放虫放草失败'],
+  ['放虫放草次数上限'],
+  ['放虫放草次数用完'],
+  ['施肥'],
+  ['施肥后收获作物'],
+  ['检测失效好友GID'],
+  ['每日任务'],
+  ['激活宠物'],
+  ['照顾好友'],
+  ['琼酿换万金自动'],
+  ['神秘商人自动购买'],
+  ['种植种子'],
+  ['稀有商店广告刷新'],
+  ['稀有商店自动化'],
+  ['稀有商店自动购买'],
+  ['网关退避'],
+  ['自动投放道具'],
+  ['节令自动处理'],
+  ['节令自动答题'],
+  ['节令自动领取'],
+  ['获取好友列表'],
+  ['蔬菜黑名单跳过'],
+  ['解锁土地'],
+  ['访客补充好友GID'],
+  ['购买化肥'],
+  ['购买化肥计时器'],
+  ['购买种子'],
+  ['购买种子跳过'],
+  ['跳过不可售物品'],
+  ['进入农场'],
+  ['选择种子'],
+  ['铲除植物'],
+  ['领取任务'],
+  ['领取同气连枝礼包'],
+  ['领取活跃奖励'],
+  // 英文 event（源码原值，附中文译名）
+  ['antidata_failed', '反作弊失败'],
+  ['antidata_received', '反作弊数据'],
+  ['antidata_roundtrip', '反作弊往返'],
+  ['charity_settlement_gift_open', '公益结算礼包'],
+  ['check_fertilizer', '检查化肥'],
+  ['check_fertilizer_normal', '检查普通化肥'],
+  ['check_fertilizer_organic', '检查有机化肥'],
+  ['close_friend_auto', '密友自动'],
+  ['connection_summary', '连接摘要'],
+  ['disconnected', '连接断开'],
+  ['fertilizer_auto_buy', '化肥自动购买'],
+  ['interact_records', '交互记录'],
+  ['ranch_automation', '牧场巡查'],
+  ['ranch_benefit_goods', '牧场福利商品'],
+  ['ranch_daily_benefit', '牧场每日福利'],
+  ['ranch_daily_share', '牧场每日分享'],
+  ['ranch_feed', '牧场罐头喂养'],
+  ['ranch_friend', '拜访好友牧场'],
+  ['ranch_friend_blacklist', '牧场好友黑名单'],
+  ['ranch_friend_leave', '离开好友牧场'],
+  ['ranch_gate_trace', '牧场门禁追踪'],
+  ['ranch_scene_restore', '恢复场景'],
+  ['ranch_task_claim', '领取牧场任务'],
+  ['ranch_task_detail', '牧场任务详情'],
+  ['ranch_task_report', '上报成长任务'],
+  ['rare_shop_refreshed', '稀有商店已刷新'],
+  ['tsdk_host_limitation', 'TSDK 宿主限制'],
+  ['tsdk_task_failed', 'TSDK 任务失败'],
+]
+
 export const LOG_EVENTS: LogFilterOption[] = [
   { label: '所有事件', value: '' },
-  { label: '农场巡查', value: 'farm_cycle' },
-  { label: '收获作物', value: 'harvest_crop' },
-  { label: '清理枯株', value: 'remove_plant' },
-  { label: '种植种子', value: 'plant_seed' },
-  { label: '施加化肥', value: 'fertilize' },
-  { label: '土地推送', value: 'lands_notify' },
-  { label: '选择种子', value: 'seed_pick' },
-  { label: '购买种子', value: 'seed_buy' },
-  { label: '购买化肥', value: 'fertilizer_buy' },
-  { label: '开启礼包', value: 'fertilizer_gift_open' },
-  { label: '获取任务', value: 'task_scan' },
-  { label: '完成任务', value: 'task_claim' },
-  { label: '免费礼包', value: 'mall_free_gifts' },
-  { label: '分享奖励', value: 'daily_share' },
-  { label: '会员礼包', value: 'vip_daily_gift' },
-  { label: '月卡礼包', value: 'month_card_gift' },
-  { label: '图鉴奖励', value: 'illustrated_rewards' },
-  { label: '邮箱领取', value: 'email_rewards' },
-  { label: '出售成功', value: 'sell_success' },
-  { label: '土地升级', value: 'upgrade_land' },
-  { label: '土地解锁', value: 'unlock_land' },
-  { label: '好友巡查', value: 'friend_cycle' },
-  { label: '访问好友', value: 'visit_friend' },
-  { label: '牧场巡查', value: 'ranch_automation' },
-  { label: '购买牧场商品', value: 'ranch_buy' },
-  { label: '放养幼崽', value: 'ranch_place' },
-  { label: '补充牧草', value: 'ranch_addGrass' },
-  { label: '填充罐头', value: 'ranch_useCan' },
-  { label: '牧场罐头喂养', value: 'ranch_feed' },
-  { label: '牧场生产', value: 'ranch_produce' },
-  { label: '牧场收获', value: 'ranch_harvest' },
-  { label: '出售牧场产物', value: 'ranch_sell' },
-  { label: '清理牧场', value: 'ranch_clean' },
-  { label: '解锁牧场棚', value: 'ranch_activateShed' },
-  { label: '升级牧场建筑', value: 'ranch_upgrade' },
-  { label: '完成建筑升级', value: 'ranch_completeUpgrade' },
-  { label: '领取牧场任务', value: 'ranch_claimTasks' },
-  { label: '牧场成长任务', value: 'ranch_reportEntry' },
-  { label: '牧场集市兑换', value: 'ranch_exchange' },
-  { label: '牧场图鉴奖励', value: 'ranch_claimIllustrated' },
-  { label: '牧场每日分享', value: 'ranch_claimDailyShare' },
-  { label: '购买牧场罐头', value: 'ranch_buyCan' },
-  { label: '牧场产物偷取', value: 'ranch_steal' },
-  { label: '帮好友生产', value: 'ranch_produceFriend' },
-  { label: '抚摸好友动物', value: 'ranch_stroke' },
-  { label: '放生动物', value: 'ranch_release' },
-  { label: '放蚊子', value: 'ranch_putMosquito' },
-  { label: '好友牧场清理', value: 'ranch_cleanFriend' },
-  { label: '拜访好友牧场', value: 'ranch_friend' },
-  { label: '离开好友牧场', value: 'ranch_friend_leave' },
-  { label: '恢复场景', value: 'ranch_scene_restore' },
-  { label: '牧场任务', value: 'ranch_task_claim' },
-  { label: '牧场分享礼包', value: 'ranch_daily_share' },
-  { label: '牧场每日福利', value: 'ranch_daily_benefit' },
+  ...RAW_EVENTS.map(([value, label]) => ({ label: label || value, value })),
 ]
 
 export const LOG_LEVELS: LogFilterOption[] = [
@@ -125,13 +275,48 @@ export const LOG_LEVELS: LogFilterOption[] = [
   { label: '错误', value: 'error' },
 ]
 
+// 与后端 log-taxonomy.inferEntryLevel 同一套规则：优先 meta.level，缺失时按 result/isWarn 兼容推导
+const LEVEL_ERROR = new Set(['error', 'failed', 'confirm_error', 'bag_load_error', 'land_type_error', 'rpc_uncertain'])
+const LEVEL_SUCCESS = new Set(['ok', 'success', 'done', 'resume', 'resumed'])
+const LEVEL_WARN = new Set([
+  'defer', 'skip', 'skipped', 'skip_no_layout', 'skip_unknown', 'none', 'stop', 'tolerated',
+  'limit', 'stalled', 'degraded', 'ignored', 'locked', 'auto_blocked', 'auto_removed', 'empty',
+  'insufficient_gold_or_limit', 'plan', 'bag_plant_uncertain', 'bag_seed_skip',
+  'footprint_uncertain', 'land_type_empty', 'plant_uncertain', 'purchase_uncertain',
+  'reserve_future_layout',
+])
+export type LogLevel = 'error' | 'warn' | 'success' | 'info'
+export function inferLogLevel(log: any): LogLevel {
+  const meta = log?.meta || {}
+  const explicit = String(meta.level || '')
+  if (explicit === 'error' || explicit === 'warn' || explicit === 'success' || explicit === 'info') return explicit
+  const tag = String(log?.tag || '')
+  const result = String(meta.result || '').toLowerCase()
+  if (tag === '错误' || LEVEL_ERROR.has(result)) return 'error'
+  if (log?.isWarn || tag === '警告') return 'warn'
+  if (LEVEL_SUCCESS.has(result)) return 'success'
+  if (LEVEL_WARN.has(result)) return 'warn'
+  return 'info'
+}
+
+export function getLogModule(log: any): string {
+  const fromMeta = String(log?.meta?.module || '').trim()
+  if (fromMeta) return fromMeta
+  return TAG_MODULE[String(log?.tag || '').trim()] || ''
+}
+
 export function buildEventLabelMap(): Record<string, string> {
-  return Object.fromEntries(LOG_EVENTS.filter(e => e.value).map(e => [e.value, e.label]))
+  const map: Record<string, string> = {}
+  for (const e of LOG_EVENTS) if (e.value) map[e.value] = e.label
+  for (const [alias, real] of Object.entries(EVENT_ALIASES)) {
+    if (!map[alias]) map[alias] = map[real] || real
+  }
+  return map
 }
 
 // 日志的模块路径标签（一级/二级），与筛选分类保持一致
 export function getModulePath(log: any): string {
-  const module = String(log?.meta?.module || '')
+  const module = getLogModule(log)
   const event = String(log?.meta?.event || '')
   const tag = String(log?.tag || '')
   // 二级（先判事件白名单，再判降级模块）
@@ -147,16 +332,14 @@ export function getModulePath(log: any): string {
       return `${moduleLabel(parent)} / ${submoduleLabel(child)}`
     }
   }
-  if (module === 'ranch' || event.startsWith('ranch_') || tag === '牧场') return '牧场'
-  if (module === 'task') return '任务'
-  if (module === 'system' || tag === '系统' || tag === '错误') return '系统'
-  if (module === 'friend') return '农场 / 好友'
-  if (module === 'warehouse') return '农场 / 仓库'
+  if (module && MODULE_LABELS[module]) return MODULE_LABELS[module]
+  if (event.startsWith('ranch_') || tag === '牧场') return '牧场'
+  if (tag === '系统' || tag === '错误') return '系统'
   return '农场'
 }
 
 function moduleLabel(value: string): string {
-  return LOG_MODULES.find(m => m.value === value)?.label || value
+  return LOG_MODULES.find(m => m.value === value)?.label || MODULE_LABELS[value] || value
 }
 function submoduleLabel(value: string): string {
   for (const list of Object.values(SUBMODULES_BY_PARENT)) {

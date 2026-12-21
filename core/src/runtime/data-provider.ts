@@ -12,6 +12,7 @@ interface DataProviderOptions {
     buildDefaultStatus: (accountId: string) => any;
     normalizeStatusForPanel: (data: any, accountId: string, accountName: string) => any;
     filterLogs: (list: any[], filters?: any) => any[];
+    getLogFilterFacets?: () => { modules: any[], events: any[], levels: any[] };
     addAccountLog: (action: string, msg: string, accountId?: string, accountName?: string, extra?: any) => void;
     nextConfigRevision: () => number;
     broadcastConfigToWorkers: (accountId?: string) => void;
@@ -33,6 +34,7 @@ function createDataProvider(options: DataProviderOptions) {
         buildDefaultStatus,
         normalizeStatusForPanel,
         filterLogs,
+        getLogFilterFacets: getLogFilterFacetsOpt,
         addAccountLog,
         nextConfigRevision,
         broadcastConfigToWorkers,
@@ -86,6 +88,10 @@ function createDataProvider(options: DataProviderOptions) {
             const accId = String(accountId || '');
             return filterLogs(globalLogs.filter(l => String(l.accountId || '') === accId), opts).slice(-max);
         },
+
+        getLogFilterFacets: () => (typeof getLogFilterFacetsOpt === 'function'
+            ? getLogFilterFacetsOpt()
+            : { modules: [], events: [], levels: [] }),
 
         getAccountLogs: (limit: number) => accountLogs.slice(-limit).reverse(),
         addAccountLog: (action: string, msg: string, accountId?: string, accountName?: string, extra?: any) => addAccountLog(action, msg, accountId, accountName, extra),

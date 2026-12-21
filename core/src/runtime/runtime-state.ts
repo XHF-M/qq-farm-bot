@@ -3,7 +3,8 @@ const { EventEmitter } = require('node:events');
 const { getRuntimeConfig } = require('../config/config');
 const { createModuleLogger } = require('../services/logger');
 const { getTodayKey, loadPersistedStats } = require('../services/stats');
-const { formatSystemDateTime24 } = require('../utils/utils');
+const { formatSystemDateTime24, inferLogLevel } = require('../utils/utils');
+const { MODULE_LABELS, normalizeEventValue, inferEntryLevel, getLogModule } = require('./log-taxonomy');
 
 interface RuntimeStateOptions {
     store: any;
@@ -34,10 +35,14 @@ interface LogFilters {
     tag?: string;
     module?: string;
     event?: string;
+    level?: string;
     isWarn?: boolean | string;
     timeFrom?: string;
     timeTo?: string;
 }
+
+// 内存日志缓冲上限。逐块务农日志密集，1000 条历史很快滚出，提到 5000 条。
+const LOG_BUFFER_LIMIT = 5000;
 
 function createRuntimeState(options: RuntimeStateOptions) {
     const {
@@ -75,17 +80,22 @@ function createRuntimeState(options: RuntimeStateOptions) {
         const level = tag === '错误' ? 'error' : 'info';
         runtimeLogger[level](msg, { tag, ...extra });
         const moduleName = (tag === '系统' || tag === '错误') ? 'system' : '';
+        // meta.level 与 worker 日志统一：前端筛选和后端 filterLogs 都读它
+        const meta: Record<string, any> = {
+            ...(moduleName ? { module: moduleName } : {}),
+            level: inferLogLevel(extra, false, tag),
+        };
         const entry: LogEntry = {
             time,
             tag,
             msg,
-            meta: moduleName ? { module: moduleName } : {},
+            meta,
             ts: Date.now(),
             ...extra,
         };
         entry._searchText = `${entry.msg || ''} ${entry.tag || ''} ${JSON.stringify(entry.meta || {})}`.toLowerCase();
         globalLogs.push(entry);
-        if (globalLogs.length > 1000) globalLogs.shift();
+        if (globalLogs.length > LOG_BUFFER_LIMIT) globalLogs.shift();
         runtimeEvents.emit('log', entry);
     }
 
@@ -175,8 +185,10 @@ function createRuntimeState(options: RuntimeStateOptions) {
         const keyword = String(f.keyword || '').trim().toLowerCase();
         const keywordTerms = keyword ? keyword.split(/\s+/).filter(Boolean) : [];
         const tag = String(f.tag || '').trim();
-        const moduleName = String(f.module || '').trim();
-        const eventName = String(f.event || '').trim();
+        // module/event/level 都支持逗号分隔多选；event 先做英文别名归一化
+        const modules = String(f.module || '').split(',').map(s => s.trim()).filter(Boolean);
+        const events = String(f.event || '').split(',').map(s => normalizeEventValue(s)).filter(Boolean);
+        const levels = String(f.level || '').split(',').map(s => s.trim()).filter(Boolean);
         const isWarn = f.isWarn;
         const timeFromMs = f.timeFrom ? Date.parse(String(f.timeFrom)) : Number.NaN;
         const timeToMs = f.timeTo ? Date.parse(String(f.timeTo)) : Number.NaN;
@@ -185,25 +197,18 @@ function createRuntimeState(options: RuntimeStateOptions) {
             if (Number.isFinite(timeFromMs) && Number.isFinite(logMs) && logMs < timeFromMs) return false;
             if (Number.isFinite(timeToMs) && Number.isFinite(logMs) && logMs > timeToMs) return false;
             if (tag && String(l.tag || '') !== tag) return false;
-            if (moduleName) {
-                const logModule = String((l.meta || {}).module || '');
-                // 日志的模块信息实际落在 tag 上（meta.module 多为空），按 tag 归一化后一起匹配
-                const tag = String(l.tag || '');
-                const TAG_MODULE: Record<string, string> = {
-                    '农场': 'farm', '好友': 'friend', '仓库': 'warehouse',
-                    '牧场': 'ranch', '任务': 'task', '系统': 'system', '错误': 'system',
-                    'QQ机器人': 'qqbot',
-                };
-                const tagModule = TAG_MODULE[tag] || '';
-                const modules = moduleName.split(',').map(s => s.trim()).filter(Boolean);
-                const matched = modules.some((m) => {
-                    if (m === 'system')
-                        return logModule === 'system' || tagModule === 'system';
-                    return logModule === m || tagModule === m;
-                });
-                if (!matched) return false;
+            if (modules.length) {
+                // getLogModule: meta.module 优先，tag 映射兜底（覆盖 meta.module 为空的主进程日志）
+                const logModule = getLogModule(l);
+                if (!modules.includes(logModule)) return false;
             }
-            if (eventName && String((l.meta || {}).event || '') !== eventName) return false;
+            if (events.length) {
+                const logEvent = normalizeEventValue((l.meta || {}).event);
+                if (!events.includes(logEvent)) return false;
+            }
+            // 等级统一读 meta.level（inferEntryLevel 兼容缺失该字段的旧日志）
+            if (levels.length && !levels.includes(inferEntryLevel(l))) return false;
+            // 兼容旧 isWarn 布尔参数（前端已改用 level）
             if (isWarn !== undefined && isWarn !== null && String(isWarn) !== '') {
                 const expected = String(isWarn) === '1' || String(isWarn).toLowerCase() === 'true';
                 if (!!l.isWarn !== expected) return false;
@@ -218,6 +223,30 @@ function createRuntimeState(options: RuntimeStateOptions) {
         });
     }
 
+    // 从当前内存日志聚合真实筛选选项，供前端下拉动态补齐（静态表覆盖不到时兜底）
+    function getLogFilterFacets(): { modules: any[], events: any[], levels: any[] } {
+        const modCount = new Map<string, number>();
+        const evtCount = new Map<string, number>();
+        const lvlCount = new Map<string, number>();
+        for (const l of globalLogs) {
+            const m = getLogModule(l);
+            if (m) modCount.set(m, (modCount.get(m) || 0) + 1);
+            const e = String((l.meta || {}).event || '').trim();
+            if (e) evtCount.set(e, (evtCount.get(e) || 0) + 1);
+            const lv = inferEntryLevel(l);
+            lvlCount.set(lv, (lvlCount.get(lv) || 0) + 1);
+        }
+        const toOptions = (counts: Map<string, number>, labels?: Record<string, string>) =>
+            [...counts.entries()]
+                .map(([value, count]) => ({ value, label: (labels && labels[value]) || value, count }))
+                .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+        return {
+            modules: toOptions(modCount, MODULE_LABELS),
+            events: toOptions(evtCount),
+            levels: toOptions(lvlCount, { error: '错误', warn: '警告', success: '成功', info: '普通' }),
+        };
+    }
+
     return {
         workers,
         globalLogs,
@@ -230,6 +259,7 @@ function createRuntimeState(options: RuntimeStateOptions) {
         normalizeStatusForPanel,
         buildDefaultStatus,
         filterLogs,
+        getLogFilterFacets,
     };
 }
 

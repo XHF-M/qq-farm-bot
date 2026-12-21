@@ -178,11 +178,41 @@ function normalizeLogArgs(arg1: string, arg2: string | object | null, arg3?: any
     };
 }
 
-function log(arg1: string, arg2: string | object | null, arg3: any = null): void {
-    const { tag, msg, meta } = normalizeLogArgs(arg1, arg2, arg3);
+// 日志等级单一真源：由 result 与 isWarn 推导，写入 meta.level。
+// 前端 RunLogPanel.getLogLevel 与后端 filterLogs 都优先读它，避免前后端各判一套。
+type LogLevel = 'error' | 'warn' | 'success' | 'info';
+const LOG_LEVEL_ERROR = new Set([
+    'error', 'failed', 'confirm_error', 'bag_load_error', 'land_type_error', 'rpc_uncertain',
+]);
+const LOG_LEVEL_SUCCESS = new Set(['ok', 'success', 'done', 'resume', 'resumed']);
+const LOG_LEVEL_WARN = new Set([
+    'defer', 'skip', 'skipped', 'skip_no_layout', 'skip_unknown', 'skip_unknown_layout',
+    'none', 'stop', 'tolerated', 'limit', 'stalled', 'degraded', 'ignored', 'locked',
+    'auto_blocked', 'auto_removed', 'empty', 'insufficient_gold_or_limit', 'plan',
+    'bag_plant_uncertain', 'bag_seed_skip', 'footprint_uncertain', 'land_type_empty',
+    'plant_uncertain', 'purchase_uncertain', 'reserve_future_layout',
+]);
+function inferLogLevel(meta: Record<string, any> | null | undefined, isWarn = false, tag = ''): LogLevel {
+    const result = String((meta as any)?.result || '').toLowerCase();
+    if (tag === '错误' || LOG_LEVEL_ERROR.has(result)) return 'error';
+    // logWarn 是显式警告意图，优先于 result 推导
+    if (isWarn || tag === '警告') return 'warn';
+    if (LOG_LEVEL_SUCCESS.has(result)) return 'success';
+    if (LOG_LEVEL_WARN.has(result)) return 'warn';
+    return 'info';
+}
+
+function buildLogMeta(tag: string, meta: any, isWarn: boolean): { displayTag: string, safeMeta: Record<string, any> } {
     const safeMeta = normalizeMeta(meta);
     if (!safeMeta.module) safeMeta.module = inferModuleFromTag(tag);
+    if (!safeMeta.level) safeMeta.level = inferLogLevel(safeMeta, isWarn, tag);
     const displayTag = resolveModuleTag(safeMeta.module);
+    return { displayTag, safeMeta };
+}
+
+function log(arg1: string, arg2: string | object | null, arg3: any = null): void {
+    const { tag, msg, meta } = normalizeLogArgs(arg1, arg2, arg3);
+    const { displayTag, safeMeta } = buildLogMeta(tag, meta, false);
     coreLogger.info(msg, { tag: displayTag, ...safeMeta });
     if (logHook) {
         try { logHook(displayTag, msg, false, safeMeta); } catch {}
@@ -191,9 +221,7 @@ function log(arg1: string, arg2: string | object | null, arg3: any = null): void
 
 function logWarn(arg1: string, arg2: string | object | null, arg3: any = null): void {
     const { tag, msg, meta } = normalizeLogArgs(arg1, arg2, arg3);
-    const safeMeta = normalizeMeta(meta);
-    if (!safeMeta.module) safeMeta.module = inferModuleFromTag(tag);
-    const displayTag = resolveModuleTag(safeMeta.module);
+    const { displayTag, safeMeta } = buildLogMeta(tag, meta, true);
     coreLogger.warn(msg, { tag: displayTag, ...safeMeta });
     if (logHook) {
         try { logHook(displayTag, msg, true, safeMeta); } catch {}
@@ -217,5 +245,5 @@ module.exports = {
     setLogHook,
     getServerTimeSec, serverTimeToLocalMs, syncServerTime, getSystemDateKey, getSystemClockMinutes,
     formatDateKeyInTimeZone, formatSystemDateTime24, toTimeSec,
-    log, logWarn, sleep, randomDelay,
+    log, logWarn, inferLogLevel, sleep, randomDelay,
 };

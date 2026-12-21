@@ -187,6 +187,18 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    // API: 日志筛选选项（从内存日志聚合真实 module/event/level 分布，前端下拉动态补齐）
+    app.get('/api/logs/facets', (req: Request, res: Response) => {
+        try {
+            const facets = ctx.provider.getLogFilterFacets
+                ? ctx.provider.getLogFilterFacets()
+                : { modules: [], events: [], levels: [] };
+            res.json({ ok: true, data: facets });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
     // API: 日志
     app.get('/api/logs', (req: Request, res: Response) => {
         const queryAccountIdRaw = (req.query.accountId || '').toString().trim();
@@ -201,6 +213,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 module: req.query.module || '',
                 event: req.query.event || '',
                 keyword: req.query.keyword || '',
+                level: req.query.level || '',
                 isWarn: req.query.isWarn,
                 timeFrom: req.query.timeFrom || '',
                 timeTo: req.query.timeTo || '',
@@ -227,6 +240,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             module: req.query.module || '',
             event: req.query.event || '',
             keyword: req.query.keyword || '',
+            level: req.query.level || '',
             isWarn: req.query.isWarn,
             timeFrom: req.query.timeFrom || '',
             timeTo: req.query.timeTo || '',
