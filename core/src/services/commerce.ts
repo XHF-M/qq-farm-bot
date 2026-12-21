@@ -380,6 +380,9 @@ async function getRareShop(): Promise<any> {
         shopId: rareShopService.RARE_SHOP_ID,
         serverTime: getServerTimeSec() * 1000,
         nextRefreshTime: Math.max(0, info.nextRefreshTime) * 1000,
+        // 抓包里 ad_remaining 常缺失（protobuf 默认 0），不能拿它判断「次数用完」。
+        // ad_unit_id 才是服务端是否开放广告刷新的能力标记（微信抓包为 10002）。
+        adSupported: Math.max(0, toNum(info.adUnitId)) > 0,
         adRemaining: Math.max(0, info.adRemaining),
         currencies: currencyIds.map(id => ({ ...itemDto({ id, count: balances[String(id)] || 0 }), balanceKnown: Object.hasOwn(balances, String(id)) })),
         goods: info.goods.map((goods: any) => {

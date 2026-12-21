@@ -34,7 +34,9 @@ const refreshLabel = computed(() => {
     month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   }) + ' 轮换'
 })
-const adRemaining = computed(() => Math.max(0, Number(rare.value?.adRemaining) || 0))
+// 服务端常不下发 ad_remaining（protobuf 默认 0），不能用它判断次数是否用完。
+// ad_unit_id > 0 才说明账号开放了广告刷新；具体次数交给服务端在点击时判定并回错误。
+const adSupported = computed(() => rare.value?.adSupported === true)
 
 /** 把一格稀有货架映射成 PurchaseDialog 需要的 MallGoodsDto 形状，复用数量/余额确认弹窗。 */
 const dialogGoods = computed<MallGoodsDto | null>(() => {
@@ -142,16 +144,19 @@ onMounted(load)
       @refresh="load"
     />
 
-    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-gray-600 dark:border-amber-800/50 dark:bg-amber-900/15 dark:text-gray-300">
+    <div
+      v-if="adSupported"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-gray-600 dark:border-amber-800/50 dark:bg-amber-900/15 dark:text-gray-300"
+    >
       <span class="flex items-center gap-1.5">
         <span class="i-carbon-flash text-sm text-amber-600 dark:text-amber-400" />
-        广告刷新剩余 {{ adRemaining }} 次；每轮货架限一次，成功后货架补满。
+        每轮货架可看广告刷新一次，成功后货架补满。
       </span>
       <button
         type="button"
         class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs text-white font-medium transition disabled:cursor-not-allowed disabled:opacity-50 hover:bg-amber-600"
-        :disabled="!currentAccountId || !rare || rareRefreshing || adRemaining <= 0"
-        :title="adRemaining <= 0 ? '本周期刷新次数已用完' : '看广告刷新稀有货架'"
+        :disabled="!currentAccountId || !rare || rareRefreshing"
+        title="看广告刷新稀有货架"
         @click="refreshByAd"
       >
         {{ rareRefreshing ? '刷新中' : '看广告刷新' }}

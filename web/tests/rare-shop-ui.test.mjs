@@ -77,3 +77,18 @@ test('看广告刷新入口已接线，但不引入上游 rare_shop_auto_refresh
     assert.doesNotMatch(read(relative), /rare_shop_auto_refresh|RequestAd|ReportAd/, `${relative} 不应残留上游命名`)
   }
 })
+
+test('广告刷新按 ad_unit_id 判断能力，不用抓包常缺失的 ad_remaining 猜剩余次数', () => {
+  const panel = read('web/src/components/commerce/RareShopPanel.vue')
+  const store = read('web/src/stores/commerce.ts')
+  const service = read('core/src/services/commerce.ts')
+  // 后端用 ad_unit_id 下发能力标记，ad_remaining 仍保留但不作为 UI 依据。
+  assert.match(service, /adSupported: Math\.max\(0, toNum\(info\.adUnitId\)\) > 0/)
+  assert.match(service, /adRemaining: Math\.max\(0, info\.adRemaining\)/)
+  assert.match(store, /adSupported: boolean/)
+  // 面板按能力显隐；不再展示「剩余 N 次」，按钮是否可用交给服务端判定。
+  assert.match(panel, /v-if="adSupported"/)
+  assert.match(panel, /:disabled="!currentAccountId \|\| !rare \|\| rareRefreshing"/)
+  assert.doesNotMatch(panel, /广告刷新剩余/)
+  assert.doesNotMatch(panel, /adRemaining <= 0/)
+})

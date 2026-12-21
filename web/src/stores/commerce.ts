@@ -82,6 +82,8 @@ export interface RareShopDto {
   shopId: number
   serverTime: number
   nextRefreshTime: number
+  /** 服务端是否开放广告刷新（ad_unit_id > 0）；次数由服务端判定，不用 adRemaining 猜。 */
+  adSupported: boolean
   adRemaining: number
   currencies: Array<CommerceItemDto & { balanceKnown: boolean }>
   goods: RareShopSlotDto[]
