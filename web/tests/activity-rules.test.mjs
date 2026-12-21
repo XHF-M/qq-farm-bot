@@ -85,3 +85,16 @@ test('missing rules degrade to an empty paragraph list instead of throwing', () 
     assert.deepEqual(snapshot[key].rules.paragraphs, [], `${key}: 缺规则时应为空数组`)
   }
 })
+
+// 琼酿面板走独立 store（useQingmeiStore），后端 rules 是 { title, paragraphs }。
+// 早期用 text(raw.rules) 直接 String() 对象，页面渲染成 [object Object]。
+test('qingmei store turns structured rules into text instead of [object Object]', () => {
+  const source = readFileSync(new URL('../src/stores/qingmei.ts', import.meta.url), 'utf8')
+  assert.match(source, /function rulesText/)
+  assert.match(source, /obj\.paragraphs/)
+  assert.match(source, /rules: rulesText\(raw\.rules\)/)
+  assert.doesNotMatch(source, /rules: text\(raw\.rules\)/)
+  const panel = readFileSync(new URL('../src/components/activity/QingmeiActivityPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /特惠商城礼包/)
+  assert.match(panel, /confirmBuyMallOffer/)
+})

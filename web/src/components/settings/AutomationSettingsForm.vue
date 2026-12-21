@@ -756,6 +756,15 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="琼酿：自动酿造并出售" />
               </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="琼酿：自动用点券买每日限购黑布林礼包" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="琼酿：自动用钻石买永久限购黑布林礼包" />
+              </div>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                特惠商城礼包：点券礼包每份 60 点券（每日限购 1 次）、钻石礼包每份 60 钻石（永久限购 6 次），每份含黑布林种子 ×12。两项都消耗付费货币，默认关闭；失败当天不再重试。
+              </p>
               <p v-if="settings.automation.travel_auto_enabled" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                 图鉴进度每 30 分钟检查一次，达标就领、已领档位不重复领；文创藏品只点亮到 1 星，后续升星仍需在「个人 → 宠物 → 旅行 → 旅行纪念」手动确认材料。
               </p>
