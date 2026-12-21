@@ -35,6 +35,10 @@ export interface AutomationConfig {
   ranch_feed_organic_window_minutes?: number
   ranch_feed_organic_window_percent?: number
   ranch_clean?: boolean
+  // 培育所自动培育、闪耀动物自动放置与自动领取掉落礼包。
+  ranch_lab_auto?: boolean
+  ranch_decor_place?: boolean
+  ranch_decor_gift?: boolean
   ranch_stroke?: boolean
   ranch_friend_steal?: boolean
   ranch_friend_produce?: boolean

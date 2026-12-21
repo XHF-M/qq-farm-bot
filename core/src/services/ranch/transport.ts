@@ -17,6 +17,8 @@ const ROUTES: Record<string, [string, string, string, string?]> = {
     research: ['ranchlabpb.RanchLabService', 'ResearchAnimal', 'RanchResearchAnimal'],
     decor: ['ranchdecorpb.RanchDecorService', 'GetRanchDecorPanel', 'RanchGetRanchDecorPanel'],
     placeDecor: ['ranchdecorpb.RanchDecorService', 'PlaceDecor', 'RanchPlaceDecor'],
+    recallDecor: ['ranchdecorpb.RanchDecorService', 'RecallDecor', 'RanchRecallDecor'],
+    claimDecorReward: ['ranchdecorpb.RanchDecorService', 'ClaimDropReward', 'RanchClaimDecorReward'],
     upgrade: ['homesteadpb.HomesteadService', 'UpgradeBuilding', 'RanchUpgradeBuilding'],
     speedUpUpgrade: ['homesteadpb.HomesteadService', 'SpeedUpBuildingUpgrade', 'RanchSpeedUpBuildingUpgrade'],
     completeUpgrade: ['homesteadpb.HomesteadService', 'CompleteBuildingUpgrade', 'RanchCompleteBuildingUpgrade'],

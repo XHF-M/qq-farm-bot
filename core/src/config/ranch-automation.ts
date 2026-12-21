@@ -210,6 +210,11 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_feed_organic_window_minutes: 60,
     ranch_feed_organic_window_percent: 100,
     ranch_clean: true,
+    // 培育会消耗松果/点券，自动放置会调整闪耀动物装扮位，均改动账号状态，保守默认关闭。
+    ranch_lab_auto: false,
+    ranch_decor_place: false,
+    // 领取闪耀动物掉落礼包只收下已掉落的奖励，默认开启。
+    ranch_decor_gift: true,
     ranch_stroke: true,
     ranch_friend_steal: true,
     ranch_friend_produce: false,

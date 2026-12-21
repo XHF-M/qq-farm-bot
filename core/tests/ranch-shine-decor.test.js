@@ -207,7 +207,8 @@ test('文创藏品激活状态与装扮/闪耀入口在仓库内接线', () => {
     const fs = require('node:fs');
     const collections = fs.readFileSync(pathToFile('core/src/services/collections.ts'), 'utf8');
     assert.match(collections, /getCollectionsSnapshot\(\)/);
-    assert.match(collections, /ownCount: quantity\(state\?\.own_count\)/);
+    assert.match(collections, /const ownedCount = quantity\(state\?\.own_count\)/);
+    assert.match(collections, /ownCount: ownedCount/);
     assert.match(collections, /activated: starLevel > 0/);
     const ranchView = fs.readFileSync(pathToFile('web/src/views/Ranch.vue'), 'utf8');
     assert.match(ranchView, /RanchDecorPanel/);
