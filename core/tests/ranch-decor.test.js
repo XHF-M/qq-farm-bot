@@ -126,3 +126,19 @@ test('牧场商店新增动物的普通/巨大/闪耀贴图全部随构建进镜
         assert.equal(gameConfig.getItemImageById(id), `/game-config/seed_images_named/seed_images/${id}.png`, `商店动物 ${id} 应解析到官方贴图`);
     }
 });
+test('牧场 ROUTES 所有路由的 protobuf 请求/回包类型均可解析（防 encode undefined）', async () => {
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+    const source = fs.readFileSync(path.join(__dirname, '../src/services/ranch/transport.ts'), 'utf8');
+    const rows = [...source.matchAll(/^\s{4}(\w+):\s*\['[^']+',\s*'[^']+',\s*'([^']+)'(?:,\s*'([^']+)')?\]/gm)];
+    assert.ok(rows.length > 40, '应解析到完整 ROUTES 表');
+    for (const [, route, type, replyType] of rows) {
+        const requestType = `${type}Request`;
+        assert.ok(types[requestType], `${route}: ${requestType} 未注册，会导致 request.encode undefined`);
+        const reply = replyType || `${type}Reply`;
+        assert.ok(types[reply], `${route}: ${reply} 未注册，会导致 reply.decode undefined`);
+    }
+    // 针对本次根因的显式断言：领取闪耀礼包必须走复数 ClaimDecorRewards。
+    const claimRoute = rows.find(row => row[1] === 'claimDecorReward');
+    assert.equal(claimRoute?.[2], 'RanchClaimDecorRewards');
+});

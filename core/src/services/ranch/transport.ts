@@ -18,7 +18,10 @@ const ROUTES: Record<string, [string, string, string, string?]> = {
     decor: ['ranchdecorpb.RanchDecorService', 'GetRanchDecorPanel', 'RanchGetRanchDecorPanel'],
     placeDecor: ['ranchdecorpb.RanchDecorService', 'PlaceDecor', 'RanchPlaceDecor'],
     recallDecor: ['ranchdecorpb.RanchDecorService', 'RecallDecor', 'RanchRecallDecor'],
-    claimDecorReward: ['ranchdecorpb.RanchDecorService', 'ClaimDropReward', 'RanchClaimDecorReward'],
+    // 协议消息名为 ClaimDecorRewards（复数），经 Ranch 前缀注册后是 RanchClaimDecorRewards*。
+    // 这里若写成 RanchClaimDecorReward（单数），types 查不到 → request.encode 抛
+    // "Cannot read properties of undefined (reading 'encode')"，导致整个日常牧场巡查失败。
+    claimDecorReward: ['ranchdecorpb.RanchDecorService', 'ClaimDropReward', 'RanchClaimDecorRewards'],
     upgrade: ['homesteadpb.HomesteadService', 'UpgradeBuilding', 'RanchUpgradeBuilding'],
     speedUpUpgrade: ['homesteadpb.HomesteadService', 'SpeedUpBuildingUpgrade', 'RanchSpeedUpBuildingUpgrade'],
     completeUpgrade: ['homesteadpb.HomesteadService', 'CompleteBuildingUpgrade', 'RanchCompleteBuildingUpgrade'],
