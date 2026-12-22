@@ -74,7 +74,7 @@ function submitBatchLock(locked: boolean) {
 }
 
 interface BagAction {
-  key: 'useCan' | 'place' | 'sell'
+  key: 'useCan' | 'useItem' | 'place' | 'sell'
   label: string
   title: string
   submit: string
@@ -88,6 +88,8 @@ function actionsFor(item: any): BagAction[] {
     actions.push({ key: 'useCan', label: '添加', title: '添加到罐头桶', submit: '添加到罐头桶' })
   else if (item.animalId)
     actions.push({ key: 'place', label: '放养', title: `放养${item.name}`, submit: '放养' })
+  else if (item.canUse)
+    actions.push({ key: 'useItem', label: '使用', title: `使用${item.name}`, submit: '使用' })
   if (item.canSell)
     actions.push({ key: 'sell', label: '出售', title: `出售${item.name}`, submit: '下一步' })
   return actions
@@ -128,6 +130,8 @@ function submit(count: number) {
 function caption(item: any) {
   if (!item)
     return ''
+  if (activeAction.value?.key === 'useItem')
+    return `使用后按服务端规则消耗，奖励进入牧场背包 · 库存 ${formatCount(item.count)}`
   if (item.can?.speed_up_secs)
     return `每个可加速 ${formatDuration(item.can.speed_up_secs)} · 库存 ${formatCount(item.count)}`
   const prices = item.sellPrices?.map((price: RanchItem) => `${formatCount(price.count)} ${price.name}`).join(' + ')

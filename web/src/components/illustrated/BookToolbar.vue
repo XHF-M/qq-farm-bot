@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui/es/button'
 
-/** 图鉴筛选条：左侧状态分段（带数量），右侧搜索；桌面端吸附在页签下方。 */
+/** 图鉴筛选条：状态分段（带数量）+ 可选分组方式 + 搜索；桌面端吸附在页签下方。 */
 defineProps<{
   filters: Array<{ value: string, label: string, count?: number }>
   placeholder: string
   label: string
+  /** 传入后显示分组方式分段；藏品册等按系列独立分组的页面不传。 */
+  groups?: Array<{ value: string, label: string }>
+  groupLabel?: string
 }>()
 
 const filter = defineModel<string>('filter', { required: true })
 const query = defineModel<string>('query', { default: '' })
+const group = defineModel<string>('group')
 </script>
 
 <template>
@@ -25,6 +29,19 @@ const query = defineModel<string>('query', { default: '' })
         @click="filter = entry.value"
       >
         {{ entry.label }}<span v-if="entry.count !== undefined" class="book-toolbar__count">{{ entry.count }}</span>
+      </NButton>
+    </div>
+    <div v-if="groups?.length" class="book-toolbar__chips book-toolbar__groups" role="group" :aria-label="groupLabel || `${label}分组`">
+      <NButton
+        v-for="entry in groups"
+        :key="entry.value"
+        size="small"
+        :type="group === entry.value ? 'primary' : 'default'"
+        :secondary="group !== entry.value"
+        :aria-pressed="group === entry.value"
+        @click="group = entry.value"
+      >
+        {{ entry.label }}
       </NButton>
     </div>
     <slot />
@@ -68,6 +85,13 @@ const query = defineModel<string>('query', { default: '' })
 
 .book-toolbar__chips :deep(.n-button) {
   flex: none;
+}
+
+/* 分组方式与状态筛选分属两段，固定宽度避免挤占搜索框。 */
+.book-toolbar__groups {
+  flex: none;
+  padding-left: 10px;
+  border-left: 1px solid var(--ui-border);
 }
 
 .book-toolbar__count {

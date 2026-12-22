@@ -18,10 +18,11 @@ const ROUTES: Record<string, [string, string, string, string?]> = {
     decor: ['ranchdecorpb.RanchDecorService', 'GetRanchDecorPanel', 'RanchGetRanchDecorPanel'],
     placeDecor: ['ranchdecorpb.RanchDecorService', 'PlaceDecor', 'RanchPlaceDecor'],
     recallDecor: ['ranchdecorpb.RanchDecorService', 'RecallDecor', 'RanchRecallDecor'],
-    // 协议消息名为 ClaimDecorRewards（复数），经 Ranch 前缀注册后是 RanchClaimDecorRewards*。
-    // 这里若写成 RanchClaimDecorReward（单数），types 查不到 → request.encode 抛
-    // "Cannot read properties of undefined (reading 'encode')"，导致整个日常牧场巡查失败。
-    claimDecorReward: ['ranchdecorpb.RanchDecorService', 'ClaimDropReward', 'RanchClaimDecorRewards'],
+    // 方法名与消息名以 2026-12-20 抓包为准：ClaimDecorRewards（复数），
+    // proto 消息 ClaimDecorRewardsRequest/Reply 注册为 RanchClaimDecorRewards*。
+    // 写成单数 RanchClaimDecorReward 会让 types 查不到 → request.encode undefined，
+    // 导致整轮日常牧场巡查失败并进入退避。
+    claimDecorReward: ['ranchdecorpb.RanchDecorService', 'ClaimDecorRewards', 'RanchClaimDecorRewards'],
     upgrade: ['homesteadpb.HomesteadService', 'UpgradeBuilding', 'RanchUpgradeBuilding'],
     speedUpUpgrade: ['homesteadpb.HomesteadService', 'SpeedUpBuildingUpgrade', 'RanchSpeedUpBuildingUpgrade'],
     completeUpgrade: ['homesteadpb.HomesteadService', 'CompleteBuildingUpgrade', 'RanchCompleteBuildingUpgrade'],
@@ -45,6 +46,8 @@ const ROUTES: Record<string, [string, string, string, string?]> = {
     unlockItems: ['itempb.ItemService', 'UnlockItems', 'UnlockItems'],
     sell: ['itempb.ItemService', 'Sell', 'RanchSell'],
     useCan: ['itempb.ItemService', 'Use', 'RanchUse'],
+    // 背包消耗类道具（如闪耀礼包）走不带 Ranch 前缀的 Use/UseReply。
+    useItem: ['itempb.ItemService', 'Use', 'Use', 'UseReply'],
     shopProfiles: ['shoppb.ShopService', 'ShopProfiles', 'ShopProfiles'],
     shop: ['shoppb.ShopService', 'ShopInfo', 'ShopInfo'],
     buy: ['shoppb.ShopService', 'BuyGoods', 'BuyGoods'],

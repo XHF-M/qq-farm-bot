@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { IllustratedGroupMode } from '@/utils/illustrated'
 import { NButton } from 'naive-ui/es/button'
 import { NCard } from 'naive-ui/es/card'
 import { NInputNumber } from 'naive-ui/es/input-number'
@@ -16,6 +17,7 @@ import { useAccountStore } from '@/stores/account'
 import { useIllustratedStore } from '@/stores/illustrated'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { groupIllustrated, illustratedCompletion, searchIllustrated } from '@/utils/illustrated'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 
 const props = withDefaults(defineProps<{ bookType?: 'crop' | 'mutant' }>(), { bookType: 'crop' })
@@ -40,6 +42,14 @@ const purchaseCount = ref(1)
 const purchasingSeedId = ref<number | null>(null)
 const filter = ref('all')
 const query = ref('')
+/** 分组维度：默认按官方品质档；超变图鉴额外保留原有的「按来源」。 */
+const groupMode = ref<IllustratedGroupMode>('rarity')
+const groupOptions = computed<Array<{ value: IllustratedGroupMode, label: string }>>(() => [
+  { value: 'rarity', label: '按品质' },
+  { value: 'layer', label: '按层级' },
+  { value: 'status', label: '按状态' },
+  ...(isMutant.value ? [{ value: 'source' as const, label: '按来源' }] : []),
+])
 
 const book = computed(() => data.value?.[currentType.value] || null)
 const items = computed<any[]>(() => Array.isArray(book.value?.items) ? book.value.items : [])
@@ -71,10 +81,11 @@ const filters = computed(() => [
   ...(isMutant.value ? [] : [{ value: 'buyable', label: '可购买', count: purchasableCount.value }]),
 ])
 
+/** 检索按名称或编号部分匹配（大小写不敏感），状态与「可购买」仍走 matches。 */
+const searched = computed(() => searchIllustrated(items.value, query.value))
+const completion = computed(() => illustratedCompletion(items.value))
+
 function matches(item: any) {
-  const keyword = query.value.trim()
-  if (keyword && !String(item.name || '').includes(keyword))
-    return false
   if (filter.value === 'owned')
     return !!item.unlocked
   if (filter.value === 'missing')
@@ -84,25 +95,19 @@ function matches(item: any) {
   return true
 }
 
-const MUTANT_GROUPS = [
-  { key: 'gold', label: '黄金果实' },
-  { key: 'decoration', label: '装扮果实' },
-  { key: 'activity', label: '活动果实' },
-] as const
-/** 超变图鉴按果实来源分组显示；作物图鉴只有一组。 */
-const sections = computed(() => {
-  if (!isMutant.value)
-    return [{ key: 'crop', label: '全部作物', all: items.value, items: items.value.filter(matches) }]
-  const sorted = [...items.value].sort((a, b) => Number(a.sort || 0) - Number(b.sort || 0))
-  return MUTANT_GROUPS.map((group) => {
-    const all = sorted.filter(item => item.group === group.key)
-    return { key: group.key, label: group.label, all, items: all.filter(matches) }
-  }).filter(section => section.all.length)
-})
+/** 按品质 / 层级 / 状态（超变图鉴还可按来源）分组，组头带已收录计数。 */
+const sections = computed(() => groupIllustrated(searched.value.filter(matches), groupMode.value).map(group => ({
+  key: group.key,
+  label: group.title,
+  color: group.color,
+  unlocked: group.unlocked,
+  total: group.total,
+  items: group.items,
+})))
 const visibleSections = computed(() => sections.value.filter(section => section.items.length))
 
-function sectionCount(section: { all: any[] }) {
-  return `${section.all.filter(item => item.unlocked).length} / ${section.all.length}`
+function sectionCount(section: { unlocked: number, total: number }) {
+  return `${section.unlocked} / ${section.total} 已收录`
 }
 
 function progressPercent(value: any, next: any) {
@@ -270,6 +275,9 @@ async function scrollToNextReward() {
 watch(currentType, () => {
   filter.value = 'all'
   query.value = ''
+  // 「按来源」只在超变图鉴有意义，切回作物图鉴时退回品质分组。
+  if (groupMode.value === 'source')
+    groupMode.value = 'rarity'
   detailsOpen.value = false
 })
 watch([currentAccountId, isConnected], () => {
@@ -303,7 +311,7 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
         :icon="isMutant ? 'i-carbon-gem' : 'i-carbon-sprout'"
         :badge-value="book.level || 0"
         badge-label="等级"
-        :caption="`已收藏 ${collectedCount} / ${items.length}`"
+        :caption="`已收藏 ${completion.unlocked} / ${completion.total}（${completion.percent}%）`"
         :progress-text="`${book.progress || 0} / ${book.nextLevelProgress || '—'}`"
         :percent="progressPercent(book.progress, book.nextLevelProgress)"
         :hint="progressHint"
@@ -333,9 +341,18 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
         </template>
       </BookOverview>
 
-      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" :placeholder="isMutant ? '搜索果实' : '搜索作物'" />
+      <BookToolbar
+        v-model:filter="filter"
+        v-model:query="query"
+        v-model:group="groupMode"
+        :filters="filters"
+        :groups="groupOptions"
+        :group-label="`${bookName}分组方式`"
+        :label="`${bookName}筛选`"
+        :placeholder="isMutant ? '搜索果实 / 编号' : '搜索作物 / 编号'"
+      />
 
-      <BookSection v-for="section in visibleSections" :key="section.key" :title="section.label" :count="sectionCount(section)" :accent="isMutant ? 'var(--ui-warning)' : undefined">
+      <BookSection v-for="section in visibleSections" :key="section.key" :title="section.label" :count="sectionCount(section)" :accent="section.color || (isMutant ? 'var(--ui-warning)' : undefined)">
         <template v-if="isMutant">
           <BookTile
             v-for="item in section.items"
@@ -371,7 +388,7 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
         v-if="!visibleSections.length"
         bare
         :title="items.length ? '没有符合条件的条目' : '暂无图鉴记录'"
-        :description="items.length ? '换个筛选或搜索词试试' : `当前账号还没有${bookName}记录`"
+        :description="items.length ? (query.trim() ? `没有匹配「${query.trim()}」的条目，换个筛选或搜索词试试` : '换个筛选或分组方式试试') : `当前账号还没有${bookName}记录`"
         :icon="items.length ? 'i-carbon-search' : 'i-carbon-book'"
       />
 

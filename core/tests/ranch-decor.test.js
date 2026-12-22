@@ -138,7 +138,10 @@ test('牧场 ROUTES 所有路由的 protobuf 请求/回包类型均可解析（�
         const reply = replyType || `${type}Reply`;
         assert.ok(types[reply], `${route}: ${reply} 未注册，会导致 reply.decode undefined`);
     }
-    // 针对本次根因的显式断言：领取闪耀礼包必须走复数 ClaimDecorRewards。
+    // 针对本次根因的显式断言：领取闪耀礼包必须走复数 ClaimDecorRewards，
+    // 方法名与消息名都以 2026-12-20 抓包为准（旧代码方法名写成 ClaimDropReward）。
     const claimRoute = rows.find(row => row[1] === 'claimDecorReward');
     assert.equal(claimRoute?.[2], 'RanchClaimDecorRewards');
+    assert.match(source, /claimDecorReward: \['ranchdecorpb\.RanchDecorService', 'ClaimDecorRewards', 'RanchClaimDecorRewards'\]/);
+    assert.equal(rows.find(row => row[1] === 'recallDecor')?.[2], 'RanchRecallDecor');
 });
