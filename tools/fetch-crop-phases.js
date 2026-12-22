@@ -20,8 +20,9 @@ const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 const SERVER = 'https://cdn-resource.nqf.qq.com/release/';
 const BUNDLE = 'plant';
 // 版本号取自客户端 src/settings.*.json 的 assets.bundleVers.plant。
-// 换版本时改这里，或者用 --manifest 指定本地已下载的 config.<version>.json。
-const BUNDLE_VERSION = process.env.PLANT_BUNDLE_VERSION || 'd60b9';
+// 换版本时改这里，或者用 PLANT_BUNDLE_VERSION 环境变量覆盖。
+// 2026-12-22 微信 97 包实测：plant@36523（旧值 d60b9 仍可拉通，但可能不是最新美术）。
+const BUNDLE_VERSION = process.env.PLANT_BUNDLE_VERSION || '36523';
 
 /** Cocos 压缩 UUID → 标准 8-4-4-4-12 UUID。 */
 function decodeCocosUuid(value) {
