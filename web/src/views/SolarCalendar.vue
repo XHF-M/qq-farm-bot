@@ -26,7 +26,17 @@ let refreshedBoundary = 0
 useIntervalFn(() => tick.value = Date.now(), 1000)
 const now = computed(() => Number(data.value?.serverTime || 0) + (tick.value - receivedAt.value) / 1000)
 const season = computed(() => data.value?.seasons.find((v: any) => v.id === seasonId.value))
-const events = computed<any[]>(() => (data.value?.events || []).filter((v: any) => !season.value || season.value.eventIds.includes(v.id)))
+// 服务端只给「已经归属季度」的节令：2026-12-22 时第四季度只列到 405 大雪，
+// 406 冬至 / 407 小寒 / 408 腊八 / 409 大寒 还没进入任何 seasons.eventIds。
+// 若严格按季度过滤，正在进行的冬至会被整体隐藏（面板就"看不到冬至"）。
+// 所以未归属任何季度的事件始终跟随当前季度一起展示。
+const events = computed<any[]>(() => {
+  const list: any[] = data.value?.events || []
+  const current = season.value
+  if (!current) return list
+  const assigned = new Set<number>((data.value?.seasons || []).flatMap((entry: any) => entry.eventIds))
+  return list.filter((v: any) => current.eventIds.includes(v.id) || !assigned.has(v.id))
+})
 const question = computed(() => data.value?.events.find((v: any) => v.id === questionId.value))
 const nextBoundary = computed(() => {
   const snapshotTime = Number(data.value?.serverTime || 0)
