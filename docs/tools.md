@@ -7,6 +7,9 @@
 | 脚本 | 用途 |
 | --- | --- |
 | `download-game-config.js` | 从微信小程序 CDN 定位、下载并校验游戏 JSON 配置 |
+| `wxapkg-unpack.js` | 解密（V1MMWX）并解包微信 PC 端小游戏缓存 `.wxapkg`，拿到 `settings.*.json` / `tsdk.wasm` / 各 bundle 清单 |
+| `diff-game-config.js` | 只读对比「仓库 `core/src/gameConfig`」与「新拉的配置目录」，输出新增 / 消失 / 字段变更（32 张表，按主键对齐） |
+| `fetch-crop-phases.js` | 按 `plant` bundle manifest 拉某个作物 `Crop_<id>` 的 6 阶段贴图到 `<out>/1.png`–`6.png`（1=种子，2~6=生长阶段） |
 | `sniff-asset-urls.js` | 自带 MITM 代理，记录客户端真实请求的资源 URL（免第三方抓包工具） |
 | `extract-cdn-from-capture.js` | 从抓包导出（HAR / URL 文本）提取 CDN 基址与 bundle 版本，免反编译 |
 | `download-game-images.js` | 根据游戏配置和 Cocos manifest 下载准确的 PNG 资源 |
