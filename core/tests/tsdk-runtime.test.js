@@ -18,11 +18,11 @@ const {
 // 漂移基准，不是官方对拍结果：同一合成输入下确定性输出，换 TSDK 版本时尾部整段会变。
 // 仅证明本仓库内置包与常量自洽且输出稳定；“与官方包逐字节一致”仍需按
 // core/docs/tsdk-update-runbook.md 用官方 miniapp 源码重新审计。
-// 2026-12-01 重算：TSDK 换到 1.17.1.14 的 QQ v3.9.0.1796042371 后，
+// 2026-12-20 重算：TSDK 换到 QQ v3.9.0.1797585980（客户端 1.18.2.25_20261218）后，
 // version 字符串会进入 wasm 输出，凭据向量随之变化。连续两次运行结果一致，
 // 与时间无关，可稳定固化。
 const EXPECTED_QQ_CREDENTIAL_BYTES = Buffer.from(
-    "344e0d774812caf143fabc83bfe2fef9f863b450d5ee978e5c7b50dfa10f02df7b677d833d874325821299cce81b36d4ad3272210ed663caf1d2b0e32df9848f21c1d71931262c0fc27b7fe7e80c0f5b4c79c9a3f97a26f4014d6cc0e646f610051412a6d3b8",
+    "344e0d774812caf143fabc83bfe2fef9f863b450d5ee978e5c7b50dfa10f02df7b677d833d474325d87d27391b107422e07adc025b56cc90522ec767c09a4f1fce1c69b8c91d84503059bc2abadfb3f6171ebe0e418b1522de12711251faa158dd72c72ad3b8",
     "hex",
 );
 
@@ -52,15 +52,15 @@ test('QQ virtual user paths stay inside the account TSDK directory', () => {
     );
 });
 
-test('bundled TSDK matches the audited official QQ build', () => {
+test('bundled TSDK matches the pinned build constants', () => {
     const wasmPath = path.join(__dirname, '..', 'src', 'utils', 'tsdk.wasm');
     const hash = crypto.createHash('sha256').update(fs.readFileSync(wasmPath)).digest('hex');
 
-    assert.equal(TSDK_VERSION, 'v3.9.0.1796042371');
+    assert.equal(TSDK_VERSION, 'v3.9.0.1797585980');
     assert.equal(hash, TSDK_SHA256);
 });
 
-test('QQ host inputs reproduce the complete audited credential byte vector', async () => {
+test('QQ host inputs reproduce the complete pinned credential byte vector', async () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-farm-tsdk-test-'));
     const originalHttpsGet = https.get;
     let runtime;
@@ -95,9 +95,9 @@ test('QQ host inputs reproduce the complete audited credential byte vector', asy
     }
 });
 
-test('WeChat loads its audited WASM and reports unsupported host calls without user data', async () => {
+test('WeChat loads its pinned WASM and reports unsupported host calls without user data', async () => {
     const build = TSDK_BUILDS.wx;
-    assert.equal(build.version, 'v3.9.0.1796041765');
+    assert.equal(build.version, 'v3.9.0.1797585237');
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../src/utils', build.file))).digest('hex'), build.sha256);
     const originalGet = https.get;
     const originalRequest = https.request;
