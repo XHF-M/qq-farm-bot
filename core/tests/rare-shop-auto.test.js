@@ -60,7 +60,8 @@ test('默认关闭：总开关、配置变更检测与轮询间隔', () => {
     assert.equal(isRareShopAutomationEnabled({ rare_shop_auto_buy: true }), true);
 
     assert.deepEqual([...RARE_SHOP_AUTOMATION_KEYS].sort(), [
-        'rare_shop_allow_diamond', 'rare_shop_allow_gold', 'rare_shop_auto_buy', 'rare_shop_purchase_notify',
+        'rare_shop_allow_diamond', 'rare_shop_allow_gold', 'rare_shop_auto_buy',
+        'rare_shop_only_locked_mutant_illustrated', 'rare_shop_purchase_notify',
     ].sort());
     assert.equal(rareShopConfigChanged({}, {}), false);
     assert.equal(rareShopConfigChanged({}, { rare_shop_auto_buy: true }), true);

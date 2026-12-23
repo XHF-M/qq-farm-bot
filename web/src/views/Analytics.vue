@@ -105,6 +105,7 @@ const strategyLabelMap: Record<string, string> = {
   max_profit: '最大净利润/时',
   max_fert_profit: '最大普通肥净利润/时',
   bag_priority: '背包种子优先',
+  bag_smart: '背包智能比较（活动>经验>金币）',
 }
 
 const currentStrategy = computed(() => settings.value?.plantingStrategy || 'max_exp')
@@ -117,7 +118,7 @@ const currentStrategyBestPlant = computed(() => {
     if (found)
       return found
   }
-  if (currentStrategy.value === 'bag_priority') {
+  if (currentStrategy.value === 'bag_priority' || currentStrategy.value === 'bag_smart') {
     return null
   }
   return getStrategyBestPlant(currentStrategy.value)
@@ -324,6 +325,9 @@ function getSeedNameById(seedId: number) {
 
             <div v-if="currentStrategy === 'bag_priority'" class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
               背包种子优先策略：优先使用背包中的种子，按背包优先级排序，用完后回退到商店购买。具体种植内容取决于背包中实际持有的种子。
+            </div>
+            <div v-else-if="currentStrategy === 'bag_smart'" class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+              背包智能比较策略：活动种子永远最先种；其余背包种子经验/时不低于当前买得起的最佳商店种子才先种（同经验比金币收益），否则直接买商店种子；剩余空地回退最大经验/时。具体种植内容取决于背包与商店实时情况。
             </div>
             <div v-else-if="currentStrategyBestPlant" class="mt-3 flex items-center gap-3">
               <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-blue-200 rounded-lg bg-white dark:border-blue-700 dark:bg-gray-800">

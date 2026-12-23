@@ -10,8 +10,10 @@
  *     1 恋人（上限 1 人）/ 2 姐妹 / 3 兄弟 / 4 农友（各 5 人），全部要求亲密度满 100。
  *     此前按客户端面板顺序推断成「2 农友 / 4 姐妹」是错的，已按配置表纠正。
  *   - 称谓：mainscene/FriendIntimacyRemark，4 种关系各 8 项，共 32 项。
- *   - 等级：mainscene/FriendIntimacyLevel，Lv1 100 / Lv2 400 / Lv3 700 / Lv4 1000，
- *     Lv4 解锁「帮收、帮种」特权（FriendIntimacyLevelPrivilege）。
+ *   - 等级：mainscene/FriendIntimacyLevel，97 包实测 intimacy_need = 100/400/900/1500，
+ *     累计到各级门槛为 100/500/1400/2900；Lv4 解锁「帮收、帮种」特权（FriendIntimacyLevelPrivilege）。
+ *     注意 intimacy_need 是「本级增量」，不是累计值：抓包 intimacy + intimacy_next 恒等于
+ *     下一级累计门槛（100+400=500、230+270=500、370+130=500），即 Lv1→Lv2 需累计 500。
  */
 
 export interface CloseFriendRelationOption {
@@ -51,6 +53,29 @@ export const REMARK_CATALOG: Array<{ relationType: number; options: string[] }> 
     { relationType: 4, options: ['农友', '大冤种', '组织成员', '臭宝', '搭子', '仓兜兜', '大腿', '死党'] },
 ];
 
+/** 官方 FriendIntimacyLevel.json（97 包）的 intimacy_need，按等级顺序。 */
+export const INTIMACY_LEVEL_NEEDS = [100, 400, 900, 1500];
+
+/** 累计亲密度门槛：达到 Lv1~Lv4 分别需要 100 / 500 / 1400 / 2900。 */
+export const INTIMACY_LEVEL_THRESHOLDS: number[] = (() => {
+    let sum = 0;
+    return INTIMACY_LEVEL_NEEDS.map(need => (sum += need));
+})();
+
+/**
+ * 按亲密度反推关系等级。
+ * Lv1 的 100 是建立关系的最低亲密度（建关系即给 100），升级门槛从累计 500 起算。
+ * 服务端在关系等级等于默认值 1 时会省略 f10，不能据此把 500+ 亲密度仍显示成 1 级。
+ */
+export function relationLevelByIntimacy(intimacy: number): number {
+    const value = Number(intimacy) || 0;
+    let level = 1;
+    for (const threshold of INTIMACY_LEVEL_THRESHOLDS.slice(1)) {
+        if (value >= threshold) level++;
+    }
+    return level;
+}
+
 export function getCloseFriendOptions() {
     return {
         relations: RELATION_CATALOG.map(item => ({ ...item })),
@@ -59,11 +84,15 @@ export function getCloseFriendOptions() {
             relationName: RELATION_TYPE_NAMES[item.relationType] || '',
             options: [...item.options],
         })) as CloseFriendRemarkOptionGroup[],
-        levels: [
-            { level: 1, intimacyNeed: 100, unlockDesc: '获得密友专属帮助提示框' },
-            { level: 2, intimacyNeed: 400, unlockDesc: '获得密友专属头像框' },
-            { level: 3, intimacyNeed: 700, unlockDesc: '获得密友专属铭牌' },
-            { level: 4, intimacyNeed: 1000, unlockDesc: '解锁密友帮收、帮种功能' },
-        ],
+        levels: INTIMACY_LEVEL_NEEDS.map((intimacyNeed, index) => ({
+            level: index + 1,
+            intimacyNeed,
+            unlockDesc: [
+                '获得密友专属帮助提示框',
+                '获得密友专属头像框',
+                '获得密友专属铭牌',
+                '解锁密友帮收、帮种功能',
+            ][index] || '',
+        })),
     };
 }

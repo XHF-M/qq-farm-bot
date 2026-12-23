@@ -6,12 +6,15 @@ import { NInputNumber } from 'naive-ui/es/input-number'
 import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { usePetStore } from '@/stores/pet'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import type { PetShopOffer } from '@/utils/pet-shop'
+import { formatAmount, getPetPurchaseInfo } from '@/utils/pet-shop'
 
 const accountStore = useAccountStore()
 const bagStore = useBagStore()
@@ -34,11 +37,16 @@ const {
   claimingGifts,
   giftError,
   error,
+  petShop,
+  petShopLoading,
+  petShopError,
+  buyingDogId,
 } = storeToRefs(petStore)
 
 const useCounts = reactive<Record<number, number>>({})
 const tokenRef = useStorage('admin_token', '')
 const showProtectLogs = ref(false)
+const purchaseTarget = ref<PetShopOffer | null>(null)
 
 const isConnected = computed(() => !!status.value?.connection?.connected)
 const maxDuration = computed(() => Number(snapshot.value?.maxProtectDuration || 30 * 86400))
@@ -117,15 +125,13 @@ function operationTitle(pet: PetInfo) {
   return pet.activatable ? '消耗背包中的宠物卡激活该宠物' : '没有宠物卡，无法激活'
 }
 
-function dogActionLabel(pet: PetInfo) {
-  if (pet.owned)
-    return pet.active ? '收回' : '上场'
-  return pet.activatable ? '激活' : '未获得'
-}
-
 function dogActionType(pet: PetInfo): 'default' | 'info' | 'success' | 'warning' {
-  if (!pet.owned)
-    return pet.activatable ? 'info' : 'default'
+  if (!pet.owned) {
+    if (pet.activatable)
+      return 'info'
+    // 可购买的「未获得」用琥珀色，和置灰的不可购买区分开。
+    return purchaseInfo(pet).canPurchase ? 'warning' : 'default'
+  }
   return pet.active ? 'warning' : 'success'
 }
 
@@ -141,9 +147,96 @@ function isPetLocked(pet: PetInfo) {
   return !pet.owned && !pet.activatable
 }
 
-async function handlePetOperation(pet: PetInfo) {
-  if (operatingDogId.value || isPetLocked(pet))
+/** 未获得、不可激活、且宠物商店有金币/金豆豆报价的宠物才显示购买入口。 */
+function purchaseInfo(pet: PetInfo) {
+  return getPetPurchaseInfo(pet, petShop.value.offers, petShop.value.currencies)
+}
+
+const purchaseLoading = computed(() => !!purchaseTarget.value && buyingDogId.value === purchaseTarget.value.dogId)
+
+const purchaseMessage = computed(() => {
+  const offer = purchaseTarget.value
+  if (!offer)
+    return ''
+  const currencyName = offer.currency?.name || '货币'
+  const priceText = `${formatAmount(offer.price)} ${currencyName}`
+  const currency = petShop.value.currencies.find(row => Number(row.id) === Number(offer.priceId))
+  const balanceText = currency?.balanceKnown && typeof currency.balance === 'number'
+    ? `${formatAmount(currency.balance)} ${currencyName}`
+    : '未确认'
+  return `确定购买「${offer.name}」宠物卡吗？
+价格：${priceText}
+当前余额：${balanceText}
+购买后宠物卡会放入背包，需要再点击「激活」才会获得该宠物。`
+})
+
+function openPurchase(offer: PetShopOffer) {
+  if (!operatingDogId.value && !buyingDogId.value)
+    purchaseTarget.value = offer
+}
+
+function closePurchase() {
+  if (!purchaseLoading.value)
+    purchaseTarget.value = null
+}
+
+async function confirmPurchase() {
+  const offer = purchaseTarget.value
+  const id = String(currentAccountId.value || '')
+  if (!offer || !id || purchaseLoading.value)
     return
+  try {
+    await petStore.purchasePet(id, offer)
+    toastStore.success(`已购买「${offer.name}」宠物卡，请点击「激活」`)
+    purchaseTarget.value = null
+  }
+  catch (cause: any) {
+    toastStore.error(cause?.message || '购买失败')
+  }
+}
+
+/** 列表按钮文案：可买显示价格档的「购买」，买不了把原因写在按钮上（未解锁 / 已达限购 / 金币不足）。 */
+function dogActionLabel(pet: PetInfo) {
+  if (pet.owned)
+    return pet.active ? '收回' : '上场'
+  if (pet.activatable)
+    return '激活'
+  const info = purchaseInfo(pet)
+  if (!info.visible)
+    return '未获得'
+  if (buyingDogId.value === pet.id)
+    return '购买中'
+  return info.canPurchase ? '购买' : info.reason
+}
+
+function dogActionTitle(pet: PetInfo) {
+  if (pet.owned || pet.activatable)
+    return operationTitle(pet)
+  const info = purchaseInfo(pet)
+  if (!info.visible)
+    return operationTitle(pet)
+  return info.canPurchase
+    ? `花费 ${info.priceText} 购买宠物卡（买后需再激活）`
+    : `无法购买：${info.reason}`
+}
+
+function dogActionDisabled(pet: PetInfo) {
+  if (operatingDogId.value || buyingDogId.value)
+    return true
+  if (pet.owned || pet.activatable)
+    return false
+  return !purchaseInfo(pet).canPurchase
+}
+
+async function handlePetOperation(pet: PetInfo) {
+  if (operatingDogId.value || buyingDogId.value)
+    return
+  if (!pet.owned && !pet.activatable) {
+    const info = purchaseInfo(pet)
+    if (info.visible && info.offer && info.canPurchase)
+      openPurchase(info.offer)
+    return
+  }
   if (!pet.owned) {
     const activated = await petStore.activateDog(currentAccountId.value, pet.id)
     if (activated)
@@ -168,14 +261,18 @@ async function loadPetInfo() {
     return
   if (!realtimeConnected.value)
     await statusStore.fetchStatus(id)
-  if (account.running && isConnected.value)
+  if (account.running && isConnected.value) {
     await petStore.fetchPetInfo(id)
+    // 商店报价失败不影响宠物图鉴展示，只在列表上方提示购买入口暂不可用。
+    await petStore.fetchPetShop(id)
+  }
 }
 
 async function refreshPetInfo() {
   const id = String(currentAccountId.value || '')
-  if (id)
-    await petStore.fetchPetInfo(id)
+  if (id) {
+    await Promise.all([petStore.fetchPetInfo(id), petStore.fetchPetShop(id)])
+  }
 }
 
 async function handleClaimGifts() {
@@ -270,6 +367,9 @@ watch(currentAccountId, () => {
     </EmptyState>
 
     <template v-else-if="snapshot">
+      <p v-if="petShopError" class="pet-shop-error" role="status">
+        宠物商店读取失败：{{ petShopError }}，暂无法显示购买入口。
+      </p>
       <!-- 看家状态：谁在看家 + 狗粮与喂食 -->
       <section class="pet-home" :class="{ 'is-idle': !activeDog }" aria-label="看家状态">
         <template v-if="activeDog">
@@ -372,11 +472,11 @@ watch(currentAccountId, () => {
         <ul v-else class="pet-list">
           <li
             v-for="pet in dogs" :key="pet.id" class="pet-row"
-            :class="{ 'is-active': pet.active, 'is-locked': !pet.owned && !pet.activatable }"
+            :class="{ 'is-active': pet.active, 'is-locked': isPetLocked(pet) && !purchaseInfo(pet).visible }"
           >
             <div class="pet-row__avatar">
               <img :src="pet.image" :alt="pet.name" loading="lazy">
-              <span v-if="!pet.owned && !pet.activatable" class="pet-row__lock i-carbon-locked" aria-hidden="true" />
+              <span v-if="isPetLocked(pet) && !purchaseInfo(pet).visible" class="pet-row__lock i-carbon-locked" aria-hidden="true" />
             </div>
             <div class="pet-row__name">
               <strong>{{ pet.name }}</strong>
@@ -395,13 +495,17 @@ watch(currentAccountId, () => {
             <div class="pet-row__obtain">
               <small>获得条件</small>
               <p>{{ pet.obtainCondition || '—' }}</p>
+              <em v-if="purchaseInfo(pet).visible" class="pet-row__price" :title="purchaseInfo(pet).canPurchase ? '宠物商店报价' : `无法购买：${purchaseInfo(pet).reason}`">
+                {{ purchaseInfo(pet).priceText }}
+              </em>
             </div>
             <NButton
               class="pet-row__action" size="small"
               :type="dogActionType(pet)"
               secondary
-              :loading="operatingDogId === pet.id" :disabled="(!pet.owned && !pet.activatable) || !!operatingDogId"
-              :title="operationTitle(pet)" @click="handlePetOperation(pet)"
+              :loading="operatingDogId === pet.id || buyingDogId === pet.id"
+              :disabled="dogActionDisabled(pet)"
+              :title="dogActionTitle(pet)" @click="handlePetOperation(pet)"
             >
               {{ dogActionLabel(pet) }}
             </NButton>
@@ -434,6 +538,17 @@ watch(currentAccountId, () => {
         </li>
       </ul>
     </NModal>
+
+    <ConfirmModal
+      :show="!!purchaseTarget"
+      title="确认购买宠物卡"
+      :message="purchaseMessage"
+      confirm-text="确认购买"
+      :loading="purchaseLoading"
+      @confirm="confirmPurchase"
+      @cancel="closePurchase"
+      @close="closePurchase"
+    />
   </div>
 </template>
 
@@ -1188,5 +1303,23 @@ p {
   .pet-bowl__track span {
     transition: none;
   }
+}
+
+.pet-shop-error {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.pet-row__price {
+  margin-top: 2px;
+  color: var(--ui-warning);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
 }
 </style>

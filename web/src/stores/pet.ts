@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import type { PetShopOffer, PetShopState } from '@/utils/pet-shop'
 
 export interface PetInfo {
   id: number
@@ -80,8 +81,14 @@ export const usePetStore = defineStore('pet', () => {
   const giftError = ref('')
   const error = ref('')
   const accountId = ref('')
+  const petShop = ref<PetShopState>({ shopId: 3, offers: [], currencies: [] })
+  const petShopLoading = ref(false)
+  const petShopError = ref('')
+  const buyingDogId = ref(0)
   let requestSequence = 0
   let giftRequestSequence = 0
+  let petShopSequence = 0
+  let petShopAccountId = ''
 
   const dogs = computed(() => snapshot.value?.dogs || [])
   const foods = computed(() => snapshot.value?.foods || [])
@@ -101,6 +108,12 @@ export const usePetStore = defineStore('pet', () => {
     giftError.value = ''
     error.value = ''
     accountId.value = ''
+    petShopSequence++
+    petShopAccountId = ''
+    petShop.value = { shopId: 3, offers: [], currencies: [] }
+    petShopLoading.value = false
+    petShopError.value = ''
+    buyingDogId.value = 0
   }
 
   async function fetchProtectLogs(requestedAccountId: string) {
@@ -314,6 +327,72 @@ export const usePetStore = defineStore('pet', () => {
     }
   }
 
+  /** 宠物商店里金币 / 金豆豆的宠物卡报价与余额；只读，不参与自动购买。 */
+  async function fetchPetShop(requestedAccountId: string) {
+    const id = String(requestedAccountId || '').trim()
+    if (!id)
+      return null
+    const sequence = ++petShopSequence
+    if (petShopAccountId !== id) {
+      petShopAccountId = id
+      petShop.value = { shopId: 3, offers: [], currencies: [] }
+    }
+    petShopLoading.value = true
+    petShopError.value = ''
+    try {
+      const res = await api.get('/api/pets/shop', {
+        headers: { 'x-account-id': id },
+        skipErrorToast: true,
+      } as any)
+      if (sequence !== petShopSequence || petShopAccountId !== id)
+        return null
+      if (!res.data?.ok) {
+        petShopError.value = getApiErrorMessage(res.data, '获取宠物商店失败')
+        return null
+      }
+      petShop.value = {
+        shopId: Number(res.data.data?.shopId) || 3,
+        offers: Array.isArray(res.data.data?.offers) ? res.data.data.offers : [],
+        currencies: Array.isArray(res.data.data?.currencies) ? res.data.data.currencies : [],
+      }
+      return petShop.value
+    }
+    catch (cause: any) {
+      if (sequence === petShopSequence && petShopAccountId === id)
+        petShopError.value = getApiErrorMessage(cause, '获取宠物商店失败')
+      return null
+    }
+    finally {
+      if (sequence === petShopSequence)
+        petShopLoading.value = false
+    }
+  }
+
+  /** 购买宠物卡（只买卡，不自动激活）；成功后刷新图鉴与商店。 */
+  async function purchasePet(requestedAccountId: string, offer: PetShopOffer) {
+    const id = String(requestedAccountId || '').trim()
+    if (!id)
+      throw new Error('请先选择账号')
+    if (buyingDogId.value || operatingDogId.value)
+      throw new Error('操作正在进行，请稍候')
+    buyingDogId.value = Number(offer.dogId) || 0
+    try {
+      const res = await api.post('/api/pets/purchase', {
+        dogId: offer.dogId,
+        goodsId: offer.goodsId,
+        expectedPrice: offer.price,
+      }, { headers: { 'x-account-id': id }, skipErrorToast: true } as any)
+      if (!res.data?.ok)
+        throw new Error(getApiErrorMessage(res.data, '购买失败'))
+      // 购买已成功，刷新失败不回滚购买结果；页面保留成功提示，用户可手动刷新。
+      await Promise.allSettled([fetchPetInfo(id), fetchPetShop(id)])
+      return res.data.data
+    }
+    finally {
+      buyingDogId.value = 0
+    }
+  }
+
   return {
     snapshot,
     dogs,
@@ -329,8 +408,14 @@ export const usePetStore = defineStore('pet', () => {
     giftError,
     error,
     accountId,
+    petShop,
+    petShopLoading,
+    petShopError,
+    buyingDogId,
     fetchPetInfo,
     fetchProtectLogs,
+    fetchPetShop,
+    purchasePet,
     claimDogSkillGifts,
     useDogFood,
     activateDog,

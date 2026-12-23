@@ -169,6 +169,7 @@ let mutantEffectConfig: MutantEffectItem[] | null = null;
 const mutantEffectMap = new Map<number, MutantEffectItem>();
 let illustratedConfig: IllustratedConfigItem[] | null = null;
 const illustratedItemMap = new Map<number, IllustratedConfigItem>();
+let mutantIllustratedFruitIdsBySeed: Map<number, number[]> | null = null;
 let buffConfig: BuffConfigItem[] | null = null;
 const buffConfigMap = new Map<number, BuffConfigItem>();
 
@@ -361,6 +362,7 @@ function getLandCoordinateKey(gridX: number, gridY: number): string {
  * 加载配置文件
  */
 function loadConfigs(): void {
+    mutantIllustratedFruitIdsBySeed = null;
     const configDir = getResourcePath('gameConfig');
 
     // 加载等级经验配置
@@ -878,6 +880,46 @@ function getIllustratedSortByParam(param: number | string): number {
     return Number(entry && entry.sort) || 0;
 }
 
+/**
+ * 从种子出发沿 Plant.mutant_effect_plant 找到所有可到达的超变果实，
+ * 返回这些果实在 Illustrated.json「超变图鉴」中的 param（果实 id）。
+ * 单变异与组合变异（如 5_6、5_11）都沿目标植物链递归收集。
+ */
+function getMutantIllustratedFruitIdsBySeedId(seedId: number | string): number[] {
+    const id = Number(seedId) || 0;
+    if (id <= 0) return [];
+    if (!mutantIllustratedFruitIdsBySeed) {
+        const index = new Map<number, Set<number>>();
+        for (const basePlant of plantMap.values()) {
+            const baseSeedId = Number(basePlant.seed_id) || 0;
+            if (baseSeedId <= 0) continue;
+            const fruitIds = index.get(baseSeedId) || new Set<number>();
+            const visited = new Set<number>();
+            const stack = [basePlant];
+            while (stack.length > 0) {
+                const plant = stack.pop();
+                if (!plant || visited.has(plant.id)) continue;
+                visited.add(plant.id);
+                const fruitId = Number(plant.fruit?.id) || 0;
+                if (fruitId > 0) {
+                    const illustrated = illustratedItemMap.get(fruitId);
+                    if (illustrated?.illustrated_type === '超变图鉴') fruitIds.add(fruitId);
+                }
+                for (const entry of String(plant.mutant_effect_plant || '').split(';')) {
+                    const targetId = Number(entry.split(':')[1]) || 0;
+                    const target = targetId > 0 ? plantMap.get(targetId) : undefined;
+                    if (target) stack.push(target);
+                }
+            }
+            if (fruitIds.size > 0) index.set(baseSeedId, fruitIds);
+        }
+        mutantIllustratedFruitIdsBySeed = new Map(
+            [...index.entries()].map(([seed, ids]) => [seed, [...ids].sort((a, b) => a - b)]),
+        );
+    }
+    return [...(mutantIllustratedFruitIdsBySeed.get(id) || [])];
+}
+
 function illustratedBuffDto(entry: BuffConfigItem): any {
     const value = Number(entry.attr_value) || 0;
     return {
@@ -1003,6 +1045,7 @@ module.exports = {
     getMutantTypeNames,
     getIllustratedTypeByParam,
     getIllustratedSortByParam,
+    getMutantIllustratedFruitIdsBySeedId,
     getIllustratedBuffsByLevel,
     getIllustratedBuffs,
     getMutantDisplayPlantId,

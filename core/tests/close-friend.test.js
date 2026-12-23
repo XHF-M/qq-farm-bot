@@ -168,7 +168,7 @@ test('服务层：密友列表映射成带中文关系名与统计的 DTO', asyn
     assert.equal(friend.avatarFrames.length, 2);
 });
 
-test('服务层：服务端省略 f10 时关系等级按默认 1 级处理', async () => {
+test('服务层：服务端省略 f10 时按亲密度反推等级，不再无脑回落 1 级', async () => {
     // 230 / 270 的回包里没有 f10，若当 0 处理，前端 v-if 会把「兄弟 1 级」整块藏掉。
     closeFriend.resetCloseFriendCache();
     captured.length = 0;
@@ -183,6 +183,19 @@ test('服务层：服务端省略 f10 时关系等级按默认 1 级处理', asy
     assert.equal(friend.intimacy + friend.intimacyNext, 500);
     assert.equal(friend.relationLevel, 1);
     assert.equal(friend.relationTypeName, '兄弟');
+});
+
+test('等级反推：按累计门槛 100 / 500 / 1400 / 2900 判定，边界值不漏', () => {
+    const { relationLevelByIntimacy } = require('../dist/config/closeFriendOptions');
+    const cases = [
+        [0, 1], [99, 1], [100, 1], [499, 1],
+        [500, 2], [670, 2], [1399, 2],
+        [1400, 3], [2899, 3],
+        [2900, 4], [99999, 4],
+    ];
+    for (const [intimacy, level] of cases) {
+        assert.equal(relationLevelByIntimacy(intimacy), level, `亲密度 ${intimacy} 应为 ${level} 级`);
+    }
 });
 
 test('选项：关系类型与称谓由后端配置下发，前端不再写死', () => {
@@ -208,8 +221,9 @@ test('选项：关系类型与称谓由后端配置下发，前端不再写死',
     const brotherRemarks = options.remarks.find((item) => item.relationType === 3);
     assert.equal(brotherRemarks.relationName, '兄弟');
     assert.deepEqual(brotherRemarks.options, ['兄弟', '老弟', '好厚米', '义父', '逆子', '哥儿们', '老铁', '狐朋狗友']);
-    // 等级表来自 FriendIntimacyLevel：100 / 400 / 700 / 1000，Lv4 解锁帮收帮种。
-    assert.deepEqual(options.levels.map((item) => item.intimacyNeed), [100, 400, 700, 1000]);
+    // 等级表来自 FriendIntimacyLevel（97 包）：本级增量 100 / 400 / 900 / 1500，
+    // 即累计门槛 100 / 500 / 1400 / 2900；Lv4 解锁帮收帮种。
+    assert.deepEqual(options.levels.map((item) => item.intimacyNeed), [100, 400, 900, 1500]);
     assert.ok(options.levels[3].unlockDesc.includes('帮收'));
 });
 

@@ -899,6 +899,16 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                 <BaseSwitch v-model="settings.automation.rare_shop_allow_diamond" class="automation-setting-item" label="钻石" />
               </div>
             </div>
+            <div class="automation-setting-item">
+              <BaseSwitch
+                v-model="settings.automation.rare_shop_only_locked_mutant_illustrated"
+                class="automation-setting-item"
+                label="只买未解锁超变图鉴的种子"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                开启后只买至少还有一项超变图鉴未解锁的作物；全部解锁或无法确认时不买，图鉴状态读取失败时本轮跳过（不买也不刷新）。
+              </p>
+            </div>
             <p class="text-xs text-gray-500 dark:text-gray-400">
               每轮货架先看广告刷新一次，再购买新刷出的稀有种子；同一格货架买过不会重复买。
               刷新次数用完会自动跳过，余额不足时按可买数量购买。钻石默认关闭，开启前请确认余额。

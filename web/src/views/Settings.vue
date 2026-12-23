@@ -337,6 +337,7 @@ const localStrategySettings = ref({
 })
 
 const plantingStrategyOptions = [
+  { label: '背包智能比较（活动>经验>金币）', value: 'bag_smart' },
   { label: '优先种植种子', value: 'preferred' },
   { label: '最高等级作物', value: 'level' },
   { label: '最大经验/时', value: 'max_exp' },
@@ -762,6 +763,10 @@ watch(() => [
       return
     }
   }
+  if (strategy === 'bag_smart') {
+    strategyPreviewLabel.value = '活动种子优先；其余背包种子经验/时≥商店最佳才先种，否则买商店最佳（同经验比金币）'
+    return
+  }
   if (currentSeeds.length === 0) {
     strategyPreviewLabel.value = null
     return
@@ -956,6 +961,7 @@ const localAutomationSettings = ref({
     rare_shop_auto_buy: false,
     rare_shop_allow_gold: true,
     rare_shop_allow_diamond: false,
+    rare_shop_only_locked_mutant_illustrated: false,
     rare_shop_purchase_notify: false,
     solar_terms_auto_answer: false,
     fertilizer: 'none',
@@ -1028,6 +1034,7 @@ function syncLocalAutomationSettings() {
         rare_shop_auto_buy: false,
         rare_shop_allow_gold: true,
         rare_shop_allow_diamond: false,
+        rare_shop_only_locked_mutant_illustrated: false,
         rare_shop_purchase_notify: false,
         solar_terms_auto_answer: false,
         fertilizer: 'none',
@@ -1073,6 +1080,7 @@ function syncLocalAutomationSettings() {
         rare_shop_auto_buy: false,
         rare_shop_allow_gold: true,
         rare_shop_allow_diamond: false,
+        rare_shop_only_locked_mutant_illustrated: false,
         rare_shop_purchase_notify: false,
         solar_terms_auto_answer: false,
         fertilizer: 'none',
@@ -2034,6 +2042,10 @@ onBeforeUnmount(() => {
                   <span class="shrink-0 text-lg text-gray-400">▼</span>
                 </div>
               </div>
+            </div>
+
+            <div v-if="localStrategySettings.plantingStrategy === 'bag_smart'" class="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs leading-5 text-blue-800 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200">
+              规则：活动种子（当前活动窗口内的指定种子，如琼酿换万金的黑布林）永远最先种；其余背包种子与当前金币买得起的最佳商店种子比较经验/时，低于商店则留在背包并购买商店种子；经验/时相同再比金币收益（背包按毛收益、商店按扣种子成本后的净收益）。背包入选种子种完后，剩余空地回退“最大经验/时”从商店补种。种子等级只限制商店购买，不限制种植背包里已有的种子。
             </div>
 
             <div v-if="localStrategySettings.plantingStrategy === 'bag_priority'" class="space-y-3">

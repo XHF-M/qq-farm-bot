@@ -68,7 +68,7 @@ message CloseFriend {
     string avatar_url = 4;
     int64 status = 6;           // 抓包恒为 1，界面无对应项
     int64 intimacy = 7;         // 亲密度（界面 ♡100）
-    int64 intimacy_next = 8;    // 抓包恒为 400，疑似下一级所需
+    int64 intimacy_next = 8;    // 距下一级还差的亲密度；intimacy + intimacy_next = 下一级累计门槛（500/1400/2900）
     int64 relation_level = 10;  // 关系等级（界面「兄弟 1级」）
     CloseFriendStats stats = 11;
     int64 level = 12;           // 对方玩家等级

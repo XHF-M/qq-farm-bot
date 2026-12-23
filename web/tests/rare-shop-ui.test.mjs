@@ -47,6 +47,25 @@ test('commerce store 稀有接口带账号隔离、价格漂移复核与购买�
   assert.match(store, /rareRefreshing/)
 })
 
+test('稀有商店在自动控制页是独立卡片（不并入神秘商人），排在神秘商人之后', () => {
+  const form = read('web/src/components/settings/AutomationSettingsForm.vue')
+  const merchantStart = form.indexOf('神秘商人')
+  const rareStart = form.indexOf('稀有商店')
+  assert.ok(merchantStart > 0 && rareStart > merchantStart, '稀有商店卡片应排在神秘商人之后')
+  // 两张卡片各自以 </section> 收尾：稀有商店 section 起点在神秘商人 section 结束之后。
+  const merchantSectionStart = form.lastIndexOf('<section', merchantStart)
+  const merchantSectionEnd = form.indexOf('</section>', merchantStart)
+  const rareSectionStart = form.lastIndexOf('<section', rareStart)
+  assert.ok(merchantSectionEnd > merchantSectionStart && rareSectionStart > merchantSectionEnd, '稀有商店应是独立的 section 卡片')
+  const rareSectionEnd = form.indexOf('</section>', rareSectionStart)
+  assert.ok(rareSectionEnd > rareSectionStart)
+  const rareCard = form.slice(rareSectionStart, rareSectionEnd)
+  for (const field of ['rare_shop_auto_buy', 'rare_shop_allow_gold', 'rare_shop_allow_diamond', 'rare_shop_purchase_notify', 'rare_shop_only_locked_mutant_illustrated'])
+    assert.ok(rareCard.includes(field), `独立卡片内应包含 ${field}`)
+  // 不能落在神秘商人卡片里（神秘商人的货币开关不应出现在稀有商店卡片内）
+  assert.ok(!rareCard.includes('mystery_shop_'))
+})
+
 test('4 个自动化开关在类型 / 默认值 / 表单三处齐全（automation 整体透传）', () => {
   const keys = ['rare_shop_auto_buy', 'rare_shop_allow_gold', 'rare_shop_allow_diamond', 'rare_shop_purchase_notify']
   const settingStore = read('web/src/stores/setting.ts')

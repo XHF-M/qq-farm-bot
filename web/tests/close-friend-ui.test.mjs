@@ -111,11 +111,10 @@ test('关系类型/称谓/等级取值来自解包配置表实证值', () => {
     assert.match(options, /\{ type: 2, name: '姐妹', verified: true, maxCount: 5, minIntimacy: 100 \}/)
     assert.match(options, /\{ type: 3, name: '兄弟', verified: true, maxCount: 5, minIntimacy: 100 \}/)
     assert.match(options, /\{ type: 4, name: '农友', verified: true, maxCount: 5, minIntimacy: 100 \}/)
-    // 等级阈值 FriendIntimacyLevel
-    assert.match(options, /intimacyNeed: 100/)
-    assert.match(options, /intimacyNeed: 400/)
-    assert.match(options, /intimacyNeed: 700/)
-    assert.match(options, /intimacyNeed: 1000/)
+    // 等级阈值 FriendIntimacyLevel（97 包，本级增量）：100 / 400 / 900 / 1500，
+    // 即累计门槛 100 / 500 / 1400 / 2900。
+    assert.match(options, /INTIMACY_LEVEL_NEEDS = \[100, 400, 900, 1500\]/)
+    assert.match(options, /INTIMACY_LEVEL_THRESHOLDS/)
     // 前端不再有「待验证」推断提示
     const panel = read('web/src/components/friends/CloseFriendPanel.vue')
     assert.doesNotMatch(panel, /待验证/)

@@ -100,6 +100,8 @@ export interface AutomationConfig {
   rare_shop_allow_gold?: boolean
   /** 稀有商店自动购买允许钻石，默认关闭。 */
   rare_shop_allow_diamond?: boolean
+  /** 只买能推进超变图鉴的稀有种子（按未解锁果实过滤），默认关闭。 */
+  rare_shop_only_locked_mutant_illustrated?: boolean
   /** 稀有商店自动购买成功后推送提醒，默认关闭。 */
   rare_shop_purchase_notify?: boolean
   /** 节令自动答题 + 自动领取：只答题库有可靠答案的题，默认关闭。 */

@@ -15,6 +15,7 @@ import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 import { purchaseMaxCount } from '@/utils/purchase-count'
+import { formatDateTime } from '@/utils/ranch'
 
 const props = defineProps<{ tab: 'shop' | 'market' | 'cans' }>()
 const { state, loading } = storeToRefs(useRanchStore())
@@ -62,6 +63,14 @@ interface RanchGood {
   requiredLevel?: string | null
   shelfId?: number
   animal?: { husbandry_type: string } | null
+  /** 限时折扣生效中（服务端按折后价结算）。 */
+  discounted?: boolean
+  /** 原价（仅折扣生效时下发，用于划线对比）。 */
+  originalPrice?: RanchItem | null
+  /** 由原价与折后价算出的几折文案（如「2.6折」）。 */
+  discountText?: string
+  /** 折扣截止时刻（秒）；0 表示未下发。 */
+  discountEndTime?: number
 }
 
 const allGoods = computed<RanchGood[]>(() => {
@@ -220,6 +229,11 @@ function priceCaption(good: RanchGood | null) {
             </div>
             <div class="goods-card__meta">
               <span v-if="good.remaining !== null && good.remaining !== undefined">剩余 {{ good.remaining }}</span>
+              <span
+                v-if="good.discounted"
+                class="rounded bg-rose-50 px-1 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300"
+                :title="good.discountEndTime ? `折扣截止 ${formatDateTime(good.discountEndTime * 1000)}` : '限时折扣进行中'"
+              >折扣中</span>
               <span v-if="!good.available" class="is-warn">{{ unavailableReason(good) }}</span>
               <span v-else-if="good.requiredLevel && Number(good.requiredLevel) > 1">牧场 {{ good.requiredLevel }} 级</span>
             </div>
@@ -229,7 +243,19 @@ function priceCaption(good: RanchGood | null) {
               <strong v-if="good.free" class="goods-price__free">免费</strong>
               <template v-else>
                 <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
-                <strong :title="good.price.name">{{ formatCount(good.price.count) }}</strong>
+                <s
+                  v-if="good.discounted && good.originalPrice"
+                  class="text-2xs text-gray-400 line-through"
+                  :title="`原价 ${formatCount(good.originalPrice.count)} ${good.price.name}`"
+                >{{ formatCount(good.originalPrice.count) }}</s>
+                <strong
+                  :title="good.price.name"
+                  :class="good.discounted ? 'text-rose-600 dark:text-rose-400' : ''"
+                >{{ formatCount(good.price.count) }}</strong>
+                <span
+                  v-if="good.discountText"
+                  class="rounded bg-rose-50 px-1 text-2xs font-semibold text-rose-600 dark:bg-rose-950/40 dark:text-rose-300"
+                >{{ good.discountText }}</span>
               </template>
             </div>
             <NButton

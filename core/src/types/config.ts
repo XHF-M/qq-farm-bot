@@ -8,9 +8,11 @@ export type PlantingStrategy =
   | 'max_fert_exp'
   | 'max_profit'
   | 'max_fert_profit'
-  | 'bag_priority';
+  | 'bag_priority'
+  | 'bag_smart';
 
-export type BagSeedFallbackStrategy = Exclude<PlantingStrategy, 'bag_priority'>;
+// bag_smart 自带“背包与商店比较、剩余回退 max_exp”逻辑，不能作为第二优先回退项。
+export type BagSeedFallbackStrategy = Exclude<PlantingStrategy, 'bag_priority' | 'bag_smart'>;
 
 export type FertilizerMode = 'both' | 'normal' | 'organic' | 'smart' | 'none' | 'normal_ripen' | 'organic_ripen';
 
@@ -60,6 +62,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
   rare_shop_allow_gold: boolean;
   /** 稀有商店自动购买是否允许花钻石，默认关闭（保守）。 */
   rare_shop_allow_diamond: boolean;
+  /** 只买「还能推进超变图鉴」的稀有种子：货架种子能变异出未解锁的超变果实时才买，默认关闭。 */
+  rare_shop_only_locked_mutant_illustrated: boolean;
   /** 稀有商店自动购买成功后是否推送提醒，默认关闭。 */
   rare_shop_purchase_notify: boolean;
   /** 节令自动答题 + 自动领取：只答题库有可靠答案的题，默认关闭。 */

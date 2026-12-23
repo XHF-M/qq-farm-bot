@@ -30,6 +30,7 @@ const {
     RELATION_TYPE_NAMES,
     REMARK_CATALOG,
     getCloseFriendOptions,
+    relationLevelByIntimacy,
 } = require('../config/closeFriendOptions');
 
 /** 游戏内显示的每周亲密值上限；抓包回包 f5 未出现，先用常量。 */
@@ -39,6 +40,9 @@ const WEEKLY_INTIMACY_LIMIT = 500;
  * 关系等级默认值。服务端对「等于默认值」的关系等级不发 f10，
  * 抓包里同一密友 100/400 时 f10=1，230/270 时字段消失（f7+f8 恒为 500），
  * 缺字段等价于仍是 1 级，不能当 0 处理，否则界面会把等级整块藏掉。
+ *
+ * 但 f10 省略不能无脑当 1 级：亲密度超过 500（Lv1→Lv2 累计门槛）后
+ * 服务端仍可能省略 f10，此时需按官方 FriendIntimacyLevel.json 反推。
  */
 const DEFAULT_RELATION_LEVEL = 1;
 
@@ -152,15 +156,17 @@ function relationName(type: number): string {
  *
  * 服务端会省略「等于默认值」的 f10：同一密友在 11:32 的抓包里，刚建立关系那次
  * f10=1，之后所有回包都不带 f10，而 f7(亲密度) + f8(下一级还差) 恒为 500
- * （100+400、230+270），说明等级没有变化，缺字段只代表「仍是默认的 1 级」。
- * 因此有值用值，无值时按默认等级 1 处理；未建立关系（relation_type=0）才返回 0。
+ * （100+400、230+270、370+130），说明 1 级升 2 级需累计 500 亲密度。
+ *
+ * 实测亲密度 670 时服务端仍省略 f10，界面只显示「1 级」——缺字段不能一律回落 1 级：
+ * 等级取「服务端下发值」与「按亲密度反推值」的较大者，避免服务端降级导致界面卡住；
+ * 未建立关系（relation_type=0）才返回 0。
  */
 function relationLevelOf(raw: any, relationType: number): number {
-    const level = num(raw.relation_level);
-    if (level > 0) {
-        return level;
-    }
-    return relationType > 0 ? DEFAULT_RELATION_LEVEL : 0;
+    if (relationType <= 0) return 0;
+    const serverLevel = num(raw.relation_level);
+    const computed = relationLevelByIntimacy(num(raw.intimacy));
+    return Math.max(serverLevel || DEFAULT_RELATION_LEVEL, computed);
 }
 
 function mapFriend(raw: any): any {
@@ -175,7 +181,7 @@ function mapFriend(raw: any): any {
         relationTypeName: relationName(relationType),
         relationLevel: relationLevelOf(raw, relationType),
         intimacy: num(raw.intimacy),
-        /** 抓包恒为 400，疑似下一级所需亲密度，界面无对应项。 */
+        /** 距下一级还差的亲密度；intimacy + intimacyNext = 下一级累计门槛（如 500 / 1400）。 */
         intimacyNext: num(raw.intimacy_next),
         remark: String(raw.remark || ''),
         stats: {
