@@ -1,6 +1,6 @@
 export {};
 
-type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'chuanshu';
+type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'chuanshu' | 'snowwish';
 
 interface ActivityGameplayContext {
     season?: any;
@@ -34,7 +34,7 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
     },
     { gameplayKey: 'muge', detailTarget: 'muge', priority: 1, activityIds: () => ['2026111700', '2026111702', '2026111703', '2026111704', '2026111705'] },
     { gameplayKey: 'wish', detailTarget: 'wish', priority: 1, activityIds: () => ['2026092400', '2026092401'] },
-    { gameplayKey: 'happy', detailTarget: 'happy', priority: 2, activityIds: () => ['2026092500', '2026092501', '2026110104'] },
+    { gameplayKey: 'happy', detailTarget: 'happy', priority: 2, activityIds: () => ['2026092500', '2026092501', '2026110104', '2026122204'] },
     { gameplayKey: 'milk', detailTarget: 'milk', priority: 1, activityIds: () => ['2026110100', '2026110101', '2026110102', '2026110103'] },
     {
         gameplayKey: 'pet',
@@ -138,6 +138,11 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
     {
         gameplayKey: 'chuanshu', detailTarget: 'chuanshu', priority: 95,
         activityIds: () => ['2026122500', '2026122501'],
+    },
+    {
+        // 有福同享 2026122204 归 happy 模块（独立卡片），雪乡这里只留祈愿相关
+        gameplayKey: 'snowwish', detailTarget: 'snowwish', priority: 96,
+        activityIds: () => ['2026122200', '2026122201', '2026122202', '2026122205'],
     },
 ];
 

@@ -11,6 +11,7 @@ const { parseHourOfDay } = require('../../utils/hour-of-day');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
 const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
 const { normalizeQingMeiSwitches } = require('../../config/qingmei-activity-window');
+const { normalizeSnowWishSwitches } = require('../../config/snow-wish-activity-window');
 
 const STORE_FILE: string = getDataFile('store.json');
 const ACCOUNTS_FILE: string = getDataFile('accounts.json');
@@ -138,6 +139,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         qingmei_auto_buy_coupon: false,
         /** 琼酿换万金：自动用钻石买特惠商城永久限购黑布林礼包（涉及付费货币，默认关） */
         qingmei_auto_buy_diamond: false,
+        /** 雪乡围炉：每日领免费祈愿券（商城 1065，0 元，不消耗货币） */
+        snow_wish_auto_claim_ticket: true,
+        /** 雪乡围炉：有福同享分享/每日快乐值/档位奖励（免费动作） */
+        snow_wish_auto_share_reward: true,
+        /** 雪乡围炉：攒够 10 张券自动单抽（真实消耗券，默认关） */
+        snow_wish_auto_wish: false,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -368,6 +375,7 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
     // 限时活动结束后把历史开关归一化为关闭，配置保存时写回，定时任务也不会再被拉起。
     normalizeTravelSwitches(automation as Record<string, any>);
     normalizeQingMeiSwitches(automation as Record<string, any>);
+    normalizeSnowWishSwitches(automation as Record<string, any>);
 
     const rawBlacklist: number[] = Array.isArray(base.friendBlacklist) ? base.friendBlacklist : [];
     const rawRanchFriendBlacklist: number[] = Array.isArray(base.ranchFriendBlacklist) ? base.ranchFriendBlacklist : [];

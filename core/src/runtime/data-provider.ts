@@ -326,6 +326,10 @@ function createDataProvider(options: DataProviderOptions) {
         operateShareRewardActivity: (accountRef: string, activityId: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateShareRewardActivity', activityId, action, input),
         getAutumnActivity: (accountRef: string, key: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getAutumnActivity', key),
         operateAutumnActivity: (accountRef: string, key: string, action: string, input: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'operateAutumnActivity', key, action, input),
+        // 雪乡围炉 · 祈愿（只读状态 + 零成本探测）
+        getSnowWishState: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getSnowWishState'),
+        probeSnowWishDo: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'probeSnowWishDo'),
+        operateSnowWishActivity: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateSnowWishActivity', action, input),
         // 川蜀纪行 · 宠物旅行
         getTravelActivity: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelActivity'),
         /** 分区刷新：只发当前 tab 需要的只读请求 */

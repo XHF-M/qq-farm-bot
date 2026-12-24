@@ -608,6 +608,7 @@ function startBusinessLoops(): void {
     startTravelTimer(workerScheduler, () => loginReady);
     startPetCareTimer(workerScheduler, () => loginReady);
     startQingMeiTimer();
+    startSnowWishTimer();
 }
 
 function runMysteryShopTick(): Promise<void> {
@@ -782,6 +783,61 @@ function startQingMeiTimer(): void {
     });
 }
 
+// 雪乡围炉：领免费祈愿券 + 有福同享，可选自动单抽（15 分钟一轮，首跑 210 秒）。
+let snowWishAutomation: any = null;
+
+function runSnowWishTick(): Promise<void> {
+    if (!loginReady) return Promise.resolve();
+    const automation = getAutomation() || {};
+    const { isSnowWishAutomationEnabled, createSnowWishAutomation } = require('../services/snow-wish-auto');
+    if (!isSnowWishAutomationEnabled(automation)) return Promise.resolve();
+    if (!snowWishAutomation) {
+        const snowWish = require('../services/snow-wish');
+        const shareReward = require('../services/share-reward-activity');
+        const { getServerTimeSec } = require('../utils/utils');
+        // 有福同享（2026122204）是独立活动，复用通用 share-reward-activity 服务
+        const SHARE_REWARD_ACTIVITY_ID = '2026122204';
+        snowWishAutomation = createSnowWishAutomation({
+            getState: snowWish.getSnowWishState,
+            claimTicket: snowWish.claimDailyTicket,
+            getShareState: () => shareReward.getShareRewardActivity(SHARE_REWARD_ACTIVITY_ID),
+            share: () => shareReward.operateShareRewardActivity(SHARE_REWARD_ACTIVITY_ID, 'share'),
+            claimDaily: () => shareReward.operateShareRewardActivity(SHARE_REWARD_ACTIVITY_ID, 'daily'),
+            claimMilestones: () => shareReward.operateShareRewardActivity(SHARE_REWARD_ACTIVITY_ID, 'milestones'),
+            doWish: (count: number) => snowWish.doWish(count),
+            getServerTimeSec,
+            log,
+        });
+    }
+    return snowWishAutomation.run({
+        claimTicket: automation.snow_wish_auto_claim_ticket === true,
+        shareReward: automation.snow_wish_auto_share_reward === true,
+        autoWish: automation.snow_wish_auto_wish === true,
+    }).then(() => undefined);
+}
+
+function stopSnowWishTimer(): void {
+    workerScheduler.clear('snow_wish_first_run');
+    workerScheduler.clear('snow_wish_interval');
+    workerScheduler.clear('snow_wish_after_save');
+}
+
+function startSnowWishTimer(): void {
+    const {
+        isSnowWishAutomationEnabled,
+        SNOW_WISH_CHECK_INTERVAL_MS,
+        SNOW_WISH_FIRST_RUN_DELAY_MS,
+    } = require('../services/snow-wish-auto');
+    stopSnowWishTimer();
+    if (!loginReady || !isSnowWishAutomationEnabled(getAutomation())) return;
+    workerScheduler.setTimeoutTask('snow_wish_first_run', SNOW_WISH_FIRST_RUN_DELAY_MS, () => {
+        runExclusiveAutomationTask('snow_wish', runSnowWishTick).catch(() => null);
+    });
+    workerScheduler.setIntervalTask('snow_wish_interval', SNOW_WISH_CHECK_INTERVAL_MS, () => {
+        runExclusiveAutomationTask('snow_wish', runSnowWishTick).catch(() => null);
+    });
+}
+
 // 密友互动自动化：首跑延后 2.5 分钟，登录后先让农场主循环跑完一轮，
 // 再进好友农场放道具，避免刚上线就多个场景切换互相打断。
 const CLOSE_FRIEND_FIRST_RUN_DELAY_MS = 150 * 1000;
@@ -895,6 +951,15 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             }
             startCloseFriendTimer();
             startQingMeiTimer();
+            startSnowWishTimer();
+            // 雪乡围炉开关刚改动时立即跑一次，不用等 15 分钟；关掉全部开关则只清理定时器。
+            if (require('../services/snow-wish-auto').snowWishAutoConfigChanged(prevAuto, nextAuto)) {
+                workerScheduler.setTimeoutTask('snow_wish_after_save', 800, () => {
+                    if (!loginReady) return;
+                    if (!require('../services/snow-wish-auto').isSnowWishAutomationEnabled(getAutomation())) return;
+                    runExclusiveAutomationTask('snow_wish', runSnowWishTick).catch(() => null);
+                });
+            }
             // 刚保存配置就给一次立即执行的机会，避免开了开关还要等满一个间隔。
             if (require('../services/close-friend-auto').closeFriendAutoConfigChanged(prevAuto, nextAuto)) {
                 workerScheduler.setTimeoutTask('close_friend_after_save', 800, () => {
@@ -1706,6 +1771,15 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'getAutumnActivity':
                     result = await require('../services/autumn-activities').getAutumnActivity(args[0]);
+                    break;
+                case 'getSnowWishState':
+                    result = await require('../services/snow-wish').getSnowWishState();
+                    break;
+                case 'probeSnowWishDo':
+                    result = await require('../services/snow-wish').probeSnowWishDo();
+                    break;
+                case 'operateSnowWishActivity':
+                    result = await require('../services/snow-wish').operateSnowWishActivity(args[0], args[1]);
                     break;
                 case 'getMugeActivity':
                     result = await require('../services/muge-activity').getMugeActivity();

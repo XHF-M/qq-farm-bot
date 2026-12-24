@@ -37,6 +37,15 @@ message WishSignClaimRsp {
 
 message ActivityBodyShareReward {
     ShareRewardSummary summary = 1;
+    // 可分享礼包列表（有福同享）；cmd 70 分享必须带其中一项的 item_uid/item_id
+    repeated ShareRewardItemLinkSummary item_links = 2;
+}
+
+message ShareRewardItemLinkSummary {
+    int64 item_id = 1;
+    int64 item_uid = 2;
+    int32 claimed_count = 3;
+    int32 claim_limit = 4;
 }
 
 message ShareRewardSummary {
@@ -86,7 +95,9 @@ message ShareRewardActorView {
 }
 
 message ShareRewardShareReq {
-
+    // 分享哪一件礼包（来自 ActivityBodyShareReward.item_links）
+    int64 item_uid = 1;
+    int64 item_id = 2;
 }
 
 message ShareRewardShareRsp {

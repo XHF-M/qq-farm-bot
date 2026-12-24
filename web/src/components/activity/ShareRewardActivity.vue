@@ -11,6 +11,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
 
+interface ShareRewardLink { itemId: number, itemUid: string, claimedCount: number, claimLimit: number, claimable: boolean, name: string, image: string }
 interface ShareRewardState {
   id: string
   title: string
@@ -30,6 +31,9 @@ interface ShareRewardState {
   claimLimit: number
   poolClaimedCount: number
   poolClaimLimit: number
+  /** item_link：分享必须挑一件可领礼包（雪乡）；plain：老活动空消息分享（快乐不独享） */
+  shareMode?: 'item_link' | 'plain'
+  itemLinks?: ShareRewardLink[]
   milestones: Array<{ id: string, threshold: number, state: number, rewards: Array<CommerceItemDto & { description: string }> }>
 }
 interface ShareRecord { seq: string, kind: number, score: string, created_at: string, actor?: { name: string } }
@@ -65,6 +69,38 @@ const daysLeft = computed(() => {
     return ''
   const left = Math.ceil((state.value.endTime - Date.now()) / 86400000)
   return left <= 0 ? '今天结束' : `还剩 ${left} 天`
+})
+
+/** 分享任务卡片：雪乡（item_link）要挑一件礼包，没礼包就不能点，避免撞服务端「活动参数错误」。 */
+const shareTask = computed(() => {
+  const current = state.value
+  if (!current)
+    return { title: '每日分享', desc: '', action: '分享', disabled: true }
+  if (current.shareMode === 'item_link') {
+    const target = (current.itemLinks || []).find(link => link.claimable)
+    if (target) {
+      return {
+        title: '分享礼包',
+        desc: `分享「${target.name}」可得 ${current.firstShareReward} 快乐值 · 已被领 ${target.claimedCount}/${target.claimLimit}`,
+        action: current.firstShareAwarded ? '再分享一次' : '分享',
+        disabled: !current.canShare,
+      }
+    }
+    return {
+      title: '分享礼包',
+      desc: current.firstShareAwarded
+        ? `今日已分享 · 快乐包已被领 ${current.poolClaimedCount}/${current.poolClaimLimit}`
+        : '当前没有可分享礼包（祈愿获得道具后才会生成），先攒券抽奖',
+      action: current.firstShareAwarded ? '今日已分享' : '无礼包可分享',
+      disabled: true,
+    }
+  }
+  return {
+    title: '每日分享',
+    desc: `首次分享得 ${current.firstShareReward} 快乐值 · 快乐包已被领 ${current.poolClaimedCount}/${current.poolClaimLimit}`,
+    action: current.firstShareAwarded ? '今日已分享' : '分享',
+    disabled: !current.canShare,
+  }
 })
 
 const TIER_STATE = {
@@ -213,11 +249,11 @@ onUnmounted(() => sequence++)
           <article class="share-task">
             <span class="share-task__icon"><span class="i-carbon-share" /></span>
             <div class="share-task__main">
-              <strong>每日分享</strong>
-              <span>首次分享得 {{ state.firstShareReward }} 快乐值 · 快乐包已被领 {{ state.poolClaimedCount }}/{{ state.poolClaimLimit }}</span>
+              <strong>{{ shareTask.title }}</strong>
+              <span>{{ shareTask.desc }}</span>
             </div>
-            <NButton :type="state.canShare ? 'primary' : 'default'" :secondary="!state.canShare" :disabled="busy || !state.canShare" @click="request('share')">
-              {{ state.firstShareAwarded ? '今日已分享' : '分享' }}
+            <NButton :type="shareTask.disabled ? 'default' : 'primary'" :secondary="shareTask.disabled" :disabled="busy || shareTask.disabled" @click="request('share')">
+              {{ shareTask.action }}
             </NButton>
           </article>
           <article class="share-task">

@@ -1,0 +1,102 @@
+syntax = "proto3";
+
+package gamepb.activitypb;
+
+import "corepb.proto";
+
+// 雪乡围炉 · 祈愿（活动 2026122201，type 36，UI SkinLotteryMainUI）。
+// 字段号从 98 版客户端 game.js 内嵌 protobuf 静态代码反解，
+// 已由 2026-12-24 真实抓包交叉验证：
+//   Operate cmd 108(wish_set_skip_anim) -> 字段 233 {1: bool}，回包 233 为空消息
+//   Operate cmd 107(wish_get_history)    -> 字段 232 空消息
+//   ActivityData 字段 133 = ActivityBodyWish，抓包中 skip_anim(4)=true 与 108 一致
+// 尚未取证（未真抽过）：cmd 106(wish_do) 的 231 字段与 WishDoRsp 各字段（推断自客户端 encode/decode）。
+
+// ActivityData field 133
+message ActivityBodyWish {
+    int64 total_wish_count = 1;
+    int64 special_progress = 2;
+    repeated int64 owned_goods = 3 [packed = true];
+    bool skip_anim = 4;
+    bool settle_shown = 5;
+    int64 daily_wish_count = 6;
+}
+
+// cmd 106：1=单抽（10 券），10=十连（100 券）；每累计 10 抽送 1 次特殊祈愿
+message WishDoReq {
+    int64 count = 1;
+}
+
+message WishCostSourceStatus {
+    int64 cost_source_id = 1;
+    int64 item_id = 2;
+    int64 required_count = 3;
+    int64 available_count = 4;
+    int64 shortage_count = 5;
+    bool satisfied = 6;
+    int64 discount_used = 7;
+}
+
+// 单个奖品命中结果：items=到账道具，goods_id=奖池商品 id，source=命中来源（普通/特殊/掉落，枚举值未取证）
+message WishResult {
+    repeated corepb.Item items = 1;
+    bool is_new = 2;
+    int32 source = 3;
+    int64 goods_id = 4;
+    repeated corepb.Item costs = 5;
+}
+
+// skinpb.Skin / skinpb.SkinPart 未在本地 proto 定义，按原始字节保留
+message WishSkinUnlocks {
+    repeated bytes new_skins = 1;
+    repeated bytes new_parts = 2;
+}
+
+message WishDoRsp {
+    repeated WishResult normal_rewards = 1;
+    repeated WishResult special_rewards = 2;
+    repeated corepb.Item drop_rewards = 3;
+    repeated corepb.Item costs = 4;
+    int64 discount_ticket_used = 5;
+    int64 total_wish_count = 6;
+    int64 special_progress = 7;
+    repeated int64 newly_owned_goods = 8 [packed = true];
+    repeated WishCostSourceStatus cost_sources = 9;
+    WishSkinUnlocks skin_unlocks = 10;
+    int64 daily_wish_count = 11;
+}
+
+message WishGetHistoryReq {}
+
+message WishRecord {
+    int64 timestamp = 1;
+    WishResult results = 2;
+}
+
+message WishGetHistoryRsp {
+    repeated WishRecord records = 1;
+}
+
+// cmd 108：跳过抽奖动画（回包里 ActivityBodyWish.skip_anim 同步变化，见抓包 0129/0130）
+message WishSetSkipAnimReq {
+    bool skip_anim = 1;
+}
+
+message WishSetSkipAnimRsp {}
+
+// cmd 109：结算界面已展示标记
+message WishSetSettleShownReq {
+    bool settle_shown = 1;
+}
+
+message WishSetSettleShownRsp {}
+
+// 祈愿 Operate 请求体：{1: activity_id, 2: cmd, 231..234: 参数}
+message WishOperateRequest {
+    int64 activity_id = 1;
+    int64 operate_type = 2;
+    WishDoReq wish_do = 231;
+    WishGetHistoryReq wish_get_history = 232;
+    WishSetSkipAnimReq wish_set_skip_anim = 233;
+    WishSetSettleShownReq wish_set_settle_shown = 234;
+}

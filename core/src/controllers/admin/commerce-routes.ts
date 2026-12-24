@@ -25,6 +25,13 @@ const ERROR_MESSAGES: Record<string, string> = {
     RARE_SHOP_SOLD_OUT: '该稀有种子已售罄',
     RARE_SHOP_SLOT_INVALID: '货架数据不完整，请重新读取后重试',
     RARE_SHOP_BUY_MISMATCH: '购买结果与货架不符，请打开背包确认',
+    SNOW_WISH_ENDED: '雪乡围炉活动尚未开放或已经结束',
+    SNOW_WISH_TICKET_NOT_ENOUGH: '祈愿券不足，无法祈愿',
+    SNOW_WISH_DAILY_LIMIT: '今日祈愿次数已达上限，请明天再来',
+    SNOW_WISH_TICKET_UNAVAILABLE: '每日祈愿券当前不可领取，请稍后重试',
+    SNOW_WISH_RESPONSE_INVALID: '操作回包不完整，请刷新确认结果',
+    INVALID_SNOW_WISH_ACTION: '未知的雪乡围炉操作',
+    INVALID_SNOW_WISH_COUNT: '祈愿次数只能是 1 次或 10 次',
 };
 
 function friendlyError(error: any): { code: string; message: string } {
@@ -105,6 +112,27 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/activities/autumn/:key/:action', withAccount((accountId: string, req: Request) => (
         ctx.provider.operateAutumnActivity(accountId, req.params.key, req.params.action, req.body)
     )));
+
+    // 雪乡围炉 · 祈愿：只读状态 + 写动作（领每日券/有福同享/祈愿）
+    // 写动作：claim-ticket 商城 1065 领每日券、share / claim-daily / claim-milestones 有福同享、
+    // wish 真实消耗祈愿券（body {count:1|10}）。探测接口仅在 SNOW_WISH_PROBE=1 时挂载。
+    // 祈愿面板只留祈愿与每日免费券；有福同享是独立活动，走 /api/activities/share-reward/2026122204
+    const SNOW_WISH_ACTIONS = new Set(['claim-ticket', 'wish']);
+    app.get('/api/activities/snow-wish', withAccount((accountId: string) => (
+        ctx.provider.getSnowWishState(accountId)
+    )));
+    if (process.env.SNOW_WISH_PROBE === '1') {
+        app.post('/api/activities/snow-wish/probe', withAccount((accountId: string) => (
+            ctx.provider.probeSnowWishDo(accountId)
+        )));
+    }
+    app.post('/api/activities/snow-wish/:action', withAccount((accountId: string, req: Request) => {
+        const action = String(req.params.action || '');
+        if (!SNOW_WISH_ACTIONS.has(action)) {
+            throw Object.assign(new Error('未知的雪乡围炉操作'), { code: 'INVALID_SNOW_WISH_ACTION' });
+        }
+        return ctx.provider.operateSnowWishActivity(accountId, action, req.body || {});
+    }));
 
     app.get('/api/props-shop', withAccount((accountId: string) => ctx.provider.getPropsShop(accountId)));
     app.post('/api/props-shop/purchase', withAccount((accountId: string, req: Request) => (

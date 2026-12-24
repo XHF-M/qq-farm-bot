@@ -141,6 +141,12 @@ export interface AutomationConfig {
   qingmei_auto_buy_coupon?: boolean
   /** 琼酿换万金：自动用钻石买特惠商城永久限购黑布林礼包 */
   qingmei_auto_buy_diamond?: boolean
+  /** 雪乡围炉：每日领商城 1065 免费祈愿券 */
+  snow_wish_auto_claim_ticket?: boolean
+  /** 雪乡围炉：有福同享自动分享/领每日快乐值/领档位奖励 */
+  snow_wish_auto_share_reward?: boolean
+  /** 雪乡围炉：攒够 10 张券自动单抽（真实消耗券，默认关闭） */
+  snow_wish_auto_wish?: boolean
 }
 
 export interface IntervalsConfig {

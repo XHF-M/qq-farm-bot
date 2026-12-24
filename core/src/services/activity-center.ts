@@ -382,10 +382,34 @@ async function settleRequest(operation: () => Promise<any>): Promise<SettledEntr
     }
 }
 
+// 有福同享是独立子活动（如雪乡 2026122204），活动目录 List 只保证下发父组 id。
+// 父组在目录里、子活动 id 缺席时补一条虚拟窗口，让它在活动中心单独成卡片。
+function withShareRewardWindows(windows: any[]): any[] {
+    const list = Array.isArray(windows) ? windows.slice() : [];
+    const byId = new Map<string, any>();
+    for (const entry of list) byId.set(String(entry?.id || '').trim(), entry);
+    for (const instance of shareRewardInstances) {
+        if (byId.has(instance.activityId)) continue;
+        // 父组 id 命中优先；目录只给同批次其它子活动时，按前 8 位同批次找时间参考
+        const parent = byId.get(instance.groupId)
+            || list.find((entry: any) => String(entry?.id || '').startsWith(instance.groupId.slice(0, 8)));
+        if (!parent) continue;
+        const virtual = {
+            id: instance.activityId,
+            name: instance.title,
+            beginTime: Number(parent.beginTime) || 0,
+            endTime: Number(parent.endTime) || 0,
+        };
+        list.push(virtual);
+        byId.set(instance.activityId, virtual);
+    }
+    return list;
+}
+
 function buildActivityDirectory(windows: any[], season: any, shop: any, solarTerms: any, constellation: any, qixi: any = null, weather: any = null, qingMei: any = null, charity: any = null, yishuHuanfu: any = null) {
     const gameplayBindings = buildActivityGameplayBindings({ season, shop, solarTerms, constellation, qixi, weather, qingMei, charity, yishuHuanfu });
     const groups: any[] = [];
-    for (const window of windows) {
+    for (const window of withShareRewardWindows(windows)) {
         const id = String(window?.id || '').trim();
         if (!id) continue;
         const shareInstance = shareRewardInstances.find(entry => entry.activityId === id);

@@ -127,6 +127,12 @@ export interface AutomationConfig extends RanchAutomationConfig {
   qingmei_auto_buy_coupon: boolean;
   /** 琼酿换万金：自动用钻石购买特惠商城的永久限购黑布林礼包（默认关闭） */
   qingmei_auto_buy_diamond: boolean;
+  /** 雪乡围炉：每日自动领取商城 1065「雪乡分享有礼」的免费祈愿券（不消耗货币） */
+  snow_wish_auto_claim_ticket: boolean;
+  /** 雪乡围炉：有福同享自动上报分享、领每日快乐值与达标档位奖励（不消耗货币） */
+  snow_wish_auto_share_reward: boolean;
+  /** 雪乡围炉：攒够 10 张祈愿券时自动单抽（真实消耗祈愿券，默认关闭） */
+  snow_wish_auto_wish: boolean;
 }
 
 export interface IntervalConfig {

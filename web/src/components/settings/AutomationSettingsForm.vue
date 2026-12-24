@@ -750,21 +750,6 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.pet_auto_feed_use_coupon" label="看护可用点券买粮" />
               </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="琼酿：自动领黑布林种子" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="琼酿：自动酿造并出售" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="琼酿：自动用点券买每日限购黑布林礼包" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="琼酿：自动用钻石买永久限购黑布林礼包" />
-              </div>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                特惠商城礼包：点券礼包每份 60 点券（每日限购 1 次）、钻石礼包每份 60 钻石（永久限购 6 次），每份含黑布林种子 ×12。两项都消耗付费货币，默认关闭；失败当天不再重试。
-              </p>
               <p v-if="settings.automation.travel_auto_enabled" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                 图鉴进度每 30 分钟检查一次，达标就领、已领档位不重复领；文创藏品只点亮到 1 星，后续升星仍需在「个人 → 宠物 → 旅行 → 旅行纪念」手动确认材料。
               </p>
@@ -797,6 +782,71 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               活动窗口外所有旅行写动作自动停摆；同游白名单留空表示一个都不邀请 / 不接受。
             </p>
           </div>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-900/25 dark:text-rose-400">
+              <span class="i-carbon-wine text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                琼酿换万金
+              </h4>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                黑布林种子领取、酿造出售与特惠礼包（活动期内生效）
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="自动领黑布林种子" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动酿造并出售" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="用点券买每日限购黑布林礼包" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="用钻石买永久限购黑布林礼包" />
+            </div>
+          </div>
+          <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            特惠商城礼包：点券礼包每份 60 点券（每日限购 1 次）、钻石礼包每份 60 钻石（永久限购 6 次），每份含黑布林种子 ×12。两项都消耗付费货币，默认关闭；失败当天不再重试。
+          </p>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-900/25 dark:text-sky-400">
+              <span class="i-carbon-snow text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                雪乡围炉
+              </h4>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                每日免费祈愿券、有福同享领奖与自动单抽（2026-12-24 ~ 2027-01-10）
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.snow_wish_auto_claim_ticket" label="每日领免费祈愿券" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.snow_wish_auto_share_reward" label="有福同享自动分享/领奖" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.snow_wish_auto_wish" label="攒够 10 券自动单抽" />
+            </div>
+          </div>
+          <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            每日祈愿券来自商城「雪乡分享有礼」（0 元，每日限购 1 次）；有福同享是独立活动（独立卡片），含分享礼包、每日快乐值与达标档位奖励。三项里只有自动单抽真实消耗祈愿券（10 张/次），默认关闭；活动结束后三项自动关闭。
+          </p>
         </section>
 
         <section class="farm-card rounded-2xl p-4">

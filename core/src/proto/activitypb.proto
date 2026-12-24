@@ -6,6 +6,7 @@ import "corepb.proto";
 import "autumn-activities.proto";
 import "milk-tea.proto";
 import "pet-diary.proto";
+import "snow-wish.proto";
 
 message ActivityContent {
     int64 activity_id = 1;
@@ -448,6 +449,8 @@ message ActivityData {
     CharityRedFlowerData charity_red_flower = 116;
     WeatherActivityTasks weather_tasks = 117;
     WeatherResearchData weather_research = 118;
+    // 雪乡围炉 · 祈愿（2026122201）
+    ActivityBodyWish wish = 133;
 }
 
 message CharityRedFlowerProgressReward {
@@ -814,6 +817,11 @@ message ActivityOperateReply {
     YshfCatalog yshf_catalog = 197;
     YshfShareReply yshf_share = 198;
     YshfCommissionReply yshf_commission = 199;
+    // 雪乡围炉 · 祈愿（cmd 106~109，字段号 231~234）
+    WishDoRsp wish_do = 231;
+    WishGetHistoryRsp wish_get_history = 232;
+    WishSetSkipAnimRsp wish_set_skip_anim = 233;
+    WishSetSettleShownRsp wish_set_settle_shown = 234;
 }
 
 message ExchangeShopResult {

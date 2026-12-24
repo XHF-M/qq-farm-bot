@@ -21,9 +21,13 @@ const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   charity: charityGameplay,
   weather: weatherGameplay,
   chuanshu: chuanshuGameplay,
+  snowwish: { key: 'snowwish', defaultTab: 'snowwish', tabs: ['snowwish'] },
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
+  if (activity.detailTarget === 'snowwish' || activity.gameplayKey === 'snowwish'
+    || activity.activityIds.some(id => ['2026122200', '2026122201', '2026122202', '2026122205'].includes(id)))
+    return 'snowwish'
   if (activity.detailTarget === 'chuanshu' || activity.gameplayKey === 'chuanshu'
     || activity.activityIds.some(id => ['2026122500', '2026122501'].includes(id)))
     return 'chuanshu'
