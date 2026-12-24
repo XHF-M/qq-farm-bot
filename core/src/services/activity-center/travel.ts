@@ -105,7 +105,16 @@ const allCardIds: string[] = [];
 for (const city of catalog.cities || []) {
     for (const cardId of city.card_list || []) allCardIds.push(String(cardId));
 }
-const uniqueCardIds: string[] = [...new Set(allCardIds)];
+/**
+ * 明信片册顺序与手机端一致：
+ * 官方 98 客户端 TravelCardBookView.getSortedCardIds(bookId) 用
+ * `getCardIdsByBook(bookId).sort((a, b) => star_level(a) - star_level(b) || a - b)`，
+ * 即星级升序、同星级按卡 id 数值升序。这里不能沿用「按城市 card_list 展开」的顺序。
+ */
+const uniqueCardIds: string[] = [...new Set(allCardIds)].sort((a, b) => {
+    const starDiff = (Number(cardById.get(a)?.star) || 0) - (Number(cardById.get(b)?.star) || 0);
+    return starDiff !== 0 ? starDiff : Number(a) - Number(b);
+});
 
 function createTravelService(deps: any) {
     const {
