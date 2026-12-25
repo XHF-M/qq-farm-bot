@@ -1537,6 +1537,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
   // 后端 ranch_daily_benefit 默认开启，前端需与其保持一致，否则总开关恢复默认时会漏掉这项。
   ranch_daily_benefit: true,
   ranch_check_minutes: 5,
+  // 巡查间隔区间上限：默认 5~10 分钟随机；等于下限就是固定间隔。
+  ranch_check_max_minutes: 10,
   ranch_strategy: 'level',
   ranch_bag_fallback: 'level',
   // 后端 ranch_giant_book_fallback：自动点亮巨大图鉴没有可购买目标时的回退。

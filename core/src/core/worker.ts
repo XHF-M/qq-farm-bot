@@ -17,7 +17,7 @@ const { performDailyMonthCardGift, getMonthCardDailyState } = require('../servic
 const { performDailyVipGift, getVipDailyState } = require('../services/qqvip');
 const { runExclusiveAutomationTask } = require('../services/automation-lock');
 const ranchAutomation = require('../services/ranch/automation');
-const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY } = require('../config/ranch-automation');
+const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY, ranchCheckIntervalMinutes } = require('../config/ranch-automation');
 const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/scheduler');
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
 const { refreshActivityWindows } = require('../services/activity-windows');
@@ -1959,12 +1959,16 @@ function syncStatus(force: boolean = false): void {
     const visitStrategy = require('../services/friend/visit-strategy');
     const friendQuiet = !!visitStrategy.inFriendQuietHours();
     const farmQuiet = !!visitStrategy.inFarmQuietHours();
-    // 牧场是独立的低频轮次（间隔 ranch_check_minutes），牧场概览用它显示巡查倒计时。
-    // 这段只做展示，任何异常都不能影响状态上报。
+    // 牧场是独立的低频轮次（区间 [ranch_check_minutes, ranch_check_max_minutes] 内随机），
+    // 牧场概览用它显示巡查倒计时。这里只做展示、任何异常都不能影响状态上报；
+    // 兜底倒计时取区间下限（固定值），否则每次上报重新随机会让倒计时来回跳。
     let ranchRoutine: any = null;
     try { ranchRoutine = ranchAutomation.getRoutineState(); } catch { ranchRoutine = null; }
     const ranchNextCheckAt = Number(ranchRoutine?.nextCheckAt);
-    const ranchIntervalSec = Math.max(60, Math.round((Number(getAutomation().ranch_check_minutes) || 5) * 60));
+    const ranchIntervalSec = Math.max(60, ranchCheckIntervalMinutes({
+        ranch_check_minutes: getAutomation().ranch_check_minutes,
+        ranch_check_max_minutes: getAutomation().ranch_check_minutes,
+    }) * 60);
     let ranchRemainSec: number | null;
     if (Number.isFinite(ranchNextCheckAt) && ranchNextCheckAt > 0) {
         // 真实排期：本轮起点 + 间隔，或动物关键时间点，按原值上报。

@@ -96,6 +96,15 @@ const todayOperations = computed(() => {
 const liveStatus = computed(() => String(status.value?.accountId || '') === String(currentAccountId.value || '') ? status.value : null)
 /** 牧场巡查间隔，来自状态里的 automation，不需要额外拉设置。 */
 const ranchCheckMinutes = computed(() => Number(liveStatus.value?.automation?.ranch_check_minutes) || 0)
+const ranchCheckMaxMinutes = computed(() => {
+  const max = Number(liveStatus.value?.automation?.ranch_check_max_minutes) || 0
+  return max > ranchCheckMinutes.value ? max : ranchCheckMinutes.value
+})
+const ranchCheckIntervalText = computed(() => ranchCheckMinutes.value
+  ? (ranchCheckMaxMinutes.value > ranchCheckMinutes.value
+      ? `每 ${ranchCheckMinutes.value}~${ranchCheckMaxMinutes.value} 分钟随机巡查一次`
+      : `每 ${ranchCheckMinutes.value} 分钟巡查一次`)
+  : '')
 
 /**
  * 下次牧场巡查倒计时：服务端给剩余秒数，本地按秒递减。
@@ -271,8 +280,8 @@ function facilityMeter(f: any) {
                 {{ nextRanchCheck }}
               </div>
             </div>
-            <p v-if="ranchCheckMinutes" class="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              每 {{ ranchCheckMinutes }} 分钟巡查一次，可在牧场自动化设置里调整
+            <p v-if="ranchCheckIntervalText" class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+              {{ ranchCheckIntervalText }}，可在牧场自动化设置里调整
             </p>
           </section>
 

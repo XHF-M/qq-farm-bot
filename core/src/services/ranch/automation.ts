@@ -6,7 +6,8 @@ import { postToMaster } from '../friend/gid-manager';
 export {};
 
 const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, isRanchMarketEnabled,
-    ranchFeedRule, ranchFeedRuleKey, ranchFeedRuleText, ranchStageEnterAtMs, ranchFeedWindowMs, ranchDurationText } = require('../../config/ranch-automation');
+    ranchFeedRule, ranchFeedRuleKey, ranchFeedRuleText, ranchStageEnterAtMs, ranchFeedWindowMs, ranchDurationText,
+    ranchCheckIntervalMinutes, ranchCheckIntervalMs } = require('../../config/ranch-automation');
 const { getAutomation, getRanchFriendBlacklist } = require('../../models/store');
 const { inScene, isUnlocked } = require('./transport');
 const { loadRaw, isPendingShed, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
@@ -172,7 +173,7 @@ async function run(options: { farmDeadline?: () => number; canContinue?: () => b
     if (getRoutineState().doneToday) return;
     const auto: RanchAutomationConfig = getAutomation();
     if (!cycleStartedAt) cycleStartedAt = Date.now();
-    nextCheckAt = cycleStartedAt + auto.ranch_check_minutes * 60_000;
+    nextCheckAt = cycleStartedAt + ranchCheckIntervalMs(auto);
     const shedNotifyAtStart = shedNotifyRevision;
     try {
         if (options.canContinue?.() === false || Date.now() >= (options.farmDeadline?.() ?? Infinity)) {
@@ -651,7 +652,7 @@ async function run(options: { farmDeadline?: () => number; canContinue?: () => b
         }
         resetCycle(pendingFriend !== null);
         if (error.code === 'RANCH_AUTOMATION_DISABLED') return;
-        nextCheckAt = Date.now() + Math.max(auto.ranch_check_minutes, 10) * 60_000;
+        nextCheckAt = Date.now() + Math.max(ranchCheckIntervalMinutes(auto), 10) * 60_000;
         retryAt = nextCheckAt;
         log('牧场', `日常牧场巡查失败：${error.message}`, { module: 'ranch', event: 'ranch_automation', result: 'error' });
     }

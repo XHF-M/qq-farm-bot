@@ -326,8 +326,14 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               <BaseInput v-model.number="settings.automation.ranch_grass_threshold_percent" class="w-full" label="牧草余量不超过（%）时补充" type="number" min="1" max="100" step="1" :disabled="!settings.automation.ranch_grass" />
             </div>
             <div class="automation-setting-item">
-              <BaseInput v-model.number="settings.automation.ranch_check_minutes" class="w-full" label="巡查间隔（分钟）" type="number" min="1" max="60" step="1" />
+              <BaseInput v-model.number="settings.automation.ranch_check_minutes" class="w-full" label="巡查间隔下限（分钟）" type="number" min="1" max="60" step="1" />
             </div>
+            <div class="automation-setting-item">
+              <BaseInput v-model.number="settings.automation.ranch_check_max_minutes" class="w-full" label="巡查间隔上限（分钟）" type="number" :min="settings.automation.ranch_check_minutes || 1" max="60" step="1" />
+            </div>
+            <p class="col-span-full text-xs text-gray-500 dark:text-gray-400">
+              每轮巡查结束后在「下限 ~ 上限」之间随机取一个整数分钟；上下限相同就是固定间隔。
+            </p>
           </div>
           <div v-if="panel === 'automation'" class="mt-4">
             <h4 class="mb-2 text-sm font-bold">

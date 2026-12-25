@@ -48,7 +48,10 @@ export interface AutomationConfig {
   ranch_illustrated?: boolean
   ranch_share?: boolean
   ranch_daily_benefit?: boolean
+  /** 巡查间隔下限（分钟）；与 ranch_check_max_minutes 组成每次随机的区间 */
   ranch_check_minutes?: number
+  /** 巡查间隔上限（分钟）；等于下限时是固定间隔 */
+  ranch_check_max_minutes?: number
   ranch_strategy?: string
   ranch_bag_fallback?: string
   ranch_coop_animal?: number

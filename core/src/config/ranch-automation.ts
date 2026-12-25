@@ -224,7 +224,10 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_illustrated: true,
     ranch_share: true,
     ranch_daily_benefit: true,
+    // 巡查间隔：ranch_check_minutes = 下限，ranch_check_max_minutes = 上限；
+    // 每轮结束在区间内随机取整数分钟。上限等于下限就是固定间隔（旧行为）。
     ranch_check_minutes: 5,
+    ranch_check_max_minutes: 10,
     ranch_strategy: 'level' as 'level' | 'preferred' | 'bag_priority',
     ranch_bag_fallback: 'level' as 'level' | 'preferred',
     ranch_coop_animal: 0,
@@ -297,6 +300,14 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
         }
         return number;
     }
+    if (key === 'ranch_check_max_minutes') {
+        const number = Number(value);
+        if (!Number.isInteger(number) || number < 1 || number > 60) {
+            throw Object.assign(new Error('牧场巡查间隔上限必须是 1–60 的整数分钟'), { code: 'INVALID_CONFIG' });
+        }
+        // 允许先单独保存：上限小于下限时运行时按下限处理（等于固定间隔）。
+        return number;
+    }
     if (key === 'ranch_grass_threshold_percent') {
         const number = Number(value);
         if (!Number.isInteger(number) || number < 1 || number > 100) {
@@ -355,4 +366,20 @@ export function migrateLegacyFeedStage(automation: Record<string, any>): Record<
 
 export function isRanchMarketEnabled(input: Partial<RanchAutomationConfig>): boolean {
     return RANCH_MARKET_SWITCH_KEYS.some(key => (input[key] ?? input.ranch_market_organic) === true);
+}
+
+/**
+ * 本轮巡查间隔（分钟）：在 [ranch_check_minutes, ranch_check_max_minutes] 内每次随机取整数。
+ * 上限缺省或小于下限时按固定间隔（旧行为）。random 参数供测试注入。
+ */
+export function ranchCheckIntervalMinutes(automation: Partial<Record<string, any>>, random: () => number = Math.random): number {
+    const min = Math.min(60, Math.max(1, Math.round(Number(automation.ranch_check_minutes) || 5)));
+    const rawMax = Number(automation.ranch_check_max_minutes);
+    const max = Number.isFinite(rawMax) && rawMax > 0 ? Math.min(60, Math.max(min, Math.round(rawMax))) : min;
+    if (max <= min) return min;
+    return Math.min(max, min + Math.floor(Math.max(0, random()) * (max - min + 1)));
+}
+
+export function ranchCheckIntervalMs(automation: Partial<Record<string, any>>, random?: () => number): number {
+    return ranchCheckIntervalMinutes(automation, random) * 60_000;
 }
