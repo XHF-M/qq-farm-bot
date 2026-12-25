@@ -325,6 +325,34 @@ export function migrateRanchMarketAutomation(input: Record<string, any>): Record
     return result;
 }
 
+/**
+ * 罐头时机口径的历史清理：只收拾两个更老的固定时机（面板下拉里已不再出现）。
+ *
+ * 注意：这里**不改写 window_mode**。曾经 stage_within / stage_after + stage_ratio 会被
+ * 无条件迁回 minutes，于是面板选「按阶段时长占比」保存后，读配置时又被改回去（并发落盘），
+ * 界面永远显示「固定分钟数」。运行时代码 ranchFeedWindowMs 已同时支持两种口径，
+ * 占比 100% 与旧口径等价，保留用户选择即可。
+ */
+export function migrateLegacyFeedStage(automation: Record<string, any>): Record<string, any> {
+    const patch: Record<string, any> = {};
+    for (const kind of ['normal', 'organic']) {
+        const prefix = `ranch_feed_${kind}`;
+        const stage = automation[`${prefix}_stage`];
+        if (stage === 'to_production') {
+            Object.assign(patch, {
+                [`${prefix}_stage`]: 'stage_within', [`${prefix}_goal_stage`]: 3,
+                [`${prefix}_window_mode`]: 'minutes', [`${prefix}_window_minutes`]: 1440,
+            });
+        } else if (stage === 'near_harvest') {
+            Object.assign(patch, {
+                [`${prefix}_stage`]: 'stage_within', [`${prefix}_goal_stage`]: 5,
+                [`${prefix}_window_mode`]: 'minutes', [`${prefix}_window_minutes`]: 10,
+            });
+        }
+    }
+    return patch;
+}
+
 export function isRanchMarketEnabled(input: Partial<RanchAutomationConfig>): boolean {
     return RANCH_MARKET_SWITCH_KEYS.some(key => (input[key] ?? input.ranch_market_organic) === true);
 }
