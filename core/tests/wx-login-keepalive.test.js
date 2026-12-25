@@ -22,6 +22,7 @@ const {
     createAutoRelogin,
     resolveAutoReloginOptions,
     isOtherTerminalKick,
+    isLoginBufferExpired,
 } = require('../dist/runtime/auto-relogin');
 
 function bindBuffer(accountId, code, buffer) {
@@ -64,7 +65,15 @@ test('code 键不暴露明文', () => {
 test('reasonCode=1 判定为其他终端登录', () => {
     assert.equal(isOtherTerminalKick(1, ''), true);
     assert.equal(isOtherTerminalKick(0, '已在其他终端登录'), true);
+    assert.equal(isOtherTerminalKick(0, '账号已在其他地方登录'), true);
     assert.equal(isOtherTerminalKick(0, 'Unexpected server response: 400'), false);
+});
+
+test('维护期微信侧 code=0 临时拒绝不视为缓冲作废', () => {
+    const transient = 'Unable to establish WeChat protocol session: 180.111.196.173:80 ManualAuth rejected: code=0 message=; 180.111.196.173:8080 ManualAuth rejected: code=0 message=';
+    assert.equal(isLoginBufferExpired(transient), false);
+    assert.equal(isLoginBufferExpired('ManualAuth rejected: code=123 message=expired ticket'), true);
+    assert.equal(isLoginBufferExpired('invalid login buffer'), true);
 });
 
 function createHarness(accountId, options = {}) {
@@ -250,6 +259,73 @@ test('登录凭据本身失效：立刻放弃并清掉缓冲，不做无谓重�
         assert.equal(h.timers.has('auto_relogin_retry_16'), false, '凭据失效不应再排重试');
         assert.equal(hasAccountBuffer('16'), false, '失效的登录缓冲应被清掉');
         assert.ok(h.logs.some(entry => entry.action === 'auto_relogin_expired'));
+    } finally {
+        native.getNativeWxLoginCode = original;
+    }
+});
+
+test('服务器维护踢下线（reasonCode=4）：5 分钟起长窗口，临时拒绝保留凭据继续退避', async () => {
+    const original = native.getNativeWxLoginCode;
+    const transient = 'Unable to establish WeChat protocol session: 180.111.196.173:80 ManualAuth rejected: code=0 message=; 180.111.196.173:8080 ManualAuth rejected: code=0 message=';
+    let calls = 0;
+    native.getNativeWxLoginCode = async () => {
+        calls += 1;
+        if (calls < 3) throw new Error(transient);
+        return 'NEW-CODE-AFTER-MAINTENANCE';
+    };
+    try {
+        bindBuffer('17', 'CODE-17', 'buffer-17');
+        const h = createHarness('17');
+        assert.equal(h.runner.notifyDisconnected('17', { reasonCode: 4, reason: '服务器维护中，请稍后再试' }), true);
+        let timer = h.timers.get('auto_relogin_retry_17');
+        assert.equal(timer.ms, 5 * 60 * 1000, '维护类首轮等待 5 分钟');
+
+        timer.fn();
+        await flush();
+        assert.equal(calls, 1);
+        assert.equal(hasAccountBuffer('17'), true, 'code=0 临时拒绝不能清掉登录缓冲');
+        assert.ok(h.logs.some(entry => entry.action === 'auto_relogin_fail'));
+        assert.equal(h.logs.some(entry => entry.action === 'auto_relogin_giveup'), false);
+        timer = h.timers.get('auto_relogin_retry_17');
+        assert.equal(timer.ms, 10 * 60 * 1000, '维护窗口按 5min→10min 退避');
+
+        timer.fn();
+        await flush();
+        assert.equal(calls, 2);
+        timer = h.timers.get('auto_relogin_retry_17');
+        assert.equal(timer.ms, 15 * 60 * 1000, '维护窗口退避封顶 15 分钟');
+
+        timer.fn();
+        await flush();
+        assert.deepEqual(h.started, ['NEW-CODE-AFTER-MAINTENANCE'], '维护结束后自动恢复上线');
+        assert.ok(h.logs.some(entry => entry.action === 'auto_relogin_ok'));
+    } finally {
+        native.getNativeWxLoginCode = original;
+    }
+});
+
+test('维护窗口耗尽（12 次）后放弃，但不清掉登录缓冲', async () => {
+    const original = native.getNativeWxLoginCode;
+    const transient = 'ManualAuth rejected: code=0 message=';
+    let calls = 0;
+    native.getNativeWxLoginCode = async () => {
+        calls += 1;
+        throw new Error(transient);
+    };
+    try {
+        bindBuffer('18', 'CODE-18', 'buffer-18');
+        const h = createHarness('18');
+        assert.equal(h.runner.notifyDisconnected('18', { reasonCode: 3 }), true);
+        for (let i = 0; i < 20; i++) {
+            const timer = h.timers.get('auto_relogin_retry_18');
+            if (!timer) break;
+            timer.fn();
+            await flush();
+        }
+        assert.equal(calls, 12);
+        assert.equal(h.timers.has('auto_relogin_retry_18'), false);
+        assert.equal(hasAccountBuffer('18'), true, '维护失败耗尽时保留缓冲，用户仍可直接扫码更新');
+        assert.ok(h.logs.some(entry => entry.action === 'auto_relogin_giveup' && entry.extra.attempts === 12));
     } finally {
         native.getNativeWxLoginCode = original;
     }

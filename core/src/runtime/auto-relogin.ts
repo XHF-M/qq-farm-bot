@@ -1,6 +1,7 @@
 import { dropAccountBuffer, getAccountBuffer, hasAccountBuffer } from '../services/wx-login/buffer-store';
 import { getNativeWxLoginCode } from '../services/wx-login/native-protocol';
 import { WX_FARM_APP_ID } from '../services/wx-login/service';
+const { isServerMaintenanceKick } = require('../utils/kickout-reason');
 
 /**
  * 掉线自动重登。
@@ -43,7 +44,13 @@ export interface AutoReloginOptions {
     stableResetMs: number;
     /** code 过期 / 网关错误这类非人为掉线的首轮重试间隔 */
     fastRetryMs: number;
+    /** 服务器维护（KickoutReason 3/4/5）的首轮等待，默认 5 分钟 */
+    maintenanceDelayMs: number;
+    maintenanceMaxDelayMs: number;
+    maintenanceMaxAttempts: number;
 }
+
+type KickKind = 'other_terminal' | 'maintenance' | 'fast';
 
 interface State {
     attempts: number;
@@ -51,11 +58,15 @@ interface State {
     stableTimer: boolean;
     givingUp: boolean;
     givenUpAt?: number;
+    kind: KickKind;
 }
 
 const DEFAULT_BASE_DELAY_MIN = 20;
+const DEFAULT_MAINTENANCE_DELAY_MIN = 5;
 const MAX_DELAY_MS = 120 * 60_000;
 const MAX_ATTEMPTS = 8;
+const MAINTENANCE_MAX_DELAY_MS = 15 * 60_000;
+const MAINTENANCE_MAX_ATTEMPTS = 12;
 const STABLE_RESET_MS = 10 * 60_000;
 const FAST_RETRY_MS = 90_000;
 /** 连续失败放弃后，多久才允许再次自动尝试 */
@@ -64,6 +75,7 @@ const GIVEUP_COOLDOWN_MS = 30 * 60_000;
 export function resolveAutoReloginOptions(env: Record<string, string | undefined>): AutoReloginOptions {
     const flag = String(env.FARM_AUTO_RELOGIN || '').trim().toLowerCase();
     const baseMin = Number(env.FARM_AUTO_RELOGIN_DELAY_MIN);
+    const maintenanceMin = Number(env.FARM_AUTO_RELOGIN_MAINTENANCE_DELAY_MIN);
     return {
         enabled: flag !== '0' && flag !== 'false' && flag !== 'off',
         baseDelayMs: (Number.isFinite(baseMin) && baseMin > 0 ? baseMin : DEFAULT_BASE_DELAY_MIN) * 60_000,
@@ -71,21 +83,31 @@ export function resolveAutoReloginOptions(env: Record<string, string | undefined
         maxAttempts: MAX_ATTEMPTS,
         stableResetMs: STABLE_RESET_MS,
         fastRetryMs: FAST_RETRY_MS,
+        maintenanceDelayMs: (Number.isFinite(maintenanceMin) && maintenanceMin > 0 ? maintenanceMin : DEFAULT_MAINTENANCE_DELAY_MIN) * 60_000,
+        maintenanceMaxDelayMs: MAINTENANCE_MAX_DELAY_MS,
+        maintenanceMaxAttempts: MAINTENANCE_MAX_ATTEMPTS,
     };
 }
 
 /** reasonCode=1 是「已在其他终端登录」，属于人工在别处上线 */
 export function isOtherTerminalKick(reasonCode: number, reason: string): boolean {
     if (Number(reasonCode) === 1) return true;
-    return /其他终端|another device|other terminal/i.test(String(reason || ''));
+    return /其他终端|其他地方登录|another device|other terminal/i.test(String(reason || ''));
 }
 
 /**
  * loginBuffer 本身失效（票据过期 / 被作废）时重试再多次也没用，
  * 直接清掉凭据并要求重新扫码；网络类错误才值得退避重试。
+ *
+ * 注意：维护窗口内微信侧常见 `ManualAuth rejected: code=0 message=`（所有入口
+ * 均无业务错误码），这是临时拒绝而非票据作废，不能清 buffer 放弃，否则维护一结束
+ * 仍需人工重新扫码。
  */
 export function isLoginBufferExpired(message: string): boolean {
-    return /ManualAuth rejected|invalid login buffer/i.test(String(message || ''));
+    const text = String(message || '');
+    if (/invalid login buffer/i.test(text)) return true;
+    if (/ManualAuth rejected/i.test(text) && /code=0\s+message=\s*(?:;|$)/i.test(text)) return false;
+    return /ManualAuth rejected/i.test(text);
 }
 
 export function createAutoRelogin(deps: AutoReloginDeps, options: AutoReloginOptions) {
@@ -98,6 +120,19 @@ export function createAutoRelogin(deps: AutoReloginDeps, options: AutoReloginOpt
     function accountName(accountId: string): string {
         const account = deps.getAccount(accountId);
         return String(account?.name || accountId);
+    }
+
+    function maxAttemptsFor(state: State): number {
+        return state.kind === 'maintenance' ? options.maintenanceMaxAttempts : options.maxAttempts;
+    }
+
+    /** state.attempts 已加 1，代表「下一次是第几次」 */
+    function delayFor(state: State): number {
+        const base = state.kind === 'maintenance' ? options.maintenanceDelayMs
+            : state.kind === 'other_terminal' ? options.baseDelayMs
+            : options.fastRetryMs;
+        const cap = state.kind === 'maintenance' ? options.maintenanceMaxDelayMs : options.maxDelayMs;
+        return Math.min(base * 2 ** Math.max(0, state.attempts - 1), cap);
     }
 
     function reset(accountId: string): void {
@@ -191,14 +226,12 @@ export function createAutoRelogin(deps: AutoReloginDeps, options: AutoReloginOpt
                 accountName: accountName(accountId),
                 attempts: state.attempts,
             });
-            if (state.attempts >= options.maxAttempts) {
+            if (state.attempts >= maxAttemptsFor(state)) {
                 giveUp(accountId, message);
                 return;
             }
             state.attempts += 1;
-            // 退避按「下一次是第几次」算：第 2 次等 2×base，第 3 次 4×base……
-            const delay = Math.min(options.baseDelayMs * 2 ** Math.max(0, state.attempts - 1), options.maxDelayMs);
-            schedule(accountId, delay, `retry:${message}`);
+            schedule(accountId, delayFor(state), `retry:${message}`);
         }
     }
 
@@ -208,11 +241,13 @@ export function createAutoRelogin(deps: AutoReloginDeps, options: AutoReloginOpt
         state.givingUp = true;
         state.givenUpAt = Date.now();
         deps.scheduler.clear(timerName(accountId, 'retry'));
-        deps.addAccountLog('auto_relogin_giveup', `账号 ${accountName(accountId)} 连续 ${options.maxAttempts} 次自动重连失败，已停止尝试，请手动扫码`, accountId, accountName(accountId), { reason });
-        deps.log('错误', `账号 ${accountName(accountId)} 自动重连放弃：连续 ${options.maxAttempts} 次失败，请手动更新 Code`, {
+        const attempts = state.attempts;
+        deps.addAccountLog('auto_relogin_giveup', `账号 ${accountName(accountId)} 连续 ${attempts} 次自动重连失败，已停止尝试，请手动扫码`, accountId, accountName(accountId), { reason, attempts });
+        deps.log('错误', `账号 ${accountName(accountId)} 自动重连放弃：连续 ${attempts} 次失败，请手动更新 Code`, {
             accountId: String(accountId),
             accountName: accountName(accountId),
             reason,
+            attempts,
         });
     }
 
@@ -226,7 +261,10 @@ export function createAutoRelogin(deps: AutoReloginDeps, options: AutoReloginOpt
     }
 
     /**
-     * 掉线入口。reasonCode=1（其他终端登录）走长冷却，其他原因（code 过期、网关 400）快速重试。
+     * 掉线入口：
+     * - reasonCode=1（其他终端登录）走长冷却，让位给手机端；
+     * - reasonCode=3/4/5（服务器关闭/维护）走 5 分钟起的长窗口，覆盖维护期；
+     * - 其他原因（code 过期、网关 400）90 秒后快速重试。
      * 返回是否已接管（调用方可据此决定是否还要提示用户手动扫码）。
      */
     function notifyDisconnected(accountId: string, info: { reasonCode?: number; code?: number; reason?: string }): boolean {
@@ -237,18 +275,21 @@ export function createAutoRelogin(deps: AutoReloginDeps, options: AutoReloginOpt
             deps.log('系统', `账号 ${accountName(accountId)} 未保存可复用的登录凭据，需手动重新扫码`, { accountId: String(accountId), accountName: accountName(accountId) });
             return false;
         }
-        const otherTerminal = isOtherTerminalKick(Number(info?.reasonCode) || 0, String(info?.reason || ''));
-        const state = states.get(accountId) || { attempts: 0, nextAt: 0, stableTimer: false, givingUp: false };
-        if (state.attempts >= options.maxAttempts) {
+        const reasonCode = Number(info?.reasonCode) || 0;
+        const maintenance = isServerMaintenanceKick(reasonCode);
+        const otherTerminal = isOtherTerminalKick(reasonCode, String(info?.reason || ''));
+        const kind: KickKind = maintenance ? 'maintenance' : otherTerminal ? 'other_terminal' : 'fast';
+        const state = states.get(accountId) || { attempts: 0, nextAt: 0, stableTimer: false, givingUp: false, kind };
+        state.kind = kind;
+        if (state.attempts >= maxAttemptsFor(state)) {
             giveUp(accountId, 'attempts exhausted');
             return false;
         }
         state.attempts += 1;
         state.stableTimer = false;
         states.set(accountId, state);
-        const base = otherTerminal ? options.baseDelayMs : options.fastRetryMs;
-        const delay = Math.min(base * 2 ** Math.max(0, state.attempts - 1), options.maxDelayMs);
-        schedule(accountId, delay, otherTerminal ? 'other_terminal' : `disconnect_${info?.code || 0}`);
+        const trigger = maintenance ? 'maintenance' : otherTerminal ? 'other_terminal' : `disconnect_${info?.code || 0}`;
+        schedule(accountId, delayFor(state), trigger);
         return true;
     }
 

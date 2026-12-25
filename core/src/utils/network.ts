@@ -15,6 +15,7 @@ const { toLong, toNum, syncServerTime, getServerTimeSec, formatDateKeyInTimeZone
 const cryptoWasm = require('./crypto-wasm');
 const { GatewayTokenProvider } = require('./gateway-token');
 const { MAX_HEARTBEAT_MISSES, shouldTerminateForHeartbeat } = require('./keepalive-policy');
+const { kickoutReasonLabel, describeKickoutReason } = require('./kickout-reason');
 const { countBlockingQueuedRequests, shouldLogRequestPressure } = require('./request-pressure');
 const {
     LOW_PRIORITY_IDLE_POLL_MS,
@@ -642,12 +643,15 @@ function handleNotify(msg: any): void {
             try {
                 const notify = types.KickoutNotify.decode(eventBody);
                 const reasonCode = toNum(notify.reason);
+                const reasonLabel = kickoutReasonLabel(reasonCode);
+                const reason = describeKickoutReason(reasonCode, notify.reason_message);
                 const diagnostics = getConnectionDiagnostics(currentConnection);
-                log('推送', `原因: ${notify.reason_message || '未知'} (${reasonCode})`, { reasonCode, diagnostics });
+                log('推送', `原因: ${reason} (${reasonCode})`, { reasonCode, reasonLabel, diagnostics });
                 networkEvents.emit('kickout', {
                     type,
-                    reason: notify.reason_message || '未知',
+                    reason,
                     reasonCode,
+                    reasonLabel,
                     diagnostics,
                 });
             } catch {}

@@ -312,6 +312,8 @@ test('kickout and close snapshots preserve diagnostics before cleanup', async ()
     })).finish();
     network.inspectNotify({ body: event });
     assert.equal(kicked.reasonCode, 2);
+    assert.equal(kicked.reason, 'test kickout');
+    assert.equal(kicked.reasonLabel, '账号已离线');
     assert.equal(kicked.diagnostics.tsdk.unsupportedAceVmCalls, 1);
     network.disconnect();
     assert.equal(closed.code, 1006);
