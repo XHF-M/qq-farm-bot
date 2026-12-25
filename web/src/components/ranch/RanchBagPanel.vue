@@ -10,6 +10,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
+import { shineColorClass, shineScoreLabel } from '@/utils/ranch'
 
 /** 幼崽按适用设施分成窝、棚两类，窝在前，不混在一起。 */
 type Category = 'all' | 'product' | 'coop' | 'shed' | 'can' | 'other'
@@ -221,6 +222,14 @@ watch(currentAccountId, () => {
             <div class="bag-item__meta">
               <span class="bag-type" :class="`bag-type--${categoryOf(item)}`">{{ SHORT[categoryOf(item)] }}</span>
               <span v-if="item.giantCub" class="is-giant">巨大</span>
+              <span
+                v-if="item.shine"
+                class="is-shine"
+                :title="`闪耀成色：${shineScoreLabel(item.shine)}（颜色 ${item.shine.colorName}，档位 ${item.shine.tierName}）`"
+              >
+                <span class="is-shine__dot" :class="shineColorClass(item.shine.colorId)" />
+                成色 {{ shineScoreLabel(item.shine) }}
+              </span>
               <span v-if="item.product?.weightX10">{{ (item.product.weightX10 / 100).toFixed(2).replace(/\.?0+$/, '') }}kg</span>
               <span v-if="item.sellPrices?.[0]" title="单价">{{ formatCount(item.sellPrices[0].count) }}{{ item.sellPrices[0].name }}</span>
               <span v-if="item.locked" class="is-locked">已锁定</span>
@@ -419,6 +428,24 @@ watch(currentAccountId, () => {
 .bag-item__meta .is-locked {
   color: var(--ui-warning);
   font-weight: var(--fw-600);
+}
+
+/* 闪耀成体：成色色系 + 档位 + 成色值，方便一眼判断留哪只、卖哪只 */
+.bag-item__meta .is-shine {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #7c3aed;
+  font-weight: var(--fw-650);
+}
+
+.bag-item__meta .is-shine__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-border) 80%, transparent);
 }
 
 .bag-type {

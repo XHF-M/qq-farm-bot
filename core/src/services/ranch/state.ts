@@ -137,6 +137,32 @@ function canLockRanchItem(item: any): boolean {
     return BigInt(quantity(item.uid)) > 0n && (item.is_locked || type === 106 || type === 107);
 }
 
+/**
+ * 闪耀成体的成色只随「装扮」面板下发（DecorItem.detail.animals[0].shine），
+ * 背包 Item 里只有重量 / tier / 售价系数，所以背包卡片要靠物品 uid 关联回来。
+ * 关联不上就保持原样（普通成体、产物都不带成色），不影响其他字段。
+ */
+function attachBagShine(items: any[], decorEntries: any[]): any[] {
+    const byUid = new Map<string, any>();
+    for (const entry of decorEntries || []) {
+        const uid = Number(entry?.uid) || 0;
+        if (uid > 0) byUid.set(String(uid), entry);
+    }
+    if (!byUid.size) return items;
+    for (const item of items) {
+        const hit = byUid.get(String(item.uid));
+        if (!hit) continue;
+        item.shine = {
+            colorId: Number(hit.colorId) || 0,
+            colorName: hit.colorName || '',
+            tier: Number(hit.tier) || 0,
+            tierName: hit.tierName || '',
+            score: Number(hit.score) || 0,
+        };
+    }
+    return items;
+}
+
 function inventory(raw: any): any[] {
     return raw.bag.physical_items.map((item: any) => {
         const metadata = itemMap.get(Number(item.id));
@@ -287,7 +313,14 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
         const state = snapshot(raw);
         state.pendingOperations = require('./operation-state').forCurrentAccount().pending().map(pendingOperationView);
         if (view === 'overview') state.career = await ranchCareer(getUserState().gid);
-        if (view === 'bag') state.bag = inventory(raw);
+        if (view === 'bag') {
+            state.bag = inventory(raw);
+            // 成色只在装扮面板里，额外拉一次按 uid 合并；失败就按普通背包展示。
+            try {
+                const decor = await require('./decor').getRanchDecorPanel(raw);
+                attachBagShine(state.bag, decor?.entries);
+            } catch { /* 装扮面板不可用时不影响背包 */ }
+        }
         if (view === 'shop') state.shop = await catalog(raw, Number(shopId ?? 5));
         if (view === 'market') state.market = await market(raw);
         if (view === 'cans') state.canShop = await canCatalog(raw, Number(shopId ?? 6));
@@ -333,4 +366,4 @@ async function resourceBalances(keys: string[]): Promise<any[]> {
     });
 }
 
-module.exports = { getState, loadBag, loadRaw, isPendingShed, shedAwaitingActivation, snapshot, balance, bagItems, inventory, salePrices, taskList, catalog, market, readMarketRotation, canCatalog, ranchMallCatalog, canLockRanchItem, ranchCareer, resourceBalance, isRanchResource, resourceBalances, animalDto };
+module.exports = { getState, loadBag, loadRaw, isPendingShed, shedAwaitingActivation, snapshot, balance, bagItems, inventory, attachBagShine, salePrices, taskList, catalog, market, readMarketRotation, canCatalog, ranchMallCatalog, canLockRanchItem, ranchCareer, resourceBalance, isRanchResource, resourceBalances, animalDto };

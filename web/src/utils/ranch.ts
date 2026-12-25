@@ -708,6 +708,19 @@ function mapBagItem(raw: any) {
           priceRate: text(item.product.priceRate) || '0',
         }
       : null,
+    /**
+     * 闪耀成体的成色：后端按物品 uid 从装扮面板关联而来，普通成体与产物为 null。
+     * 颜色 1 黄金 / 2 紫晶 / 3 蓝晶 / 4 白晶 / 5 黑晶；档位 1 微光 … 5 极曜。
+     */
+    shine: item.shine && typeof item.shine === 'object'
+      ? {
+          colorId: number(item.shine.colorId, 0) || 0,
+          colorName: text(item.shine.colorName),
+          tier: number(item.shine.tier, 0) || 0,
+          tierName: text(item.shine.tierName),
+          score: number(item.shine.score, 0) || 0,
+        }
+      : null,
   }
 }
 
@@ -1736,4 +1749,25 @@ export function ranchFeedWindowSummary(input: RanchFeedWindowSummaryInput): stri
   const name = RANCH_FEED_STAGE_SHORT[goalStage] || '目标阶段'
   if (ratioMode) return percent >= 100 ? `${name}整段加速` : `进入${name}后前 ${percent}% 阶段内喂`
   return `进入${name}后 ${ranchFeedDurationText(input.windowMinutes)}内喂`
+}
+
+/** 闪耀成色的色系圆点：1 黄金 / 2 紫晶 / 3 蓝晶 / 4 白晶 / 5 黑晶。 */
+export function shineColorClass(colorId: number): string {
+  switch (Number(colorId) || 0) {
+    case 1: return 'bg-amber-400'
+    case 2: return 'bg-purple-500'
+    case 3: return 'bg-sky-500'
+    case 4: return 'bg-gray-200'
+    case 5: return 'bg-gray-800'
+    default: return 'bg-gray-400'
+  }
+}
+
+/** 背包卡片上的一句话成色：「黄金·流光 320」；没有成色返回空串。 */
+export function shineScoreLabel(shine: { colorName?: string, tierName?: string, score?: number } | null | undefined): string {
+  if (!shine)
+    return ''
+  const name = [shine.colorName, shine.tierName].filter(Boolean).join('·')
+  const score = Number(shine.score) || 0
+  return [name, score > 0 ? String(score) : ''].filter(Boolean).join(' ')
 }
