@@ -9,6 +9,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import HourInput from '@/components/ui/HourInput.vue'
 import { useFriendStore } from '@/stores/friend'
+import { ranchFeedWindowSummary } from '@/utils/ranch'
 import RanchCubPriority from './RanchCubPriority.vue'
 
 export type AutomationSettingsFormModel = Pick<
@@ -184,6 +185,32 @@ const ranchFeedGoalStages = [
 // 阶段占比允许自由填写：可以直接写百分比（37.5），也可以写分数（3/8），内部统一存成 0–100 的数值。
 const ranchFeedPercentDraft = reactive<Record<string, string>>({})
 
+/** 当前生效规则的一句话汇总，口径跟后端 ranchFeedRuleText 对齐。 */
+function ranchFeedRuleSummary(feed: (typeof ranchFeedWindows)[number]): string {
+  const automation = settings.value.automation as Record<string, any>
+  return ranchFeedWindowSummary({
+    stage: automation[feed.stageKey],
+    goalStage: automation[feed.goalKey],
+    windowMode: automation[feed.modeKey],
+    windowMinutes: automation[feed.windowKey],
+    // 占比以配置里的数值为准：草稿只用来保留用户输入的原始文本（如 3/8）。
+    windowPercent: automation[feed.percentKey],
+  })
+}
+
+/** 当前有几类罐头开了时间窗；说明文案只在有条件时渲染一次。 */
+const windowedFeedCount = computed(() => ranchFeedWindows
+  .filter(feed => isWindowedFeedStage((settings.value.automation as Record<string, any>)[feed.stageKey]))
+  .length)
+
+/** 巡查间隔汇总：上下限相同就当固定间隔说，别显示成「每 5~5 分钟」。 */
+const ranchCheckIntervalSummary = computed(() => {
+  const min = Math.min(60, Math.max(1, Math.round(Number(settings.value.automation.ranch_check_minutes) || 5)))
+  const rawMax = Math.round(Number(settings.value.automation.ranch_check_max_minutes) || 0)
+  const max = rawMax > min ? Math.min(60, rawMax) : min
+  return max > min ? `每 ${min}~${max} 分钟随机巡查一次` : `每 ${min} 分钟巡查一次`
+})
+
 /** 只有「带时间窗」的时机才需要再填目标阶段和窗口。 */
 function isWindowedFeedStage(stage: unknown): boolean {
   return stage === 'stage_within' || stage === 'stage_after'
@@ -266,20 +293,29 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
             <template v-for="feed in ranchFeedWindows" :key="`${feed.key}-window`">
               <div
                 v-if="isWindowedFeedStage(settings.automation[feed.stageKey])"
-                class="automation-setting-item col-span-full"
+                class="automation-feed-card col-span-full"
               >
+                <div class="automation-feed-card__head">
+                  <span class="automation-feed-card__title">{{ feed.label }}时间窗</span>
+                  <span v-if="ranchFeedRuleSummary(feed)" class="automation-feed-card__summary bg-amber-50 text-amber-700 dark:bg-amber-900/25 dark:text-amber-300">
+                    {{ ranchFeedRuleSummary(feed) }}
+                  </span>
+                  <span v-if="!settings.automation[feed.key]" class="automation-feed-card__summary bg-gray-100 text-gray-500 dark:bg-gray-700/40 dark:text-gray-400">
+                    该罐头未开启，设置暂不生效
+                  </span>
+                </div>
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <BaseSelect
                     v-model="settings.automation[feed.goalKey]"
-                    :label="settings.automation[feed.stageKey] === 'stage_after' ? `${feed.label}：从哪个阶段开始喂` : `${feed.label}：快到哪个点才喂`"
-                    :aria-label="settings.automation[feed.stageKey] === 'stage_after' ? `${feed.label}：从哪个阶段开始喂` : `${feed.label}：快到哪个点才喂`"
+                    :label="settings.automation[feed.stageKey] === 'stage_after' ? '从哪个阶段开始' : '快到哪个点'"
+                    :aria-label="`${feed.label}：${settings.automation[feed.stageKey] === 'stage_after' ? '从哪个阶段开始喂' : '快到哪个点才喂'}`"
                     size="small"
                     :options="ranchFeedGoalStages.filter(stage => stage.value >= 2)"
                     :disabled="!settings.automation[feed.key]"
                   />
                   <BaseSelect
                     v-model="settings.automation[feed.modeKey]"
-                    :label="`${feed.label}：窗口口径`"
+                    label="窗口口径"
                     :aria-label="`${feed.label}：窗口口径`"
                     size="small"
                     :options="ranchFeedWindowModes"
@@ -293,7 +329,7 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                     min="1"
                     max="1440"
                     step="1"
-                    :label="settings.automation[feed.stageKey] === 'stage_after' ? `${feed.label}：进入该阶段后多少分钟以内` : `${feed.label}：距该点还剩多少分钟以内`"
+                    :label="settings.automation[feed.stageKey] === 'stage_after' ? '进阶段后多少分钟内' : '距该点还剩多少分钟内'"
                     placeholder="60"
                     :disabled="!settings.automation[feed.key]"
                   />
@@ -302,38 +338,39 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                     :model-value="ranchFeedPercentValue(feed.percentKey)"
                     class="w-full"
                     type="text"
-                    :label="settings.automation[feed.stageKey] === 'stage_after' ? `${feed.label}：进入该阶段后多少比例内（%）` : `${feed.label}：该点前多少比例阶段内（%）`"
+                    label="占该阶段比例（%）"
                     placeholder="100 或 37.5 或 3/8"
                     :disabled="!settings.automation[feed.key]"
                     @update:model-value="value => updateRanchFeedPercent(feed.percentKey, value)"
                   />
                 </div>
-                <p v-if="settings.automation[feed.stageKey] === 'stage_after'" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  进入目标阶段就开始喂，窗口从跨进阶段那一刻往后算。分钟最多 1440；占比可填 100（整段）、37.5、3/8。已经能产 / 能收的个体自动跳过。
-                </p>
-                <p v-else class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  罐头扣的是「当前阶段剩余时间」，所以快到点才喂最省：填 60 就是「还剩 1 小时以内」。
-                  选「下一次生产」——动物在成长期、离能产蛋 / 产奶还剩 1 小时，喂完直接进生产期；
-                  选「下一次收获」——动物在成熟期、离能收走还剩 1 小时，喂完立刻变可收获。
-                  生产期有多轮产出的，这里只管第一次进入生产期那一刻；已经能产 / 能收的个体自动跳过。
-                </p>
               </div>
             </template>
+            <p v-if="windowedFeedCount" class="col-span-full text-xs text-gray-500 dark:text-gray-400">
+              罐头扣的是「当前阶段剩余时间」，所以「快到点才喂」最省：填 60 就是还剩 1 小时以内；「刚进阶段就喂」的窗口从跨进目标阶段那一刻往后算。
+              分钟最多 1440，占比可填 100（整段）、37.5 或 3/8；已经能产 / 能收的个体自动跳过。
+            </p>
             <div class="col-span-full text-xs text-gray-500 dark:text-gray-400">
               两种兑换可独立开启；松果按 8 小时、4 小时、1 小时兑换，粑粑按 4 小时、1 小时兑换。到访或货币到账后排队，登录、重连和日常巡查时核对集市状态。
             </div>
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_grass_threshold_percent" class="w-full" label="牧草余量不超过（%）时补充" type="number" min="1" max="100" step="1" :disabled="!settings.automation.ranch_grass" />
             </div>
-            <div class="automation-setting-item">
-              <BaseInput v-model.number="settings.automation.ranch_check_minutes" class="w-full" label="巡查间隔下限（分钟）" type="number" min="1" max="60" step="1" />
+            <div class="automation-feed-card col-span-full">
+              <div class="automation-feed-card__head">
+                <span class="automation-feed-card__title">巡查间隔</span>
+                <span class="automation-feed-card__summary bg-sky-50 text-sky-700 dark:bg-sky-900/25 dark:text-sky-300">
+                  {{ ranchCheckIntervalSummary }}
+                </span>
+              </div>
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <BaseInput v-model.number="settings.automation.ranch_check_minutes" class="w-full" label="巡查间隔下限（分钟）" type="number" min="1" max="60" step="1" />
+                <BaseInput v-model.number="settings.automation.ranch_check_max_minutes" class="w-full" label="巡查间隔上限（分钟）" type="number" :min="settings.automation.ranch_check_minutes || 1" max="60" step="1" />
+              </div>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                每轮巡查结束后在「下限 ~ 上限」之间随机取一个整数分钟；上下限相同就是固定间隔。
+              </p>
             </div>
-            <div class="automation-setting-item">
-              <BaseInput v-model.number="settings.automation.ranch_check_max_minutes" class="w-full" label="巡查间隔上限（分钟）" type="number" :min="settings.automation.ranch_check_minutes || 1" max="60" step="1" />
-            </div>
-            <p class="col-span-full text-xs text-gray-500 dark:text-gray-400">
-              每轮巡查结束后在「下限 ~ 上限」之间随机取一个整数分钟；上下限相同就是固定间隔。
-            </p>
           </div>
           <div v-if="panel === 'automation'" class="mt-4">
             <h4 class="mb-2 text-sm font-bold">
@@ -1046,6 +1083,38 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
   flex-direction: column;
   align-items: stretch;
   gap: 0.5rem;
+}
+
+/* 罐头时间窗：一张小卡装「哪类罐头 + 当前生效规则 + 三个控件」，
+   说明文案整个区域只渲染一份，不再每类罐头重复四五行。 */
+.automation-feed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: color-mix(in srgb, var(--ui-surface-strong) 58%, transparent);
+}
+
+.automation-feed-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+}
+
+.automation-feed-card__title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.automation-feed-card__summary {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 @media (max-width: 1279px) {

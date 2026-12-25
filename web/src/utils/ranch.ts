@@ -1679,3 +1679,61 @@ export function sortFacilities<T extends { moduleType?: number | string, id?: nu
 
 /** 设施类型：窝 6、棚 7，放养幼崽时只列出适用的设施。 */
 export const PEN_TYPE: Record<string, number> = { 窝: 6, 棚: 7 }
+
+/**
+ * 罐头时间窗的展示口径：与后端 core/src/config/ranch-automation.ts 的 ranchFeedRuleText
+ * 保持同一套说法，日志里看到什么、设置页就显示什么，避免两边各写一套文案。
+ */
+export const RANCH_FEED_GOAL_SHORT: Record<number, string> = {
+  2: '下一次成长',
+  3: '下一次生产',
+  4: '成熟期开始',
+  5: '下一次收获',
+}
+
+/** stage_after（刚进阶段就喂）用阶段名，不带「下一次」。 */
+export const RANCH_FEED_STAGE_SHORT: Record<number, string> = {
+  2: '成长期',
+  3: '生产期',
+  4: '成熟期',
+  5: '可收获期',
+}
+
+/** 窗口时长文案：整小时按小时说，其余按分钟。 */
+export function ranchFeedDurationText(minutes: unknown): string {
+  const value = Math.max(1, Math.round(Number(minutes) || 0))
+  if (value >= 60 && value % 60 === 0) return `${value / 60} 小时`
+  return `${value} 分钟`
+}
+
+export interface RanchFeedWindowSummaryInput {
+  /** any / longest / stage_within / stage_after。 */
+  stage?: string
+  /** stage_within / stage_after 的目标阶段：2 成长 / 3 生产 / 4 成熟 / 5 可收获。 */
+  goalStage?: number | string
+  /** minutes | stage_ratio。 */
+  windowMode?: string
+  windowMinutes?: number | string
+  /** 阶段占比 0–100。 */
+  windowPercent?: number | string
+}
+
+/**
+ * 把当前配置压成一句话，例如「距下一次收获 1 小时内喂」「进入生产期后前 37.5% 阶段内喂」。
+ * 不带时间窗的时机返回空串，调用方据此决定要不要渲染汇总。
+ */
+export function ranchFeedWindowSummary(input: RanchFeedWindowSummaryInput): string {
+  const stage = String(input.stage ?? '')
+  if (stage !== 'stage_within' && stage !== 'stage_after') return ''
+  const goalStage = Number(input.goalStage) || 3
+  const ratioMode = input.windowMode === 'stage_ratio'
+  const percent = Number(input.windowPercent) || 0
+  if (stage === 'stage_within') {
+    const goal = RANCH_FEED_GOAL_SHORT[goalStage] || '目标阶段'
+    if (ratioMode) return percent >= 100 ? `${goal}前的整个阶段喂` : `${goal}前 ${percent}% 阶段内喂`
+    return `距${goal} ${ranchFeedDurationText(input.windowMinutes)}内喂`
+  }
+  const name = RANCH_FEED_STAGE_SHORT[goalStage] || '目标阶段'
+  if (ratioMode) return percent >= 100 ? `${name}整段加速` : `进入${name}后前 ${percent}% 阶段内喂`
+  return `进入${name}后 ${ranchFeedDurationText(input.windowMinutes)}内喂`
+}
