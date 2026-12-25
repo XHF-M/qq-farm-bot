@@ -255,3 +255,18 @@ test('休息倒计时基准只跟 serverTime 走，分区刷新不重置', () =>
   // restLeft 用 serverTime + 本地 tick，不能用已按分区时刻算好的 restRemainingSec 硬扛
   assert.match(trip, /props\.activity\?\.serverTime \?\? 0\) \+ tickSinceLoad\.value/)
 })
+
+test('明信片册显示每张卡的持有张数', () => {
+  const travel = source('core/src/services/activity-center/travel.ts')
+  const panel = source('web/src/components/activity/gameplays/chuanshu/ChuanshuMemoryTab.vue')
+  const store = source('web/src/stores/travel.ts')
+  // 卡册 GetCardBook 逐张下发 count，DTO 原样透传
+  assert.match(travel, /const count = num\(row\?\.count\)/)
+  assert.match(travel, /counts\.set\(id, count\)/)
+  assert.match(travel, /cardDto\(id, owned, cardCount\(id\)/)
+  assert.match(store, /\/\*\* 持有张数（卡册 count）：>1 才有多余的可赠送 \*\/\s*\n\s*count: number/)
+  // 卡片右下角角标 + 详情弹窗标签，>1 高亮提示可赠送
+  assert.match(panel, /v-if="card\.count > 0" class="card__count"/)
+  assert.match(panel, /'card__count--dup': card\.count > 1/)
+  assert.match(panel, /持有 \{\{ pickedCard\.count \}\} 张/)
+})
