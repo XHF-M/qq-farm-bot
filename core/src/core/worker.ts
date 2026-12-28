@@ -173,7 +173,9 @@ function ranchNextRunAt(): number {
 function wakeRanchMarketExchange({ id }: { id: 7002 | 1008 }): void {
     if (!loginReady) return;
     const auto = getAutomation();
-    if ((auto[RANCH_MARKET_SWITCH_BY_CURRENCY[id]] ?? auto.ranch_market_organic) !== true) return;
+    // 同一种货币可能对应多个货架开关（松果既换化肥也换金券），任一开启就值得再看一次集市。
+    const keys: readonly string[] = RANCH_MARKET_SWITCH_BY_CURRENCY[id] ?? [];
+    if (!keys.some(key => (auto[key] ?? auto.ranch_market_organic) === true)) return;
     ranchAutomation.requestMarketCheck();
     scheduleUnifiedNextTick();
 }

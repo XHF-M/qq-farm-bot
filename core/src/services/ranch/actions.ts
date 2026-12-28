@@ -384,6 +384,8 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         const count = positiveCount(input.count);
         const good = current.goods.find((entry: any) => entry.id === id);
         if (!good?.available || (good.remaining !== null && count > good.remaining)) throw error('RANCH_EXCHANGE_UNAVAILABLE', '集市已离场、商品受限或限购已用完');
+        // 集市有多个货架（化肥、金券），日志带上奖励名才能区分兑的是哪一档。
+        plan.label = good.reward.name ? `集市兑换${good.reward.name}` : LABELS.exchange;
         plan.payload = { goods_id: id, count, period_day: current.periodDay, round_index: current.roundIndex };
         plan.costItems = [itemDto({ id: good.price.id, count: BigInt(good.price.count) * BigInt(count) })];
         plan.expectedRewards = [itemDto({ id: good.reward.id, count: BigInt(good.reward.count) * BigInt(count) })];

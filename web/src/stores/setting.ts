@@ -15,6 +15,8 @@ export interface AutomationConfig {
   ranch_market_organic?: boolean
   ranch_market_organic_poop?: boolean
   ranch_market_organic_pinecone?: boolean
+  /** 集市「牧场好物」货架：松果换金券。 */
+  ranch_market_pinecone_gold?: boolean
   ranch_grass?: boolean
   ranch_grass_buy?: boolean
   ranch_grass_threshold_percent?: number

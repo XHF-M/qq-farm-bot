@@ -191,6 +191,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_market_organic: true,
     ranch_market_organic_poop: true,
     ranch_market_organic_pinecone: true,
+    // 松果换金券（牧场好物货架）会烧掉高级货币，和培育所一样默认关闭，由用户主动开。
+    ranch_market_pinecone_gold: false,
     ranch_grass: true,
     ranch_grass_buy: true,
     ranch_grass_threshold_percent: 20,
@@ -319,17 +321,23 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
     return value;
 }
 
+/**
+ * 集市兑换开关：同一种货币可能对应多个货架（松果既换有机化肥，也按「牧场好物」换金券），
+ * 所以按「货币 + 奖励」拆成独立开关，互不牵连。
+ */
 export const RANCH_MARKET_SWITCH_BY_CURRENCY = {
-    7002: 'ranch_market_organic_poop',
-    1008: 'ranch_market_organic_pinecone',
+    7002: ['ranch_market_organic_poop'],
+    1008: ['ranch_market_organic_pinecone', 'ranch_market_pinecone_gold'],
 } as const;
-export const RANCH_MARKET_SWITCH_KEYS = Object.values(RANCH_MARKET_SWITCH_BY_CURRENCY);
+export const RANCH_MARKET_SWITCH_KEYS = Object.values(RANCH_MARKET_SWITCH_BY_CURRENCY).flat();
+/** 旧总开关只迁移这两个化肥开关；松果换金券是新增的消耗型兑换，必须由用户显式开启。 */
+const LEGACY_MARKET_SWITCH_KEYS = ['ranch_market_organic_poop', 'ranch_market_organic_pinecone'];
 
 /** 旧配置的总开关只填充缺失的新字段，已明确设置的独立开关优先。 */
 export function migrateRanchMarketAutomation(input: Record<string, any>): Record<string, any> {
     const result = { ...input };
     if (typeof result.ranch_market_organic === 'boolean') {
-        for (const key of RANCH_MARKET_SWITCH_KEYS) {
+        for (const key of LEGACY_MARKET_SWITCH_KEYS) {
             if (result[key] === undefined) result[key] = result.ranch_market_organic;
         }
     }
