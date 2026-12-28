@@ -131,9 +131,6 @@ const ranchSwitches = [
   ['ranch_activate_shed', '自动解锁一级棚（免费）'],
   ['ranch_upgrade', '自动升级建筑（金券）'],
   ['ranch_sell', '自动出售产物'],
-  ['ranch_market_organic_poop', '集市粑粑兑换有机化肥'],
-  ['ranch_market_organic_pinecone', '集市松果兑换有机化肥'],
-  ['ranch_market_pinecone_gold', '集市松果兑换金券'],
   ['ranch_clean', '自动清理'],
   ['ranch_grass', '自动补充牧草'],
   ['ranch_grass_buy', '牧草不足时购买（金券）'],
@@ -148,6 +145,13 @@ const ranchSwitches = [
   ['ranch_share', '每日分享礼包'],
   ['ranch_daily_benefit', '每日商城福利'],
 ] as const
+/** 集市兑换单独成组：三种兑换共用便便/松果两种货币，夹在主开关里看不出关系。 */
+const ranchMarketSwitches = [
+  ['ranch_market_organic_poop', '集市便便兑换化肥'],
+  ['ranch_market_organic_pinecone', '集市松果兑换化肥'],
+  ['ranch_market_pinecone_gold', '集市松果兑换金券'],
+] as const
+const ranchMarketEnabledCount = computed(() => ranchMarketSwitches.filter(([key]) => settings.value.automation[key]).length)
 const ranchFriendSwitches = [
   ['ranch_friend_steal', '自动偷取产物'],
   ['ranch_friend_produce', '自动帮忙生产'],
@@ -291,6 +295,27 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                 :disabled="!settings.automation[key]"
               />
             </div>
+            <div class="automation-feed-card col-span-full">
+              <div class="automation-feed-card__head">
+                <span class="automation-feed-card__title">集市兑换</span>
+                <span
+                  class="automation-feed-card__summary"
+                  :class="ranchMarketEnabledCount
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-300'
+                    : 'bg-gray-100 text-gray-500 dark:bg-gray-700/40 dark:text-gray-400'"
+                >
+                  {{ ranchMarketEnabledCount }} / {{ ranchMarketSwitches.length }} 已开启
+                </span>
+              </div>
+              <div class="ranch-market-switches">
+                <div v-for="[key, label] in ranchMarketSwitches" :key="key" class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                </div>
+              </div>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                松果既换化肥也换金券：两个都开时先换化肥，剩下的松果才换金券。松果按 8 / 4 / 1 小时档换化肥，便便按 4 / 1 小时档，金券 80 松果换 4 万、每轮限 5 次。
+              </p>
+            </div>
             <template v-for="feed in ranchFeedWindows" :key="`${feed.key}-window`">
               <div
                 v-if="isWindowedFeedStage(settings.automation[feed.stageKey])"
@@ -352,7 +377,7 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               分钟最多 1440，占比可填 100（整段）、37.5 或 3/8；已经能产 / 能收的个体自动跳过。
             </p>
             <div class="col-span-full text-xs text-gray-500 dark:text-gray-400">
-              三种兑换可独立开启；松果按 8 小时、4 小时、1 小时兑换化肥，粑粑按 4 小时、1 小时兑换化肥；「牧场好物」货架用 80 松果换 4 万金券，每轮限 5 次。松果换化肥与松果换金券共用松果，同时开启时先换化肥，剩下的松果才换金券。到访或货币到账后排队，登录、重连和日常巡查时核对集市状态。
+              集市兑换在仓鼠驿站到访或货币到账后排队，登录、重连和日常巡查时核对集市状态。
             </div>
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_grass_threshold_percent" class="w-full" label="牧草余量不超过（%）时补充" type="number" min="1" max="100" step="1" :disabled="!settings.automation.ranch_grass" />
@@ -1103,6 +1128,18 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.375rem 0.5rem;
+}
+
+/* 集市三项：按可用宽度自动折行，宽了三列、窄了两列，最后一行自动均分，不留半格空白。 */
+.ranch-market-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ranch-market-switches > * {
+  flex: 1 1 14rem;
+  min-width: 0;
 }
 
 .automation-feed-card__title {
