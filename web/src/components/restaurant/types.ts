@@ -440,3 +440,25 @@ export interface LayoutDraftRow {
   y: number
   direction: number
 }
+
+/** 家具类型上限条（ownedByType / limitByType 对齐 decoTypeB 名字后的行）。 */
+export interface FurnitureTypeRow {
+  typeId: string
+  name: string
+  owned: number
+  limit: number
+  percent: number
+  isNearLimit: boolean
+  isFull: boolean
+}
+
+/** 图鉴卡片：一件家具一行，skins 是后端展开的全部皮肤，ownedSkins 是已拥有的那部分。 */
+export interface CatalogFurnitureRow {
+  id: string
+  furnitureType: string
+  score: number
+  owned: number
+  skins: Array<{ skinId: string, score: number, disabled: boolean }>
+  mainSkinId: string
+  ownedSkins: Array<{ skinId: string, score: number, disabled: boolean }>
+}

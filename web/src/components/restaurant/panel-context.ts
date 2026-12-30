@@ -11,13 +11,18 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type {
   ActiveTab,
+  CatalogFurnitureRow,
   DishSlot,
+  FurnitureStock,
+  FurnitureTypeRow,
   HostLearner,
+  LayoutDraftRow,
   OpenOrder,
   RecipeIngredient,
   RecipeRow,
   RevealResult,
   RestaurantActivityDto,
+  RestaurantBuildDto,
   RestaurantStaffDto,
   RestaurantRecipesDto,
   RestaurantStudyDto,
@@ -152,6 +157,18 @@ export interface RestaurantPanelContext {
   endAtText: (value: string | number | null | undefined) => string
   avatarOk: (url: string) => boolean
   markAvatarBroken: (url: string) => void
+  // ---- 装修分区 ----
+  build: Ref<RestaurantBuildDto | null>
+  furnitureStockRows: ComputedRef<Array<FurnitureStock & { iconSkinId: string }>>
+  furnitureTypeRows: ComputedRef<FurnitureTypeRow[]>
+  furnitureTypeNearLimit: ComputedRef<FurnitureTypeRow[]>
+  catalogFurnitureWithSkins: ComputedRef<CatalogFurnitureRow[]>
+  furnitureIconUrl: (skinId: string | number | null | undefined) => string
+  layoutDraft: Ref<LayoutDraftRow[]>
+  layoutName: Ref<string>
+  layoutSelectedCount: ComputedRef<number>
+  previewLayoutDraft: () => void
+  saveLayoutDraft: () => void
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string
