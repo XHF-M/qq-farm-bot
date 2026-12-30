@@ -47,6 +47,35 @@ const RESTAURANT_FIRST_RUN_DELAY_MS = 240 * 1000;
 /** 步骤之间留间隔，避免同一连接连发多个 RPC 被服务端限流。 */
 const RESTAURANT_STEP_SPACER_MS = 900;
 
+/**
+ * 领取类动作（F-39）：只「拿」，不「花」。
+ * 通知补领轮只跑这几步 —— 补货/雇佣/研发/送花/偷学要么花金币或道具、要么改经营状态，通知轮一律不碰。
+ */
+const RESTAURANT_CLAIM_FLAG_KEYS = [
+    'claimTasks', 'dailyShare', 'claimOffline', 'processOrders', 'cleanTrash', 'claimWage',
+] as const;
+
+/**
+ * 这些动作要靠餐厅快照判断「要不要做」。
+ * 只跑领取时若开着的动作一个都不在这里（比如只领餐厅任务），就不必为一次通知多发一轮读请求。
+ */
+const RESTAURANT_SNAPSHOT_FLAG_KEYS = [
+    'claimOffline', 'processOrders', 'cleanTrash', 'claimWage',
+    'seatCustomers', 'restock', 'giftDecor', 'hire', 'research', 'listDish',
+    'studyRecall', 'studyTuition', 'studyExpose', 'studyDispatch', 'studyFast',
+] as const;
+
+/**
+ * 两次通知补领之间的最小间隔（毫秒）：服务端刚推过的数据没必要立刻重读，
+ * 也避免任务通知几十秒一条时把补领排成一条长队（上游 39a7a279 的 CLAIM_PASS_MIN_INTERVAL_MS 同口径）。
+ */
+const RESTAURANT_CLAIM_PASS_MIN_INTERVAL_MS = 60 * 1000;
+
+interface RunOptions { claimsOnly?: boolean }
+
+/** 本轮结果：领取到的条目数 + 业务失败数（网关让路不算失败）。 */
+interface RunSummary { claims: number, failed: number }
+
 function isRestaurantAutomationEnabled(automation: any = {}): boolean {
     return RESTAURANT_AUTOMATION_KEYS.some(key => automation[key] === true);
 }
@@ -54,6 +83,17 @@ function isRestaurantAutomationEnabled(automation: any = {}): boolean {
 function restaurantAutoConfigChanged(prev: any = {}, next: any = {}): boolean {
     // 只认开关：改巡查区间由 startRestaurantTimer 重排定时器生效，不该顺带触发一次立即执行。
     return RESTAURANT_AUTOMATION_KEYS.some(key => prev[key] !== next[key]);
+}
+
+/**
+ * 餐厅任务领取是否开启（F-39）。
+ *
+ * 这两个开关（restaurant_auto_task_growth / restaurant_auto_task_daily）不在这 16 个巡查开关里，
+ * 因为它们由 services/task.ts 的 claimRestaurantTasks 自己判断，只用来决定通知补领轮要不要带上
+ * 「领取餐厅任务」这一步 —— 两个都关时通知补领轮根本不该发 TaskInfo 读请求。
+ */
+function restaurantTaskClaimEnabled(automation: any = {}): boolean {
+    return automation.restaurant_auto_task_growth === true || automation.restaurant_auto_task_daily === true;
 }
 
 /** 偷学类开关（都是真实经济/社交动作，默认全关）。注意这里用的是 run() 的 flags 键名，不是 settings 键名。 */
@@ -73,6 +113,12 @@ function createRestaurantAutomation(deps: {
      */
     autoHire?: (snapshot: any) => Promise<{ changed: boolean, detail: string }>;
     claimOffline: () => Promise<any>;
+    /**
+     * 餐厅任务领取（F-39，实现在 ../task.ts 的 claimRestaurantTasks）：只碰 500001+/600001+ 两个 id 段，
+     * 开关是 restaurant_auto_task_growth / restaurant_auto_task_daily。
+     * 通知补领轮最先跑它 —— 这条腿只要任务列表，不需要餐厅快照。
+     */
+    claimTasks?: () => Promise<{ growth?: number, daily?: number, skipped?: boolean }>;
     /** 每日分享状态（share_id=204 的本地缓存快照，不发 RPC）。缺省时按「未知 → 照常尝试」处理。 */
     dailyShareState?: () => any;
     /** 自动领餐厅每日分享礼包（80041:1 外卖道具）；已分享过会先补 ReportShare。 */
@@ -100,12 +146,16 @@ function createRestaurantAutomation(deps: {
     const {
         getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, placeOrders, processOrders,
         researchDish, listDish, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
-        dailyShareState, claimDailyShare, giftDecor, scheduleStudyWake, autoHire,
+        dailyShareState, claimDailyShare, giftDecor, scheduleStudyWake, autoHire, claimTasks,
     } = deps;
     const sleep = deps.sleep || ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
     /** 同一原因一天只记一次日志，避免每轮刷屏。 */
     const skipLoggedOn = new Map<string, string>();
     let running = false;
+    /** 本轮领取条目数与业务失败数（让路不计失败），see RunSummary。 */
+    let claims = 0;
+    let failed = 0;
+    const summary = (): RunSummary => ({ claims, failed });
 
     function todayKey(): string {
         // 用本地日期：toISOString() 是 UTC，「一天只记一次」会在北京时间 08:00 提前翻页。
@@ -146,6 +196,7 @@ function createRestaurantAutomation(deps: {
                 });
                 return false;
             }
+            failed += 1;
             log('餐厅', `餐厅自动 ${action} 失败：${error?.message || error}`, {
                 module: 'restaurant', event: '餐厅自动', result: 'fail', action,
             });
@@ -153,34 +204,56 @@ function createRestaurantAutomation(deps: {
         }
     }
 
-    async function run(flags: Record<string, boolean>): Promise<void> {
-        if (running) return;
-        if (!Object.values(flags).some(Boolean)) return;
-        const studyEnabled = RESTAURANT_STUDY_FLAG_KEYS.some(key => flags[key] === true);
+    /**
+     * 跑一轮餐厅自动化。
+     *
+     * @param rawFlags 本轮要跑的动作（settings 开关映射后的 flags 键名）。
+     * @param options options.claimsOnly 为通知补领模式（F-39）：只跑 RESTAURANT_CLAIM_FLAG_KEYS 里的
+     *   领取类动作，购买/补货/雇佣/研发/送花/偷学一律跳过；只领任务这类不需要快照的补领还会省掉那一轮读请求。
+     */
+    async function run(rawFlags: Record<string, boolean>, options: RunOptions = {}): Promise<RunSummary> {
+        if (running) return summary();
+        const claimsOnly = options.claimsOnly === true;
+        // 补领轮只保留领取类 flag：调用方就算把整张开关表丢进来，也不会漏出补货/雇佣/研发这类动作。
+        const flags: Record<string, boolean> = claimsOnly
+            ? Object.fromEntries(RESTAURANT_CLAIM_FLAG_KEYS
+                .filter(key => rawFlags[key] === true)
+                .map(key => [key, true]))
+            : rawFlags;
+        const active = Object.keys(flags).filter(key => flags[key] === true);
+        if (!active.length) return summary();
+        const studyEnabled = !claimsOnly && RESTAURANT_STUDY_FLAG_KEYS.some(key => flags[key] === true);
         // 自动上架也依赖快照里的菜谱数据（learned 但未上架的清单），所以跟研发共用 research 快照选项。
-        const researchEnabled = flags.research === true || flags.listDish === true;
+        const researchEnabled = !claimsOnly && (flags.research === true || flags.listDish === true);
+        const needSnapshot = RESTAURANT_SNAPSHOT_FLAG_KEYS.some(key => flags[key] === true);
         const snapshotOptions: { study?: boolean, research?: boolean } = {};
         if (studyEnabled) snapshotOptions.study = true;
         if (researchEnabled) snapshotOptions.research = true;
+        claims = 0;
+        failed = 0;
         running = true;
         try {
-            const snapshot = await getSnapshot(Object.keys(snapshotOptions).length ? snapshotOptions : undefined).catch((error: any) => {
-                if (isGatewayYieldError(error)) {
-                    yielded = true;
-                    log('餐厅', `餐厅自动读取快照网关繁忙，本轮让路：${error?.message || error}`, {
-                        module: 'restaurant', event: '餐厅自动', result: 'skip', action: 'snapshot', reason: 'gateway-busy',
+            let snapshot: any = null;
+            if (needSnapshot) {
+                snapshot = await getSnapshot(Object.keys(snapshotOptions).length ? snapshotOptions : undefined).catch((error: any) => {
+                    if (isGatewayYieldError(error)) {
+                        yielded = true;
+                        log('餐厅', `餐厅自动读取快照网关繁忙，本轮让路：${error?.message || error}`, {
+                            module: 'restaurant', event: '餐厅自动', result: 'skip', action: 'snapshot', reason: 'gateway-busy',
+                        });
+                        return null;
+                    }
+                    failed += 1;
+                    log('餐厅', `餐厅自动读取快照失败：${error?.message || error}`, {
+                        module: 'restaurant', event: '餐厅自动', result: 'fail', action: 'snapshot',
                     });
                     return null;
-                }
-                log('餐厅', `餐厅自动读取快照失败：${error?.message || error}`, {
-                    module: 'restaurant', event: '餐厅自动', result: 'fail', action: 'snapshot',
                 });
-                return null;
-            });
-            if (!snapshot) return;
-            if (!snapshot.created) {
-                skip('未开业', '当前账号还没开餐厅');
-                return;
+                if (!snapshot) return summary();
+                if (!snapshot.created) {
+                    skip('未开业', '当前账号还没开餐厅');
+                    return summary();
+                }
             }
 
             let ordersHandled = false;
@@ -210,15 +283,41 @@ function createRestaurantAutomation(deps: {
                                 .map((item: any) => `${item.name || item.id}×${item.count}`)
                                 .join('、');
                             done('每日分享', text || '完成', { reported: result?.reported === true });
+                            claims += 1;
                         }
                         await sleep(RESTAURANT_STEP_SPACER_MS);
                     }
                 }
             }
 
+            // ---------- 餐厅任务（F-39） ----------
+            // 任务领取的实现在 services/task.ts（成长 500001+ / 每日 600001+，开关 restaurant_auto_task_growth /
+            // restaurant_auto_task_daily）。它是通知补领的唯一触发者：服务器推「有任务可领」时先领它，
+            // 而且这条腿只要任务列表、不需要餐厅快照，所以排在快照依赖步骤之前。
+            if (flags.claimTasks && claimTasks) {
+                let result: any = null;
+                if (await step('领取餐厅任务', async () => { result = await claimTasks(); })) {
+                    const growth = Number(result?.growth) || 0;
+                    const daily = Number(result?.daily) || 0;
+                    const count = growth + daily;
+                    if (result?.skipped) {
+                        skip('领取餐厅任务', '餐厅任务自动领取开关未开启');
+                    } else if (count > 0) {
+                        done('领取餐厅任务', `${count} 项（成长 ${growth} / 每日 ${daily}）`);
+                        claims += count;
+                    } else {
+                        skip('领取餐厅任务', '没有可领取的餐厅任务');
+                    }
+                }
+            }
+
+            // 剩下的领取步骤（离线收益 / 结算 / 清垃圾 / 工资）都要靠快照判断要不要发请求。
+            if (!snapshot) return summary();
+
             if (flags.claimOffline && snapshot.hasOfflineSettlement) {
                 if (await step('领离线收益', claimOffline)) {
                     done('领离线收益', '完成');
+                    claims += 1;
                     // 离线收益走 ProcessOrders 入账，顺带把到点订单一起结了
                     ordersHandled = true;
                 }
@@ -246,6 +345,7 @@ function createRestaurantAutomation(deps: {
             if (flags.processOrders && !ordersHandled) {
                 if (Number(snapshot.readyOrderCount) > 0) {
                     if (await step('结算订单', processOrders)) done('结算订单', `${snapshot.readyOrderCount} 单`);
+                    claims += 1;
                     await sleep(RESTAURANT_STEP_SPACER_MS);
                 } else {
                     skip('结算订单', '没有到点订单');
@@ -277,6 +377,7 @@ function createRestaurantAutomation(deps: {
             if (flags.cleanTrash) {
                 if (Number(snapshot.trashCount) > 0) {
                     if (await step('清垃圾', cleanTrash)) done('清垃圾', `${snapshot.trashCount} 个`);
+                    claims += 1;
                     await sleep(RESTAURANT_STEP_SPACER_MS);
                 } else {
                     skip('清垃圾', '没有垃圾');
@@ -307,6 +408,7 @@ function createRestaurantAutomation(deps: {
                     const hasWage = unclaimed === undefined || unclaimed === null || Number(unclaimed) > 0;
                     if (hasWage) {
                         if (await step('领工资', claimWage)) done('领工资', '完成');
+                        claims += 1;
                         // 领工资也是真 RPC，要占一格限速位；否则紧接的研发/加速会贴着它连发。
                         await sleep(RESTAURANT_STEP_SPACER_MS);
                     } else {
@@ -470,6 +572,7 @@ function createRestaurantAutomation(deps: {
                     }
                 }
             }
+            return summary();
         } finally {
             running = false;
         }
@@ -481,11 +584,15 @@ function createRestaurantAutomation(deps: {
 module.exports = {
     RESTAURANT_AUTOMATION_KEYS,
     RESTAURANT_STUDY_FLAG_KEYS,
+    RESTAURANT_CLAIM_FLAG_KEYS,
+    RESTAURANT_SNAPSHOT_FLAG_KEYS,
+    RESTAURANT_CLAIM_PASS_MIN_INTERVAL_MS,
     RESTAURANT_FIRST_RUN_DELAY_MS,
     RESTAURANT_STEP_SPACER_MS,
     restaurantCheckIntervalMinutes,
     restaurantCheckIntervalMs,
     isRestaurantAutomationEnabled,
+    restaurantTaskClaimEnabled,
     restaurantAutoConfigChanged,
     createRestaurantAutomation,
 };

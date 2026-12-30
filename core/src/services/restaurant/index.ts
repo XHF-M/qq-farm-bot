@@ -2816,6 +2816,13 @@ function createDefaultService() {
     });
 }
 
+/**
+ * 通知补领调度（F-39）：装在这里而不是 worker.ts —— 通知是账号级的实时信号，
+ * 而餐厅已经有「一处装配默认实例」的先例（本文件的 createDefaultService）。
+ * 调度器自己只做合并/节流/互斥，真正的领取动作仍然交给 ./auto 的单轮执行器（claimsOnly 模式）。
+ */
+require('./auto-claim').installRestaurantClaimPass();
+
 module.exports = {
     createRestaurantService,
     ...createDefaultService(),
