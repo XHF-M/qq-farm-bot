@@ -159,6 +159,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         snow_wish_auto_share_reward: true,
         /** 雪乡围炉：攒够 10 张券自动单抽（真实消耗券，默认关） */
         snow_wish_auto_wish: false,
+        /** 餐厅：每日分享礼包（share_id=204，奖励 80041:1 外卖道具，默认关） */
+        restaurant_auto_daily_share: false,
         /** 餐厅：领离线收益（真实入账，默认关） */
         restaurant_auto_claim_offline: false,
         /**

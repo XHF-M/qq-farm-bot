@@ -171,6 +171,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
      * 0 = 不满就补（旧行为）；N = 仅当槽位 剩余/容量*100 <= N 时才补（补货量仍补满到容量）。
      */
     restaurant_restock_threshold_percent: number;
+  /** 餐厅：每日分享礼包（share_id=204，奖励 80041:1 外卖道具，默认关闭） */
+  restaurant_auto_daily_share: boolean;
   /** 餐厅：自动清垃圾拿奖励（默认关闭） */
   restaurant_auto_clean_trash: boolean;
   /** 餐厅：自动领工资（默认关闭） */
