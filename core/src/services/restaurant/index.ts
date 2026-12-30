@@ -2561,11 +2561,44 @@ function createRestaurantService(deps: any) {
      * 目标来自「已知好友 gid」（好友模块已有缓存，不再额外拉好友列表），逐个问
      * GetStudyCandidates：普通模式挑第一个「同菜系 + 有学费折扣」的候选派出，最多试
      * STUDY_SCAN_LIMIT(4) 个 host；极速模式（restaurant_auto_study_fast）扫
-     * STUDY_FAST_SCAN_LIMIT(8) 个 host 跨好友择优。失败的 host 记 30 分钟冷却。
+     * STUDY_FAST_SCAN_LIMIT(8) 个 host 跨好友择优。
+     *
+     * F-38：不再用一个内存里的 30 分钟冷却 Map 盲扫，而是先让 auto-social 的 planStudyHosts
+     * 按本地档案 + 菜系进度排好序（已知有可学菜的直奔、菜系这一级学完了的整片跳过、
+     * 上一轮刚偷过和过期待复查的垫到兜底），再逐位尝试，把「学到哪 / 学完了 / 没开放」
+     * 写回档案。冷却也落进档案的 busyUntil，重启不会把已经失败的宿主再问一遍。
      */
-    const studyHostCooldown = new Map<string, number>();
     const STUDY_HOST_COOLDOWN_MS = 30 * 60 * 1000;
     const STUDY_NOT_OPEN_CODE = 1054101;
+    /** 上一轮真正派出去的那位：下一轮垫到兜底，别连着薅同一个好友。 */
+    let lastStudyHostGid = '';
+    /** 菜系剪枝要判「这道菜我学会没有」；十分钟内复用同一份菜谱进度，别每轮多打一次 RPC。 */
+    const LEARNED_RECIPE_CACHE_MS = 10 * 60_000;
+    let learnedRecipeCache: { at: number, dishIds: Set<number> } | null = null;
+    /**
+     * 未掌握的菜谱判定器。
+     *
+     * 读菜谱失败时退回「都能学」：宁可多扫两个好友，也不能让一次读失败把整轮派学停掉
+     * （auto-social.studyableFromRecipes 的口径同理：查不到必须视为可学）。
+     */
+    async function resolveStudyable(): Promise<(recipeId: number) => boolean> {
+        const nowMs = Date.now();
+        if (!learnedRecipeCache || nowMs - learnedRecipeCache.at > LEARNED_RECIPE_CACHE_MS) {
+            try {
+                const progress = await readRecipeProgress();
+                learnedRecipeCache = {
+                    at: nowMs,
+                    dishIds: new Set((progress.recipes || [])
+                        .filter((row: any) => row.learned)
+                        .map((row: any) => Number(row.dishId))),
+                };
+            } catch {
+                return () => true;
+            }
+        }
+        const learned = learnedRecipeCache.dishIds;
+        return (recipeId: number) => !learned.has(Number(recipeId));
+    }
     function studyErrorCode(error: any): number {
         const direct = Number(error?.code);
         if (Number.isFinite(direct) && direct > 0) return direct;
@@ -2610,7 +2643,13 @@ function createRestaurantService(deps: any) {
      */
     async function autoDispatchRestaurantStudy(
         hostGids?: unknown[],
-        options: { fast?: boolean, deadline?: number, myLevel?: number } = {},
+        options: {
+            fast?: boolean,
+            deadline?: number,
+            myLevel?: number,
+            /** gid → 好友农场等级（可选）：只是「对方更高级可能菜更多」的排序加权。 */
+            friendLevels?: Record<string, number>,
+        } = {},
     ) {
         const fast = options.fast === true;
         /** F-36：极速偷师优先主餐（普通模式维持「第一位可学好友直接派」，不受影响）。 */
@@ -2618,13 +2657,15 @@ function createRestaurantService(deps: any) {
         const scanLimit = fast ? STUDY_FAST_SCAN_LIMIT : STUDY_SCAN_LIMIT;
         const myLevel = Number(options.myLevel) || 0;
         const deadline = Number(options.deadline) || 0;
+        // auto-social 是社交后端的车道，只借用它导出的纯函数与档案读写，本文件不加业务逻辑。
+        const social = require('./auto-social');
         const { getEffectiveKnownQqFriendGids } = require('../friend/gid-manager');
         const fromCaller: string[] = (Array.isArray(hostGids) ? hostGids : []).map((gid: any) => str(gid));
         const knownFriends: any[] = getEffectiveKnownQqFriendGids() || [];
         const fromFriends: string[] = knownFriends.map((gid: any) => str(gid));
         let scene3Gids: string[] = [];
+        const selfGid = str(require('../../utils/network').getUserState?.()?.gid);
         try {
-            const selfGid = str(require('../../utils/network').getUserState?.()?.gid);
             scene3Gids = (await fetchScene3Friends())
                 .filter((item: any) => item.gid !== selfGid)
                 .map((item: any) => item.gid);
@@ -2632,6 +2673,23 @@ function createRestaurantService(deps: any) {
         const hosts: string[] = [...fromCaller, ...fromFriends, ...scene3Gids]
             .filter((gid: string, index: number, list: string[]) => !!gid && gid !== '0' && list.indexOf(gid) === index);
         const nowMs = Date.now();
+        const marks: Record<string, any> = social.loadStudyHostMarks(selfGid);
+        const isStudyable = await resolveStudyable();
+        const plan = social.planStudyHosts({
+            hosts,
+            marks,
+            myLevel,
+            selfFarmLevel: Number(require('../../utils/network').getUserState?.()?.level) || 0,
+            friendLevels: options.friendLevels || {},
+            lastHost: lastStudyHostGid,
+            isStudyable,
+            now: nowMs,
+        });
+        /** 排好序的目标：已确认有可学菜的 → 没扫过的 → 接待位满的 → 上一轮那位/过期待复查的。 */
+        const ordered: string[] = [...plan.primary, ...plan.fallback].map((entry: any) => entry.gid);
+        const markBusy = (hostGid: string) => {
+            marks[hostGid] = social.withStudyHostBusy(marks[hostGid], nowMs + STUDY_HOST_COOLDOWN_MS, nowMs);
+        };
         let tried = 0;
         let locked = 0;
         /** 最后一处真失败的原因：巡查日志要能说清「为什么这轮没派出去」，不能一律报「没有可派学的好友菜」。 */
@@ -2641,92 +2699,128 @@ function createRestaurantService(deps: any) {
         const tryDispatch = async (hostGid: string, hostType: number, target: any) => {
             try {
                 const reply = await dispatchRestaurantStudy(hostGid, target.dishId, hostType);
-                return { dispatched: true, hostGid, ...reply, dishName: target.dishName };
+                lastStudyHostGid = hostGid;
+                return { dispatched: true, hostGid, ...reply, dishName: target.dishName, ...(locked ? { locked } : {}) };
             } catch (error: any) {
                 if (isStudyNotOpenError(error)) {
                     locked += 1;
+                    marks[hostGid] = social.studyHostMarkLocked({
+                        myLevel, code: studyErrorCode(error), now: nowMs,
+                    });
                     return null;
                 }
                 lastReason = `派学失败：${error?.message || error}`;
-                studyHostCooldown.set(hostGid, nowMs + STUDY_HOST_COOLDOWN_MS);
+                markBusy(hostGid);
                 logWarn('餐厅', `餐厅偷学派学失败（host=${hostGid}）：${error?.message || error}`, {
                     module: 'restaurant', event: '餐厅偷学', hostGid,
                 });
                 return null;
             }
         };
-        for (const hostGid of hosts) {
-            if (tried >= scanLimit) break;
-            // 极速模式已经比出候选、且本轮剩余时长不够再扫下一个好友：提前落袋，别把派遣挤没。
-            if (fast && best && deadline > 0 && deadline - Date.now() < STUDY_DISPATCH_RESERVE_MS) break;
-            const until = studyHostCooldown.get(hostGid) || 0;
-            if (until > nowMs) continue;
-            tried += 1;
-            let candidates: any[] = [];
-            let hostType = 0;
-            try {
-                const result = await getRestaurantStudyCandidates(hostGid, 0);
-                candidates = result.candidates || [];
-            } catch (error: any) {
-                // 偷师未开放（餐厅等级不足，可能是自己或对方）：按跳过处理，不记失败也不触发退避。
-                if (isStudyNotOpenError(error)) {
-                    locked += 1;
-                    continue;
-                }
-                // 系统 NPC/BOT 餐厅用 host_type=0 会抛 1005030，回退 BOT 再试一次
+        try {
+            for (const hostGid of ordered) {
+                if (tried >= scanLimit) break;
+                // 极速模式已经比出候选、且本轮剩余时长不够再扫下一个好友：提前落袋，别把派遣挤没。
+                if (fast && best && deadline > 0 && deadline - Date.now() < STUDY_DISPATCH_RESERVE_MS) break;
+                const until = Number(marks[hostGid]?.busyUntil) || 0;
+                if (until > nowMs) continue;
+                tried += 1;
+                let candidates: any[] = [];
+                let hostType = 0;
                 try {
-                    const botResult = await getRestaurantStudyCandidates(hostGid, 1);
-                    candidates = botResult.candidates || [];
-                    hostType = 1;
-                } catch (botError: any) {
-                    if (isStudyNotOpenError(botError)) {
+                    const result = await getRestaurantStudyCandidates(hostGid, 0);
+                    candidates = result.candidates || [];
+                } catch (error: any) {
+                    // 偷师未开放（餐厅等级不足，可能是自己或对方）：按跳过处理，不记失败也不触发退避。
+                    if (isStudyNotOpenError(error)) {
                         locked += 1;
+                        marks[hostGid] = social.studyHostMarkLocked({
+                            myLevel, code: studyErrorCode(error), now: nowMs,
+                        });
                         continue;
                     }
-                    lastReason = `读取好友可学菜失败：${botError?.message || botError}`;
-                    studyHostCooldown.set(hostGid, nowMs + STUDY_HOST_COOLDOWN_MS);
+                    // 系统 NPC/BOT 餐厅用 host_type=0 会抛 1005030，回退 BOT 再试一次
+                    try {
+                        const botResult = await getRestaurantStudyCandidates(hostGid, 1);
+                        candidates = botResult.candidates || [];
+                        hostType = 1;
+                    } catch (botError: any) {
+                        if (isStudyNotOpenError(botError)) {
+                            locked += 1;
+                            marks[hostGid] = social.studyHostMarkLocked({
+                                myLevel, code: studyErrorCode(botError), now: nowMs,
+                            });
+                            continue;
+                        }
+                        lastReason = `读取好友可学菜失败：${botError?.message || botError}`;
+                        markBusy(hostGid);
+                        continue;
+                    }
+                }
+                // 读到可学菜就先把「学到哪」写进档案（含外菜系未收录的新菜），派学失败也不丢这份情报。
+                // 没有可学菜时同一个构造器给出 exhausted（记下下次解锁等级，到点或升级后才复查）。
+                marks[hostGid] = social.studyHostMarkLearnable(candidates, { myLevel, now: nowMs });
+                if (!candidates.length) {
+                    lastReason = '好友的菜都没有可学空间';
                     continue;
                 }
+                // 优先同菜系（`is_my_cuisine`），其次熟练度离上限最远的（能学得多）。
+                const ranked = candidates.slice().sort((a, b) => {
+                    if (fast) return compareStudyCandidate(a, b, preferMain);
+                    if (a.isMyCuisine !== b.isMyCuisine) return a.isMyCuisine ? -1 : 1;
+                    const roomA = (Number(a.proficiencyCap) || 0) - (Number(a.totalProficiency) || 0);
+                    const roomB = (Number(b.proficiencyCap) || 0) - (Number(b.totalProficiency) || 0);
+                    return roomB - roomA;
+                });
+                const target = ranked[0];
+                if (!fast) {
+                    const result = await tryDispatch(hostGid, hostType, target);
+                    if (result) return result;
+                    continue;
+                }
+                const current = { hostGid, hostType, candidate: target };
+                if (!best || compareStudyCandidate(current.candidate, best.candidate, preferMain) < 0) best = current;
+                // 命中自身等级上限：不用再扫了，直接在当前好友这里派（趁在场）。
+                // 优先主餐时，只有「满级且是主餐」才算真的没得挑——满级配餐后面可能还有主餐。
+                const priorityCapReached = myLevel > 0
+                    && (Number(target.dishUnlockLevel) || 0) >= myLevel
+                    && (!preferMain || isMainDishCandidate(target));
+                if (priorityCapReached) {
+                    const result = await tryDispatch(hostGid, hostType, target);
+                    if (result) return result;
+                }
             }
-            if (!candidates.length) {
-                lastReason = '好友的菜都没有可学空间';
-                studyHostCooldown.set(hostGid, nowMs + STUDY_HOST_COOLDOWN_MS);
-                continue;
-            }
-            // 优先同菜系（`is_my_cuisine`），其次熟练度离上限最远的（能学得多）。
-            const ranked = candidates.slice().sort((a, b) => {
-                if (fast) return compareStudyCandidate(a, b, preferMain);
-                if (a.isMyCuisine !== b.isMyCuisine) return a.isMyCuisine ? -1 : 1;
-                const roomA = (Number(a.proficiencyCap) || 0) - (Number(a.totalProficiency) || 0);
-                const roomB = (Number(b.proficiencyCap) || 0) - (Number(b.totalProficiency) || 0);
-                return roomB - roomA;
-            });
-            const target = ranked[0];
-            if (!fast) {
-                const result = await tryDispatch(hostGid, hostType, target);
+            if (fast && best) {
+                const result = await tryDispatch(best.hostGid, best.hostType, best.candidate);
                 if (result) return result;
-                continue;
             }
-            const current = { hostGid, hostType, candidate: target };
-            if (!best || compareStudyCandidate(current.candidate, best.candidate, preferMain) < 0) best = current;
-            // 命中自身等级上限：不用再扫了，直接在当前好友这里派（趁在场）。
-            // 优先主餐时，只有「满级且是主餐」才算真的没得挑——满级配餐后面可能还有主餐。
-            const priorityCapReached = myLevel > 0
-                && (Number(target.dishUnlockLevel) || 0) >= myLevel
-                && (!preferMain || isMainDishCandidate(target));
-            if (priorityCapReached) {
-                const result = await tryDispatch(hostGid, hostType, target);
-                if (result) return result;
-            }
+            const prune = plan.skippedCuisineDone + plan.skippedHostLevelLow + plan.skippedExhausted + plan.skippedLocked;
+            const reason = tried > 0
+                ? (lastReason || (locked ? '好友的菜都学不了（偷师未开放或无可学空间）' : '没有可派学的好友菜'))
+                : (hosts.length
+                    ? (prune > 0
+                        ? `可学的好友都在冷却中（档案跳过 ${prune} 位：菜系学完 ${plan.skippedCuisineDone}、等级不够 ${plan.skippedHostLevelLow}、学完 ${plan.skippedExhausted}、未开放 ${plan.skippedLocked}）`
+                        : '可学的好友都在冷却中')
+                    : '没有可派学的好友（先同步好友列表）');
+            return {
+                dispatched: false,
+                tried,
+                reason,
+                ...(locked ? { locked } : {}),
+                /** 档案剪枝的计数，日志/面板可用（F-38）。 */
+                skipped: {
+                    cuisineDone: plan.skippedCuisineDone,
+                    hostLevelLow: plan.skippedHostLevelLow,
+                    exhausted: plan.skippedExhausted,
+                    locked: plan.skippedLocked,
+                },
+                knownLearnable: plan.knownLearnableCount,
+            };
+        } finally {
+            try {
+                social.saveStudyHostMarks(selfGid, marks);
+            } catch { /* 档案写失败不能把派学结果吞掉 */ }
         }
-        if (fast && best) {
-            const result = await tryDispatch(best.hostGid, best.hostType, best.candidate);
-            if (result) return result;
-        }
-        const reason = tried > 0
-            ? (lastReason || (locked ? '好友的菜都学不了（偷师未开放或无可学空间）' : '没有可派学的好友菜'))
-            : (hosts.length ? '可学的好友都在冷却中' : '没有可派学的好友（先同步好友列表）');
-        return { dispatched: false, tried, reason, ...(locked ? { locked } : {}) };
     }
 
     /**
@@ -2783,7 +2877,7 @@ function createRestaurantService(deps: any) {
         ),
         autoDispatchRestaurantStudy: (
             hostGids?: unknown[],
-            options?: { fast?: boolean, deadline?: number, myLevel?: number },
+            options?: { fast?: boolean, deadline?: number, myLevel?: number, friendLevels?: Record<string, number> },
         ) => sceneRun(() => autoDispatchRestaurantStudy(hostGids, options)),
         /** 雇主状态（岗位配额/总人数/今日特长），自动雇佣用（F-23）。 */
         getRestaurantEmployerState: () => sceneRun(() => getRestaurantEmployerState()),
