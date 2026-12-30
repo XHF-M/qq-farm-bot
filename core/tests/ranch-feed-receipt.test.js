@@ -111,3 +111,24 @@ test('op_results 指向不在本次目标里的动物 → 判失败（否则喂�
     assert.equal(wrongKind.ok, false);
     assert.match(wrongKind.reason, /类型不是动物操作/);
 });
+
+test('扣量、余量、目标三者同时不一致 → 一律 unknown，且先报最硬的扣量超限', () => {
+    const reply = {
+        deduct_secs: 99999,                       // 超过本轮可用 7200
+        bucket_remain_secs: 1,
+        op_results: [{ kind: 1, facility_inst_id: '99', target_id: 7777 }],  // 也不在目标里
+    };
+    const receipt = verifyFeedReceipt(plan, reply, before(7200), { bag: bag(5) });
+    assert.equal(receipt.ok, false);
+    assert.match(receipt.reason, /超过本轮可用/);
+    assert.notEqual(receipt.needsLiveBag, true, '扣量本身就不合法，不该再去回读背包兜底');
+});
+
+test('喂养前读不到背包 → 直接 unknown，不拿「回执自报余量」当证据', () => {
+    const reply = { deduct_secs: 1800, bucket_remain_secs: 5400, op_results: [{ kind: 1, facility_inst_id: '11', target_id: 9001 }] };
+    for (const missing of [null, undefined, {}, { bag: null }]) {
+        const receipt = verifyFeedReceipt(plan, reply, missing, { bag: bag(5400) });
+        assert.equal(receipt.ok, false);
+        assert.match(receipt.reason, /喂养前的背包未能读到/);
+    }
+});

@@ -157,3 +157,33 @@ test('ensureFriendsCached 缓存为空时才拉一次好友列表，已有缓存
     assert.equal(fetchCount, 2);
     assert.deepEqual(failing.getFriendsListCacheOnly(), []);
 });
+
+test('磁盘缓存里的空白昵称归一化成 GID:<gid>，且命中缓存时一个请求都不发', (t) => {
+    const accountId = 'acc-blank-name';
+    process.env.FARM_ACCOUNT_ID = accountId;
+    const file = cacheFile(accountId);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({
+        version: 1,
+        friends: [
+            { gid: 400001, name: '', avatarUrl: 'https://a/9.png', level: 12 },
+            { gid: 400002, name: '   ', avatarUrl: '', level: 13 },
+            { gid: 400003, name: '有名字', avatarUrl: '', level: 14 },
+        ],
+    }), 'utf8');
+
+    let fetchCount = 0;
+    const mod = loadFreshVisitStrategy(t, {
+        getAllFriends: async () => {
+            fetchCount += 1;
+            return { game_friends: [] };
+        },
+    });
+
+    const cached = mod.getFriendsListCacheOnly();
+    const byGid = new Map(cached.map(f => [Number(f.gid), f.name]));
+    assert.equal(byGid.get(400001), 'GID:400001', '没有昵称就显示 GID，不显示数字裸号');
+    assert.equal(byGid.get(400002), 'GID:400002', '全空格也算没昵称');
+    assert.equal(byGid.get(400003), '有名字', '有昵称的照旧');
+    assert.equal(fetchCount, 0, '命中磁盘缓存就不该再发请求');
+});
