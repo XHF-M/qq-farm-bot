@@ -653,7 +653,7 @@
       "type": "chore",
       "lane": "proto-net",
       "owner": "通信协议",
-      "status": "todo",
+      "status": "doing",
       "title": "解析 2026-12-30 Reqable 真机抓包：TaskInfo(场景3)/偷学四件套/雇员候选/送花/成长基金礼包",
       "scope": [
         "tools/"
@@ -661,6 +661,21 @@
       "dependsOn": [],
       "note": "用户 14:02 已用 Reqable 完成抓包，目录 C:/Users/Administrator/AppData/Roaming/Reqable/capture（2460 个 .reqable 文件，约 145MB）。格式：websocket 帧文件与按消息拆分的 req/res body 文件混放；帧头已见 `00000001` + 4B 时间戳 + 4B 长度 + 1B 长度 + 负载，负载为 gamepb RPC（service/method/加密体）。已验证内含真实游戏流量：66 个 gamepb service，重点 RestaurantStudyService / RestaurantStaffService / RestaurantRecipeService / TaskService / ShareService / CloseFriendService / ActivityBodyGrowthFund。产出要求（写进 tools/capture-20261230/，禁止提交抓包原文件、禁止把 token/gid/昵称等账号标识写进仓库）：① TaskInfo(global_scene_id=3) 回包逐字段，尤其 share_multiple 实测值 → 解 F-09 的翻倍判定；② 偷学四件套（StudyCandidates/DispatchStudy/GetRestaurantStudy/PayStudyTuition/RecallStudy）请求与回包字段、pending_proficiency 取值实例，供 F-17 复核 payable 口径；③ GrowthFundPendingGift 里 gift_id 的 wire type 实测（佐证 F-18 的 int64→string）；④ GetStaffCandidates 回包 5 条原始字段，佐证 F-10 的字段映射；⑤ CloseFriendService 里是否存在送花接口与亲密度余量字段（F-24 前置）；⑥ ShareService 里 share_id=204 的请求/回包与奖励实例（F-16 前置）。解析脚本放 tools/decode-reqable-capture.mjs（Node 22 跑，pnpm -C core 的 protobufjs 可 require core 侧依赖），把 .reqable 转成 .bin 帧后可直接复用 tools/decode-latest-protocols.js 的解码路径。",
       "startedAt": "2026-12-30"
+    },
+    {
+      "id": "F-28",
+      "type": "test",
+      "lane": "qa",
+      "owner": "质量医生",
+      "status": "todo",
+      "title": "protobuf 回归用例：GrowthFundPendingGift.gift_id 为 string、pending_gifts 不再降级",
+      "scope": [
+        "core/tests/"
+      ],
+      "dependsOn": [
+        "F-18"
+      ],
+      "note": "照搬上游 d3dfc1c7 的 core/tests/restaurant-protocol.test.js 同款：用最小构造体（field1 为 string gift_id，带上 5/6/7/8/9 全字段）解 ActivityBodyGrowthFund，断言 level=8、pending_gifts.length=1、gift_id 是 string、confirm_deadline_at=1798650000、state=1；反向用临时 int64 schema 断言仍抛 invalid wire type。只写 core/tests/，不改 proto。"
     }
   ]
 }
