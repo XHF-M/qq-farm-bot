@@ -23,7 +23,7 @@ import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 
 const qs = new URLSearchParams(location.search)
-const SECTIONS = ['overview', 'business', 'friends', 'study', 'recipes', 'staff', 'build', 'tasks', 'auto']
+const SECTIONS = ['overview', 'business', 'friends', 'study', 'recipes', 'staff', 'build', 'mall', 'tasks', 'auto']
 const rawSection = qs.get('section') || 'overview'
 const section = SECTIONS.includes(rawSection) ? rawSection : 'overview'
 if (qs.get('dark') === '1') document.documentElement.classList.add('dark')
@@ -296,6 +296,85 @@ const BUILD = {
   },
 }
 
+// 商城（8 餐厅礼包 / 9 限时商店）：字段对齐 RestaurantMallDto / MallProductDto，
+// 故意留一档带 error、一件不可购买、一件免费，把三分支都覆盖到。
+const MALL = {
+  tabs: [
+    {
+      slotType: 8,
+      name: '餐厅礼包',
+      products: [
+        {
+          productId: '80041',
+          slotType: 8,
+          name: '开业礼包',
+          rewards: [{ id: '1001', name: '金币', count: '8888' }, { id: '6021', name: '大麦', count: '3' }],
+          price: { itemId: '1001', name: '金币', count: 1200, unitPrice: 1200, isFree: false },
+          isFree: false,
+          hasDiscount: true,
+          discountPrice: 900,
+          remaining: 2,
+          restrictionText: '每日 3 次',
+          canBuy: true,
+          unavailableReason: '',
+          isOwned: false,
+        },
+        {
+          productId: '80042',
+          slotType: 8,
+          name: '新客免费礼',
+          rewards: [{ id: '6022', name: '满堂红', count: '1' }],
+          price: { itemId: '1001', name: '金币', count: 0, unitPrice: 0, isFree: true },
+          isFree: true,
+          hasDiscount: false,
+          discountPrice: 0,
+          remaining: null,
+          restrictionText: '限领 1 次',
+          canBuy: true,
+          unavailableReason: '',
+          isOwned: false,
+        },
+        {
+          productId: '80043',
+          slotType: 8,
+          name: '装潢礼包',
+          rewards: [{ id: '1809', name: '青瓷花瓶', count: '2' }],
+          price: { itemId: '1001', name: '金币', count: 5200, unitPrice: 5200, isFree: false },
+          isFree: false,
+          hasDiscount: false,
+          discountPrice: 0,
+          remaining: 0,
+          restrictionText: '今日已售完',
+          canBuy: false,
+          unavailableReason: '今日已售完',
+          isOwned: true,
+        },
+      ],
+    },
+    {
+      slotType: 9,
+      name: '限时商店',
+      products: [
+        {
+          productId: '90001',
+          slotType: 9,
+          name: '限时食材箱',
+          rewards: [{ id: '6023', name: '彩蝶迎宾', count: '5' }],
+          price: { itemId: '1001', name: '金币', count: 2600, unitPrice: 2600, isFree: false },
+          isFree: false,
+          hasDiscount: false,
+          discountPrice: 0,
+          remaining: 5,
+          restrictionText: '每小时 1 次',
+          canBuy: true,
+          unavailableReason: '',
+          isOwned: false,
+        },
+      ],
+    },
+  ],
+}
+
 const TASKS = {
   growth: [
     { id: 500001, desc: '本周研发 5 道新菜', progress: 3, totalProgress: 5, isClaimed: false, isUnlocked: true, canClaim: false, rewards: [{ id: 2, count: 800 }] },
@@ -372,6 +451,7 @@ api.defaults.adapter = async (config: any) => {
   else if (url.includes('/api/restaurant/recipes')) data = RECIPES
   else if (url.includes('/api/restaurant/staff')) data = STAFF
   else if (url.includes('/api/restaurant/build')) data = BUILD
+  else if (url.includes('/api/restaurant/mall')) data = MALL
   else if (url.includes('/api/restaurant/tasks/claim')) data = { growth: 0, daily: 2, skipped: false }
   else if (url.includes('/api/restaurant/tasks')) data = TASKS
   else if (url.includes('/api/restaurant/automation')) data = AUTOMATION
