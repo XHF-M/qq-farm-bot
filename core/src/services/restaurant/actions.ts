@@ -39,6 +39,33 @@ const OPERATE_OPENING_TASK_CLAIM = 82;
 const OPERATE_OPENING_TIER_CLAIM = 83;
 const OPERATE_BATTLE_PASS_CLAIM = 76;
 
+/**
+ * 雇佣时长档：协议 `HireStaffRequest` 没有独立时长字段，时长就是 `HireTarget.tier_id`
+ * （1=6 小时 / 2=12 小时 / 3=24 小时，以活动数据 `staff_tiers[].hireSec` 为准）。
+ * 手动雇佣传 `hours`（6/12/24）时由这里换算成 tier_id；不传则沿用原来的 tierId 口径。
+ */
+const STAFF_HIRE_HOURS: number[] = [6, 12, 24];
+const STAFF_TIERS: Array<{ id: number; hireSec: number }> = (() => {
+    try {
+        const list = require('../../activity-data/restaurant-2026122801.json').staff_tiers;
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+})();
+
+/** 时长（小时）→ 档位 id；档位表里找不到返回 0，由调用方报错（绝不静默落到 6 小时）。 */
+function staffTierIdByHours(hours: number): number {
+    const tier = STAFF_TIERS.find(t => Number(t.hireSec) === hours * 3600);
+    return tier ? Number(tier.id) : 0;
+}
+
+/** 档位 id → 时长（小时），回包给面板确认用；未知档位返回 0。 */
+function staffHoursByTierId(tierId: number): number {
+    const tier = STAFF_TIERS.find(t => Number(t.id) === tierId);
+    return tier ? Math.round(Number(tier.hireSec) / 3600) : 0;
+}
+
 const LABELS: Record<string, string> = {
     create: '餐厅开张',
     trial: '菜品试做',
@@ -224,7 +251,31 @@ function createRestaurantActions(ctx: any) {
 
     async function hireStaff(payload: any) {
         return serializeMutation(async () => {
-            const tierId = intValue(payload.tierId ?? payload.optionId ?? payload.tier_id ?? 1, '雇佣档位', 1, 99);
+            // 手动雇佣时长（F-60）：payload.hours ∈ {6,12,24} → 换算成时长档 tier_id（协议里时长就是档位）。
+            // 不传 hours 时完全沿用旧口径（tierId/optionId/tier_id，默认 1 = 6 小时），老调用点零回归。
+            const rawHours = payload.hours ?? payload.hireHours ?? payload.hire_hours;
+            const hoursGiven = rawHours !== undefined && rawHours !== null && rawHours !== '';
+            const rawTier = payload.tierId ?? payload.optionId ?? payload.tier_id;
+            let tierId: number;
+            let hours = 0;
+            if (hoursGiven) {
+                const n = Number(rawHours);
+                if (!STAFF_HIRE_HOURS.includes(n)) {
+                    fail('雇佣时长只支持 6 / 12 / 24 小时', 'RESTAURANT_INVALID_INPUT');
+                }
+                hours = n;
+                tierId = staffTierIdByHours(hours);
+                if (!tierId) fail(`雇佣时长 ${hours} 小时没有对应档位`, 'RESTAURANT_INVALID_INPUT');
+                if (rawTier !== undefined && rawTier !== null && rawTier !== '') {
+                    const explicitTier = intValue(rawTier, '雇佣档位', 1, 99);
+                    if (explicitTier !== tierId) {
+                        fail(`雇佣时长 ${hours} 小时与档位 ${explicitTier} 不一致`, 'RESTAURANT_INVALID_INPUT');
+                    }
+                }
+            } else {
+                tierId = intValue(rawTier ?? 1, '雇佣档位', 1, 99);
+                hours = staffHoursByTierId(tierId);
+            }
             const job = intValue(payload.job ?? payload.role ?? 2, '职位', 1, 3);
             const source = intValue(payload.source ?? 1, '候选来源', 1, 3);
             const rawCfgId = payload.cfgId ?? payload.staffCfgId ?? payload.staff_cfg_id ?? payload.cfg_id;
@@ -248,6 +299,8 @@ function createRestaurantActions(ctx: any) {
             return {
                 action: 'hire',
                 hired: true,
+                tierId,
+                hours,
                 staff: staff ? {
                     staffId: str(staff.staff_id),
                     cfgId: str(staff.cfg_id),

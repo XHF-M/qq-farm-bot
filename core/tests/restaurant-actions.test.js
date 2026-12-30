@@ -199,7 +199,7 @@ test('revealRecipe：发 RevealRecipe，回包 ingredient_ids 映射成食材 DT
 });
 
 test('hire：HireStaff 请求带 source/tier_id/job/cfg_id，回包取 staff 与 total_cost', async () => {
-    const { service, calls } = await createService({
+    const { service, calls, types } = await createService({
         HireStaff: () => ({
             results: [{ source: 1, code: 0, staff: { staff_id: 11, cfg_id: 9001, job: 2, profile: { name: '小美' } } }],
             total_cost: { id: 1034, count: 800 },
@@ -221,6 +221,107 @@ test('hire：回包 code>0 抛 RESTAURANT_HIRE_FAILED', async () => {
         () => service.operateRestaurantAction('hire', { cfgId: 9001, tierId: 2, job: 2 }),
         err => err.code === 'RESTAURANT_HIRE_FAILED',
     );
+});
+
+// F-60 手动雇佣可选时长：协议 HireStaffRequest 没有时长字段，时长就是 HireTarget.tier_id
+// （staff_tiers：1=6h / 2=12h / 3=24h）。hours ∈ {6,12,24} 换算成 tier_id，其余值直接报错。
+/** 解出某次 HireStaff 调用的请求体，返回 targets（calls[i].payload 是原始 Buffer；int64 解出来是 Long，这里转成 number）。 */
+function hireTargets(types, call) {
+    return types.RestaurantHireStaffRequest.decode(call.payload).targets.map(t => ({
+        ...t,
+        tier_id: Number(t.tier_id || 0),
+        target_id: Number(t.target_id || 0),
+        cfg_id: Number(t.cfg_id || 0),
+        job: Number(t.job || 0),
+        source: Number(t.source || 0),
+    }));
+}
+
+test('hire：hours=12 时请求体 tier_id=2（12 小时档），回包带 tierId/hours', async () => {
+    const { service, calls, types } = await createService({
+        HireStaff: () => ({
+            results: [{ source: 1, code: 0, staff: { staff_id: 11, cfg_id: 9001, job: 2, profile: { name: '小美' } } }],
+            total_cost: { id: 1034, count: 800 },
+        }),
+    });
+    const result = await service.operateRestaurantAction('hire', { cfgId: 9001, hours: 12, job: 2, source: 1 });
+    const targets = hireTargets(types, calls[0]);
+    assert.equal(targets.length, 1);
+    assert.equal(targets[0].tier_id, 2);
+    assert.equal(targets[0].cfg_id, 9001);
+    assert.equal(result.hired, true);
+    assert.equal(result.tierId, 2);
+    assert.equal(result.hours, 12);
+});
+
+test('hire：hours 6/24 分别落 tier_id=1/3；snake_case hire_hours 也认', async () => {
+    for (const [hours, tier] of [[6, 1], [24, 3]]) {
+        const { service, calls, types } = await createService({
+            HireStaff: () => ({ results: [{ code: 0, staff: { staff_id: 12, cfg_id: 9002, job: 2, profile: { name: '小刚' } } }] }),
+        });
+        const result = await service.operateRestaurantAction('hire', { cfgId: 9002, hours });
+        assert.equal(hireTargets(types, calls[0])[0].tier_id, tier, `hours=${hours} 应映射到档位 ${tier}`);
+        assert.equal(result.hours, hours);
+    }
+    const { service, calls, types } = await createService({
+        HireStaff: () => ({ results: [{ code: 0, staff: { staff_id: 13, cfg_id: 9003, job: 2, profile: { name: '阿珍' } } }] }),
+    });
+    await service.operateRestaurantAction('hire', { cfgId: 9003, hire_hours: 12 });
+    assert.equal(hireTargets(types, calls[0])[0].tier_id, 2);
+});
+
+test('hire：不传 hours 行为保持原样（默认档位 1 = 6 小时；显式 tierId 原样透传）', async () => {
+    const { service, calls, types } = await createService({
+        HireStaff: () => ({ results: [{ code: 0, staff: { staff_id: 11, cfg_id: 9001, job: 2, profile: { name: '小美' } } }] }),
+    });
+    const def = await service.operateRestaurantAction('hire', { cfgId: 9001 });
+    assert.equal(hireTargets(types, calls[0])[0].tier_id, 1);
+    assert.equal(def.tierId, 1);
+    assert.equal(def.hours, 6);
+
+    const { service: s2, calls: c2, types: t2 } = await createService({
+        HireStaff: () => ({ results: [{ code: 0, staff: { staff_id: 11, cfg_id: 9001, job: 2, profile: { name: '小美' } } }] }),
+    });
+    const explicit = await s2.operateRestaurantAction('hire', { cfgId: 9001, tierId: 2 });
+    assert.equal(hireTargets(t2, c2[0])[0].tier_id, 2);
+    assert.equal(explicit.hours, 12);
+});
+
+test('hire：非法 hours（0/8/"abc"）报 RESTAURANT_INVALID_INPUT，且不发 RPC', async () => {
+    for (const bad of [0, 8, 'abc', 3.5, -6]) {
+        const { service, calls } = await createService({
+            HireStaff: () => ({ results: [{ code: 0 }] }),
+        });
+        await assert.rejects(
+            () => service.operateRestaurantAction('hire', { cfgId: 9001, hours: bad }),
+            err => err.code === 'RESTAURANT_INVALID_INPUT',
+            `hours=${JSON.stringify(bad)} 应被拒绝`,
+        );
+        assert.equal(calls.length, 0, `hours=${JSON.stringify(bad)} 不应发出 HireStaff`);
+    }
+});
+
+test('hire：hours 与 tierId 同时给且不一致报错，一致则放行', async () => {
+    const { service, calls, types } = await createService({
+        HireStaff: () => ({ results: [{ code: 0, staff: { staff_id: 11, cfg_id: 9001, job: 2, profile: { name: '小美' } } }] }),
+    });
+    await assert.rejects(
+        () => service.operateRestaurantAction('hire', { cfgId: 9001, hours: 12, tierId: 3 }),
+        err => err.code === 'RESTAURANT_INVALID_INPUT',
+    );
+    assert.equal(calls.length, 0);
+    await service.operateRestaurantAction('hire', { cfgId: 9001, hours: 12, tierId: 2 });
+    assert.equal(hireTargets(types, calls[0])[0].tier_id, 2);
+});
+
+test('hire：好友候选（source=2）也能带 hours，tier_id 与 target_id 同包', async () => {
+    const { service, calls, types } = await createService({
+        HireStaff: () => ({ results: [{ source: 2, code: 0, staff: { staff_id: 21, cfg_id: 0, job: 2, profile: { name: '好友A' } } }] }),
+    });
+    const result = await service.operateRestaurantAction('hire', { source: 2, targetId: 88888, hours: 24, job: 2 });
+    assert.equal(hireTargets(types, calls[0])[0].tier_id, 3);
+    assert.equal(hireTargets(types, calls[0])[0].target_id, 88888);
+    assert.equal(result.hours, 24);
 });
 
 test('create：已开业直接 skipped，不发 CreateRestaurant', async () => {
