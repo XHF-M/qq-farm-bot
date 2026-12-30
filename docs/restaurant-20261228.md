@@ -88,13 +88,13 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
 | --- | --- | --- |
 | `restaurant_auto_claim_offline` | `hasOfflineSettlement` | 领离线收益（走 processOrders 入账） |
 | `restaurant_auto_process_orders` | `readyOrderCount > 0`（上一项已结算则跳过） | `ProcessOrders` |
-| `restaurant_auto_restock` | `restockSlotCount > 0`（已解锁、已上架、有容量且 `remaining < capacity` 的槽位） | `RestockDish all=true` |
+| `restaurant_auto_restock` | `restockSlotCount > 0`（已解锁、已上架、有容量，且 `Math.round(remaining/capacity*100) <= restaurant_restock_threshold_percent` 的槽位；阈值默认 0 表示「不满就补」） | `RestockDish all=true`，补满到 `capacity` |
 | `restaurant_auto_clean_trash` | `trashCount > 0` | `CleanTrash` |
 | `restaurant_auto_claim_wage` | `staffCount > 0` 且 `unclaimedWage > 0`（读不到概览时按可领处理） | `ClaimWage` 领全部 |
 | `restaurant_auto_study_recall` | `study.recallingCount > 0`（`recall_ready_at` 已过或已学满） | `RecallStudy` 逐条 |
 | `restaurant_auto_study_tuition` | `study.payableCount > 0`（`payable_tuition.count > 0`） | `PayStudyTuition` 逐条 |
 | `restaurant_auto_study_expose` | `study.exposableCount > 0`（`learner.can_expose`） | `ExposeLearner` 逐条 |
-| `restaurant_auto_study_dispatch` | `study.studyingCount === 0`（按 `canRecall` 反推，不猜 `state`） | `autoDispatchRestaurantStudy()` |
+| `restaurant_auto_study_dispatch` | `study.studyingCount === 0`（按 `StudyState(DONE=2/SETTLED=3)` 或 `end_reason > 0` 判定记录已结束，只数真在学的；另有「学时早过完还没学满 = 卡住」的 600 秒宽限，见 §5.0 第二批之后的 F-08 修复） | `autoDispatchRestaurantStudy()` |
 
 - 偷学四开关默认全关：学费是真实支出、曝光是社交动作。只有开了偷学开关才会多读两个 RPC
   （`GetStudyDispatches` + `GetHostLearners`），由 `getRestaurantAutomationSnapshot({study:true})` 控制。
@@ -104,12 +104,17 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
 
 - 巡查间隔：`restaurant_check_minutes`（下限）/ `restaurant_check_max_minutes`（上限），1–60 整数分钟，
   默认 10 / 20；每轮结束后在区间内随机取下一次间隔，上限等于下限即固定间隔。
-  校验在 `core/src/config/restaurant-automation.ts`，`applyConfigSnapshot` 与 `normalizeAccountConfig` 都有数值分支
-  （否则会被布尔兜底写成 `true`）。
+   校验在 `core/src/config/restaurant-automation.ts`，`applyConfigSnapshot` 与 `normalizeAccountConfig` 都有数值分支
+   （否则会被布尔兜底写成 `true`）。
+   补货阈值 `restaurant_restock_threshold_percent`：0–99 整数、默认 0（等价旧行为「不满就补」），
+   仅当槽位剩余百分比 <= 阈值时才补且补满；`normalizeRestaurantSetting` 对非法值抛 `INVALID_CONFIG`，
+   读取时由 `restaurantRestockThresholdPercent()` 夹到 0–99。
 - 定时器：`worker.ts` 用 `setTimeoutTask` 链（`scheduleRestaurantNextTick`）而不是固定 `setInterval`；
   `syncStatus().nextChecks.restaurantRemainSec` 上报下次巡查剩余秒数。
 - 快照字段（`getRestaurantAutomationSnapshot`）：`readyOrderCount` / `trashCount` / `restockSlotCount` / `restockSlots` /
-  `unclaimedWage`（多调一次 `GetEmployOverview`）/ `hasOfflineSettlement` / `staffCount`。
+  `dishSlotFills`（全部候选槽位带 `percent` / `needsRestock`）/ `restockThresholdPercent` /
+  `unclaimedWage`（多调一次 `GetEmployOverview`）/ `hasOfflineSettlement` / `staffCount` /
+  `finishedCount` / `stalledCount`。
 - 槽位 DTO 修复：proto 里 `DishSlots.main_slot / side_slot` 是 **repeated DishSlot**，字段是 `remaining / capacity`
   （不是 `count`）；旧实现读 `slots.main / slots.side` 且读 `count`，槽位恒为空。
 

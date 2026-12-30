@@ -379,13 +379,14 @@
         "core/src/types/config.ts",
         "core/src/config/restaurant-automation.ts"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "玩法后端",
       "dependsOn": [
         "F-08"
       ],
-      "note": "用户需求（m00127 区）：「自动补货目前是什么逻辑，什么时候补货，新增一个自动化设置，可以设置按百分比补货，不用每次巡查都补货」。现状（主控已查证）：开关 restaurant_auto_restock（core/src/types/config.ts:167-168，默认关）→ auto.ts:176-186 每轮巡查读 snapshot.restockSlotCount，>0（或 undefined 老快照）就调 restockAll → worker.ts:916 restaurant.restockRestaurantDish(undefined, true) → index.ts:1395-1455 逐个槽位 RestockDish，count = capacity - remaining 直接补满；预检在 index.ts:2033-2037，条件是 已解锁 && dishId 非空 && capacity>0 && remaining<capacity（即「只要不满就补」，不管少 1 份还是少 99 份）。要做的：新增设置键 restaurant_restock_threshold_percent（整数 0-99，默认 0 = 保持现状「不满就补」，行为不变），语义 = 仅当某槽位 remaining/capacity*100 <= 阈值 时才补；补货量仍补满到 capacity（用户只要求触发条件，不要求补到部分）。快照 index.ts:2117 restockSlotCount 与 restockSlots[]（已带 remaining/capacity）按同一阈值过滤，避免「预检说不用补、RPC 前又补」的口径分裂；auto.ts 的 skip 日志要把阈值和每条槽位的百分比写出来（现在只说「所有槽位都已满仓」，阈值生效后要能看出为什么跳过）。注意老快照没有该键时按 0 处理（不能因为配置缺失就永远不补）。前端设置 UI 见 F-15。要测试：core/tests/restaurant-auto.test.js 已有补货用例，补一条阈值边界（刚好等于阈值要补、低于阈值不补、0 阈值等价旧行为）；typecheck 绿、全量测试不新增失败。",
-      "startedAt": "2026-12-30"
+      "note": "已落地：6a988eb2（services 四文件，DEV_BOARD_ALLOW_MULTI_LANE=1 因 types/config.ts 跨声明）+ ffa0ad45（面板后端 models 两文件）+ 831e7d44（qa 用例，主控代提交）。新键 restaurant_restock_threshold_percent：整数 0-99、默认 0=旧行为；判定 Math.round(remaining/capacity*100) <= 阈值才补且补满；快照加 dishSlotFills/restockThresholdPercent；跳过日志写阈值与各槽位百分比；阈值在 getRestaurantAutomationSnapshot 内部解析，worker.ts:913 / data-provider.ts:396 / restaurant-routes.ts:70 三条路径口径一致。验证 888 条 876 通过 12 失败。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-13",
@@ -428,7 +429,7 @@
       "dependsOn": [
         "F-12"
       ],
-      "note": "配合 F-12 的 restaurant_restock_threshold_percent（0-99，0 = 不满就补）。参考现有数字项写法：web/src/components/settings/RestaurantAutomationCard.vue:42 CHECK_MIN_KEY = restaurant_check_minutes 那套（RestaurantPanel.vue:1099-1131 有同样的 clamp 逻辑，两处都要改，否则两套面板口径不一致）；开关列表在 RestaurantAutomationCard.vue:29-30、RestaurantPanel.vue:1150-1151。要求：输入框 clamp 到 0-99 整数、默认 0，旁边一句话说明「库存低于该百分比才补货，0 表示不满就补」；保存后触发自动刷新（同 :1201 的 dirty 判断）；web/src/stores/setting.ts:172 的 Restaurant 类型补上该键。"
+      "note": "依赖已解除：键名 restaurant_restock_threshold_percent、范围 0-99、服务端夹值就位。要改 web/src/components/settings/RestaurantAutomationCard.vue 与 RestaurantPanel.vue:1099-1131 的 clamp。"
     }
   ]
 }
