@@ -304,15 +304,21 @@ function createRestaurantAutomation(deps: {
 
                     if (flags.studyDispatch && dispatchStudy) {
                         // 还在学就不要再派：服务端一般限制同时学习数，硬派也是报错。
+                        // studyingCount 只算「真在学」的派遣，已结算/已中断的历史记录不计（见 index.ts isStudyDispatchStudying）。
                         if (Number(study.studyingCount) > 0) {
-                            skip('偷学派学', '已经有偷学在进行');
+                            const notes = [];
+                            if (Number(study.finishedCount) > 0) notes.push(`已学过 ${study.finishedCount} 条不计`);
+                            if (Number(study.staleCount) > 0) notes.push(`卡住 ${study.staleCount} 条不计`);
+                            const suffix = notes.length ? `，${notes.join('、')}` : '';
+                            skip('偷学派学', `已经有偷学在进行（${study.studyingCount} 条${suffix}）`);
                         } else {
                             let result: any = null;
                             const ok = await step('偷学派学', async () => { result = await dispatchStudy(); });
                             if (ok && result?.dispatched) {
                                 done('偷学派学', `${result.dishName || result.dishId}（host ${result.hostGid}）`);
                             } else if (ok) {
-                                skip('偷学派学', '没有可派学的好友菜');
+                                // 派学没成时要给出真实原因（好友都在冷却 / 无学空间 / 报错），不能一律说「没有可派学的好友菜」。
+                                skip('偷学派学', result?.reason || '没有可派学的好友菜');
                             }
                             await sleep(RESTAURANT_STEP_SPACER_MS);
                         }

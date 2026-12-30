@@ -1807,6 +1807,54 @@ function createRestaurantService(deps: any) {
         };
     }
 
+    /**
+     * 一条 StudyDispatchView 算不算「已经学过」（已结算 / 已中断的历史）。
+     *
+     * GetStudyDispatches 会把历史记录一起返回（面板「已经学过」段就是靠它们渲染的），
+     * 所以「还在学」不能再用 !canRecall 反推 —— 已中断（end_reason=5 被清退 / 1 到期）
+     * 的记录 learned_sec < plan_study_sec 且没有 recall_ready_at，永远 !canRecall，
+     * 会被当成「一直有偷学在进行」，把自动派学永久挡住。
+     *
+     * 判定口径与面板 `isStudyFinished`（web/src/components/restaurant/RestaurantPanel.vue:915）一致：
+     * 还能召回的一律不算结束；其余按 state=STUDY_STATE_DONE(2)/SETTLED(3) 或 end_reason>0 判定。
+     */
+    const STUDY_STATE_DONE = 2;
+    const STUDY_STATE_SETTLED = 3;
+    /** 卡死判定宽限：计划学时过了这么久还没学满，就按「服务端不会再推进的历史记录」处理。 */
+    const STUDY_STALE_GRACE_SEC = 600;
+    function isStudyDispatchFinished(record: any): boolean {
+        if (!record) return true;
+        if (record.canRecall) return false;
+        const state = Number(record.state) || 0;
+        if (state === STUDY_STATE_DONE || state === STUDY_STATE_SETTLED) return true;
+        return (Number(record.endReason) || 0) > 0;
+    }
+
+    /**
+     * 卡住的历史记录：既没到召回点、也没标结束，但计划学时早就过完了仍没学满
+     * （start_at + plan_study_sec 已经过去 STUDY_STALE_GRACE_SEC 以上）。
+     * 真在学的记录 learned_sec 是随时间涨的，学时过完还差一大截只可能是服务端不再推进的死记录；
+     * 不排掉它，自动派学就会被它永久占住名额 —— 这正是 F-08 的症状（三天零动作）。
+     * 没有 start_at 时无法判断，按「还在学」保守处理。
+     */
+    function isStudyDispatchStale(record: any, nowSec: number): boolean {
+        if (!record || record.canRecall) return false;
+        if (isStudyDispatchFinished(record)) return false;
+        const startAt = Number(record.startAt) || 0;
+        if (startAt <= 0) return false;
+        const planStudySec = Number(record.planStudySec) || 0;
+        if (planStudySec <= 0) return false;
+        if (Number(record.learnedSec) >= planStudySec) return false;
+        return nowSec - startAt >= planStudySec + STUDY_STALE_GRACE_SEC;
+    }
+
+    /** 「还在学」= 既没到召回点、也没结束。历史记录不算，否则自动派学永远被「已经有偷学在进行」挡住。 */
+    function isStudyDispatchStudying(record: any, nowSec: number): boolean {
+        if (!record || record.canRecall) return false;
+        if (isStudyDispatchFinished(record)) return false;
+        return !isStudyDispatchStale(record, nowSec);
+    }
+
     /** HostLearner：别人在我这儿学（我的菜被偷学）。 */
     function hostLearnerDto(raw: any) {
         const learner = raw?.learner || null;
@@ -1998,6 +2046,9 @@ function createRestaurantService(deps: any) {
         let study: any = null;
         if (options?.study) {
             const state = await readStudyState();
+            const nowSec = state.nowSec;
+            const finishedDispatches = state.dispatches.filter(isStudyDispatchFinished);
+            const staleDispatches = state.dispatches.filter((d: any) => isStudyDispatchStale(d, nowSec));
             study = {
                 recallingCount: state.dispatches.filter((d: any) => d.canRecall).length,
                 recalling: state.dispatches.filter((d: any) => d.canRecall)
@@ -2015,10 +2066,15 @@ function createRestaurantService(deps: any) {
                         learnerName: l.learnerName, dishName: l.dishName,
                     })),
                 /**
-                 * 还在学（没到召回点）的条数：state 枚举语义没逆出来，这里不猜 state，
-                 * 直接用 canRecall 反过来判断，避免把「已完成」误判成「学习中」。
+                 * 还在学的条数：必须按 state / end_reason 判定，不能拿 !canRecall 反推 ——
+                 * GetStudyDispatches 会连历史记录一起返回，而已中断/已结算的记录永远 !canRecall，
+                 * 用反推法会被当成「一直有偷学在进行」，自动派学永久不触发（F-08 根因）。
                  */
-                studyingCount: state.dispatches.filter((d: any) => !d.canRecall).length,
+                studyingCount: state.dispatches.filter((d: any) => isStudyDispatchStudying(d, nowSec)).length,
+                /** 已学过（已结算 / 已中断）的条数：只用于日志说明，不参与派学判定。 */
+                finishedCount: finishedDispatches.length,
+                /** 卡住的历史记录条数（学时过完还没学满）：同样不占派学名额，只用于日志说明。 */
+                staleCount: staleDispatches.length,
             };
         }
         // 自动研发：开了研发开关，或前端带 research=1 查「可研发」清单时，才读菜谱（GetAllRecipeProgress 一个 RPC，按需才花流量）。
@@ -2114,6 +2170,8 @@ function createRestaurantService(deps: any) {
         const nowMs = Date.now();
         let tried = 0;
         let locked = 0;
+        /** 最后一处真失败的原因：巡查日志要能说清「为什么这轮没派出去」，不能一律报「没有可派学的好友菜」。 */
+        let lastReason = '';
         for (const hostGid of hosts) {
             if (tried >= 3) break;
             const until = studyHostCooldown.get(hostGid) || 0;
@@ -2140,11 +2198,13 @@ function createRestaurantService(deps: any) {
                         locked += 1;
                         continue;
                     }
+                    lastReason = `读取好友可学菜失败：${botError?.message || botError}`;
                     studyHostCooldown.set(hostGid, nowMs + STUDY_HOST_COOLDOWN_MS);
                     continue;
                 }
             }
             if (!candidates.length) {
+                lastReason = '好友的菜都没有可学空间';
                 studyHostCooldown.set(hostGid, nowMs + STUDY_HOST_COOLDOWN_MS);
                 continue;
             }
@@ -2164,13 +2224,17 @@ function createRestaurantService(deps: any) {
                     locked += 1;
                     continue;
                 }
+                lastReason = `派学失败：${error?.message || error}`;
                 studyHostCooldown.set(hostGid, nowMs + STUDY_HOST_COOLDOWN_MS);
                 logWarn('餐厅', `餐厅偷学派学失败（host=${hostGid}）：${error?.message || error}`, {
                     module: 'restaurant', event: '餐厅偷学', hostGid,
                 });
             }
         }
-        return { dispatched: false, tried, ...(locked ? { locked } : {}) };
+        const reason = tried > 0
+            ? (lastReason || (locked ? '好友的菜都学不了（偷师未开放或无可学空间）' : '没有可派学的好友菜'))
+            : '可学的好友都在冷却中';
+        return { dispatched: false, tried, reason, ...(locked ? { locked } : {}) };
     }
 
     /**
