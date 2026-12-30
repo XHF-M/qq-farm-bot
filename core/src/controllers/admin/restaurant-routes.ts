@@ -32,21 +32,58 @@ function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     mountGet('/api/restaurant/recipes', 'getRestaurantRecipes');
     mountGet('/api/restaurant/staff', 'getRestaurantStaff');
     mountGet('/api/restaurant/build', 'getRestaurantBuild');
-    mountGet('/api/restaurant/automation', 'getRestaurantAutomationSnapshot');
-    // 餐厅生涯（CareerInfoGet global_scene_id=3），Worker 内切场景后查官方 RestaurantCareerInfo。
-    mountGet('/api/restaurant/career', 'getRestaurantCareer');
-    // 自动化页的「可研发」清单：带 ?research=1 让快照顺手读一次 GetAllRecipeProgress。
-    // 不传时保持原样（少一个 RPC），自动化轮询自己按开关决定是否要读。
-    app.get('/api/restaurant/automation/researchable', authRequired, async (req: Request, res: Response) => {
+    // 快照里偷学/可研发这两块各要额外读 1~2 个 RPC，所以默认不读，由前端按需带 ?study=1 / ?research=1。
+    // 取值写错直接 400：拼错的参数如果静默返回"少一块数据"的快照，前端只会以为没东西可做。
+    const FLAG_TRUE = ['1', 'true', 'yes', 'on'];
+    const FLAG_FALSE = ['0', 'false', 'no', 'off'];
+    const parseFlag = (value: unknown, name: string): boolean => {
+        const raw = String(value ?? '').trim().toLowerCase();
+        if (!raw) return false;
+        if (FLAG_TRUE.includes(raw)) return true;
+        if (FLAG_FALSE.includes(raw)) return false;
+        const err: any = new Error(`${name} 取值无效：${raw}（可用 1/0）`);
+        err.httpStatus = 400;
+        throw err;
+    };
+    const sendSnapshot = async (
+        req: Request,
+        res: Response,
+        preset: { research?: boolean } = {},
+    ): Promise<void> => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) {
+            res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            return;
+        }
+        let options: { study?: boolean, research?: boolean };
         try {
-            const data = await (ctx.provider as any).getRestaurantAutomationSnapshot(id, { research: true });
+            options = {
+                study: parseFlag(req.query.study, 'study'),
+                // preset.research=true 的路由（可研发清单）固定读菜谱，其余按 ?research=1。
+                research: preset.research === true ? true : parseFlag(req.query.research, 'research'),
+            };
+        } catch (e: any) {
+            res.status(400).json({ ok: false, error: e.message });
+            return;
+        }
+        try {
+            const data = await ctx.provider.getRestaurantAutomationSnapshot(id, options);
             res.json({ ok: true, data });
         } catch (e: any) {
             handleApiError(res, e);
         }
-    });
+    };
+    app.get('/api/restaurant/automation', authRequired, (req: Request, res: Response) => (
+        sendSnapshot(req, res)
+    ));
+    // 餐厅生涯（CareerInfoGet global_scene_id=3），Worker 内切场景后查官方 RestaurantCareerInfo。
+    mountGet('/api/restaurant/career', 'getRestaurantCareer');
+    // 自动化页的「可研发」清单：这条路由本身就是"要可研发清单"，research 固定为 true
+    // （多读一次 GetAllRecipeProgress），study 可叠 ?study=1。
+    // 只要基础项就别走这条，用 /api/restaurant/automation（不传参数即为基础快照）。
+    app.get('/api/restaurant/automation/researchable', authRequired, (req: Request, res: Response) => (
+        sendSnapshot(req, res, { research: true })
+    ));
     mountGet('/api/restaurant/study', 'getRestaurantStudy');
     // 餐厅任务：taskpb + global_scene_id=3，只含 500001+（成长）/ 600001+（每日）。
     // 农场主线（101046 等级提升至138级）不会出现在这里。

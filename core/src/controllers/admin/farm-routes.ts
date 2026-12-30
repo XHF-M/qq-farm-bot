@@ -50,7 +50,9 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    app.post('/api/automation', async (req: Request, res: Response) => {
+    // 整表保存自动化配置。authRequired 与 auth-routes.ts 的全局 /api 闸门重复但保留：
+    // 这条写盘的接口不该只靠"挂载顺序"保证鉴权。
+    app.post('/api/automation', authRequired, async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) {
             return res.status(400).json({ ok: false, error: 'Missing x-account-id' });

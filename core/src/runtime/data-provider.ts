@@ -392,7 +392,10 @@ function createDataProvider(options: DataProviderOptions) {
         getRestaurantRecipes: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantRecipes'),
         getRestaurantStaff: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStaff'),
         getRestaurantBuild: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantBuild'),
-        getRestaurantAutomationSnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantAutomationSnapshot'),
+        // options.study / options.research 由前端按需带（各多 1~2 个 RPC），不传就只读基础项。
+        getRestaurantAutomationSnapshot: (accountRef: string, options?: { study?: boolean, research?: boolean }) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantAutomationSnapshot', options)
+        ),
         getRestaurantCareer: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantCareer'),
         probeRestaurantDailyShare: (accountRef: string, docId?: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'probeRestaurantDailyShare', docId)

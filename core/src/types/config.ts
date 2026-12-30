@@ -46,6 +46,11 @@ export interface AutomationConfig extends RanchAutomationConfig {
   /** 允许自动放道具的目标好友 GID 白名单。 */
   close_friend_auto_gids: number[];
   task: boolean;
+  /**
+   * 主线/成长任务链（含客户端上报类 cond_type 15/25 补齐）；与每日任务 `task` 分开控制。
+   * 默认开，关掉只影响成长链，不影响每日/活跃任务。
+   */
+  growth_task: boolean;
   fertilizer_gift: boolean;
   fertilizer_buy_organic: boolean;
   fertilizer_buy_normal: boolean;
@@ -155,6 +160,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
   snow_wish_auto_wish: boolean;
   /** 餐厅：自动领取离线收益（走 ProcessOrders 入账，默认关闭） */
   restaurant_auto_claim_offline: boolean;
+  /** 餐厅：模拟顾客落座（往服务端上报 PlaceOrder，在座订单与收入的来源，默认开） */
+  restaurant_auto_seat_customers: boolean;
   /** 餐厅：自动结算到点订单（唯一真正落金币/经验的入口，默认关闭） */
   restaurant_auto_process_orders: boolean;
   /** 餐厅：自动全部补货（消耗食材，默认关闭） */
@@ -175,6 +182,10 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_study_expose: boolean;
   /** 餐厅：偷学 — 自动派学（挑好友的菜去学，默认关闭） */
   restaurant_auto_study_dispatch: boolean;
+  /** 餐厅：自动领餐厅成长任务（500001+ 那条链，只碰餐厅 id 段，默认开） */
+  restaurant_auto_task_growth: boolean;
+  /** 餐厅：自动领餐厅每日任务（600001–600003 三条，默认开） */
+  restaurant_auto_task_daily: boolean;
   /** 餐厅：巡查间隔下限（分钟，1–60），与上限组成每轮随机区间 */
   restaurant_check_minutes: number;
   /** 餐厅：巡查间隔上限（分钟，1–60）；等于下限即固定间隔 */
