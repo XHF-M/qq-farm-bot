@@ -68,6 +68,11 @@ node tools/dev-board/board.mjs board            # 重新生成 BOARD.md
 2. `pnpm -C core test` 不新增失败（历史 12 条固定失败见基线表）；
 3. `pnpm -C core lint` / `pnpm -C web typecheck` 对自己改动的文件无新增告警。
 
+## 4.5 沟通口径
+
+- 分发、开工、收工回执、验收反馈**统一发在群聊「qq-farm-bot 开发」**，不要只在私聊或只写 tasks.json，避免消息遗漏。
+- 看板 `docs/dev-board/BOARD.md` 是状态事实来源，群聊是沟通记录，两边都要有。
+
 ## 5. 提交约定
 
 - 一个任务一次提交（或按「逻辑单元」少量多次），提交信息沿用仓库风格：
