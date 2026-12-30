@@ -5,8 +5,8 @@
 
 ## 1. 协议（已反解，无需抓包）
 
-- 文件：`core/src/proto/restaurantpb.proto`（1522 行）
-- 规模：21 enum / 209 message / 7 service / **57 RPC**
+- 文件：`core/src/proto/restaurantpb.proto`（1564 行）
+- 规模：21 enum / 215 message / 7 service / **57 RPC**（209 message + 21 enum + 57 RPC 由生成脚本产出，另 6 个手写补：内联 Empty + 5 个场景背包消息 GetBagRequest/GetBagReply/GetBagTabRequest/BagTabInfo/GetBagTabReply）
 - 来源：100 包 `game.js` 里内嵌的 protobufjs 静态 module（`u.restaurantpb=((l={}).XxxService=function(){...},l)`），
   用 `.capture/dump-restaurant-proto.cjs` 逐 message 解析 decode/encode 函数，
   再用 `.capture/gen-restaurant-proto.cjs` 拼 proto 文本。
@@ -25,7 +25,7 @@
 | `RestaurantStudyService` | 9 | 偷学（派遣/曝光） |
 | `RestaurantOrderService` | 1 | processOrders（**唯一落金币/经验**） |
 
-- 运行时注册：`core/src/utils/proto.ts` 把 `restaurantpb` 下 209 个 message 全部以 `Restaurant<Name>` 注册
+- 运行时注册：`core/src/utils/proto.ts` 把 `restaurantpb` 下 215 个 message 全部以 `Restaurant<Name>` 注册
   （共 210 个，多出的是 `Empty`），新增 RPC 不必再改注册表。
 
 ## 2. 配置表
@@ -140,7 +140,7 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
 | --- | --- | --- |
 | 概览 | `/restaurant` | **只读**：等级/金币/装修分、**下次巡查倒计时**、出餐槽位状态（含「待补货」标记）、营业状态 chips、Buff 与访客、偷学摘要 chips；只留「去营业 / 去偷学」跳转，不挂任何写操作 |
 | 营业 | `/restaurant/business` | **可执行动作**（待结算订单 / 垃圾 / 离线结算 / 待补货槽位 四张卡）+ 所有经营动作：结算订单、逐槽位补货 / 全部补满、领离线收益、清垃圾、领工资；附在座订单与到点时间 |
-| 偷学 | `/restaurant/study` | 四段固定顺序：派学（选好友 → 选菜 → 派学，带学费放最上）→ 别人在学我（曝光）→ 我在学（进行中 + 已到点待召回，召回 / 交学费）→ 已经学过（已召回 / 已中断的历史，只读） |
+| 偷学 | `/restaurant/study` | 四段固定顺序：派学（选好友 → 选菜 → 派学，带学费放最上）→ 别人在学我（曝光）→ 我在学（进行中 + 已到点待召回，召回 / 交学费）→ 已经学过（已召回 / 已中断的历史，只读）。页头下方是 **行动带**（28px 主指标「到点可召回」+ 最早等待时长 + 去派学），把唯一会过期的动作提到首屏；到点行带左侧 4px 琥珀条 + 淡琥珀底 |
 | 菜谱 / 雇员 / 装修 / 自动化 | 同名路由 | 原样保留（自动化页只剩开关与定时巡查，「可执行动作」已挪到营业） |
 
 > 动机：概览既是首页又放按钮，很容易「看状态时顺手点了一个会花食材 / 花学费的按钮」。
