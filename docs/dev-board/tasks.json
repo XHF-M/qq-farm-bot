@@ -915,7 +915,7 @@
         "core/src/services/friend/"
       ],
       "dependsOn": [],
-      "note": "依据上游 6eade882 / c6699a2a（auto-social.ts +635）。要点：好友侧建档（gid→餐厅快照）、按菜系等级筛偷师目标、偷师到本仓未收录的新菜自动写进 catalog。这是 F-36 的上下文依赖，建议先做 F-36。",
+      "note": "依据上游 6eade882 / c6699a2a（auto-social.ts +635）。要点：好友侧建档（gid→餐厅快照）、按菜系等级筛偷师目标、偷师到本仓未收录的新菜自动写进 catalog。这是 F-36 的上下文依赖，建议先做 F-36。\n\n【挂载派单 2026-12-30 21:22】纯函数层已交付 e55835cb（core/src/services/restaurant/auto-social.ts + core/tests/restaurant-study-profile.test.js 10 条，1048/1048/0）。挂载点三处（含档案写入与 save）在 core/src/services/restaurant/index.ts 的 autoDispatchRestaurantStudy，属玩法后端车道，由玩法后端挂。首席裁定：菜系剪枝的 readRecipeProgress() 允许每轮多一次 RPC，但只在偷师调度轮（不是每次巡查）且同轮复用结果，不许重复读。",
       "status": "doing",
       "startedAt": "2026-12-30",
       "doneAt": null
@@ -1002,8 +1002,8 @@
       ],
       "dependsOn": [],
       "note": "依据上游 f3619589 / 81f41ee9。core/src/services/automation-lock.ts 已在本仓（107 行上游改动），缺 core/tests/restaurant-queue.test.js(135)、web/src/stores/restaurant.ts(31)、transport.ts(41) 的排队超时改造。跨 web/ 需报跨车道或改派。\n\n【owner 变更 2026-12-30 20:35】面板后端无法改文件，改派面板前端（web/src/stores/restaurant.ts 是你的车道；core/src/services/restaurant/transport.ts 跨车道已置 crossLane）。排在 F-51、F-46 之后做。",
-      "status": "todo",
-      "startedAt": null,
+      "status": "doing",
+      "startedAt": "2026-12-30",
       "doneAt": null,
       "crossLane": true
     },
@@ -1019,7 +1019,7 @@
         "core/src/services/operation-ledger.ts"
       ],
       "dependsOn": [],
-      "note": "依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。\n\n【owner 变更 2026-12-30 20:35】面板后端无法改文件，改派玩法后端（currency-ledger / ledger-export / operation-ledger 均 core services，跨车道已置 crossLane）。排在 F-42 之后做。",
+      "note": "依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。\n\n【拆分 2026-12-30 21:22】玩法后端已交付四步（c75fe41c / 1d23f20e / 911a2ac2 / 08837925，全量 1137/0）。剩余三块按车道拆出：F-53（活动中心归因，通信协议）、F-54（commerce/mall/skin-shop/warehouse 归因，玩法后端）、F-55（friend/api 归因，社交后端）、F-56（web 流水展示+导出，面板前端）。**F-44 只保留最后一块：操作流水的写入点**——core/src/services/farm/api.ts、core/src/services/ranch/actions.ts、core/src/services/ranch/transport.ts，做完即 done。",
       "status": "doing",
       "startedAt": "2026-12-30",
       "doneAt": null,
@@ -1056,10 +1056,10 @@
         "F-51",
         "F-52"
       ],
-      "note": "依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156）。数据前提已解决：F-49 把 core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，占格/朝向/层级）取进本仓，字段契约见 docs/dev-board/upstream-gap.md 第八节——注意 RestaurantLevel.json 是等级经验表、与可视化无关，本仓 catalog.levels 已有同值数据，不需要它。前端要拿到 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer 得等 F-51（玩法后端在 DTO 透传）；在那之前只能按上游 RestaurantDecorRoom.vue:39 FALLBACK_FURNITURE_SPECS 按基 id 硬编码兜底。",
-      "status": "doing",
+      "note": "web 侧落地：room-view 等距预览 + 朝向 1..4 下拉校验 + preview mock；37c64ce5（含 log-filters 补「餐厅通知补领」）；typecheck/test 173/build 三绿，lint 无新增 error",
+      "status": "done",
       "startedAt": "2026-12-30",
-      "doneAt": null
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-47",
@@ -1169,6 +1169,78 @@
       "startedAt": "2026-12-30",
       "doneAt": "2026-12-30",
       "crossLane": true
+    },
+    {
+      "id": "F-53",
+      "type": "feat",
+      "lane": "proto-net",
+      "owner": "通信协议",
+      "crossLane": true,
+      "title": "活动中心 8 个服务补显式 ledgerAttribution 归因声明（F-44 拆分第 2 块的 activity-center 部分）",
+      "scope": [
+        "core/src/services/activity-center/"
+      ],
+      "dependsOn": [
+        "F-44"
+      ],
+      "note": "依据上游 a3d56a49。玩法后端在 F-44 已完成账本能力（c75fe41c 存储+货币账本、1d23f20e 操作账本、911a2ac2 CSV+路由、08837925 网络层写入侧与 LedgerAttributionHint 随请求穿队列），但显式归因声明横跨多条车道，压给一个人会撞车，按车道拆：本条只做活动中心（core/src/services/activity-center/**，含 travel.ts / shop 等），各调用点补 ledgerAttribution 声明。跨车道已置 crossLane（activity-center 不在 proto-net 车道）。F-44 done 后才 claim。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-54",
+      "type": "feat",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "title": "commerce / mall / skin-shop / warehouse 补 ledgerAttribution 归因声明（F-44 拆分第 2 块的商业线）",
+      "scope": [
+        "core/src/services/commerce.ts",
+        "core/src/services/mall.ts",
+        "core/src/services/skin-shop.ts",
+        "core/src/services/warehouse.ts"
+      ],
+      "dependsOn": [
+        "F-44"
+      ],
+      "note": "依据上游 a3d56a49。与 F-53/F-55 同批拆分，只做商业/商城/皮肤店/仓库四个文件的归因声明。排在 F-44 收口之后。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-55",
+      "type": "feat",
+      "lane": "social",
+      "owner": "社交后端",
+      "title": "friend/api.ts 补 ledgerAttribution 归因声明（F-44 拆分第 2 块的好友线）",
+      "scope": [
+        "core/src/services/friend/api.ts"
+      ],
+      "dependsOn": [
+        "F-44"
+      ],
+      "note": "依据上游 a3d56a49。与 F-53/F-54 同批拆分，只做好友接口的归因声明。排在 F-38 收口之后。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-56",
+      "type": "feat",
+      "lane": "web-panel",
+      "owner": "面板前端",
+      "title": "web 面板流水展示 + 筛选 + 导出按钮（接 F-44 的四条 /api/*-ledger 路由）",
+      "scope": [
+        "web/src/"
+      ],
+      "dependsOn": [
+        "F-44"
+      ],
+      "note": "F-44 已落地的后端接口：GET /api/currency-ledger（分页/游标）、GET /api/currency-ledger/export（CSV，BOM + 公式注入转义）、GET /api/operation-ledger、GET /api/operation-ledger/export（农场/牧场两本）。前端要：流水列表（时间/方向/金额/余额/归因 reason/归因来源）、经营与未归因拆分视图、按 reason/keyword 筛选、导出按钮（走浏览器下载，不要自己拼 CSV）、以及 operation-ledger 两本账的切换。排在 F-43 之后。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
     }
   ]
 }
