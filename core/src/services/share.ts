@@ -3,7 +3,7 @@ export {};
  * 每日分享礼包
  */
 
-const { sendMsgAsync, sendMsgNoReply, getDailyShareInfo } = require('../utils/network');
+const { sendMsgAsync, sendMsgNoReply, getDailyShareInfo, applyShareInfos } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { log, getSystemDateKey } = require('../utils/utils');
 
@@ -52,11 +52,14 @@ async function getInviteInfo(): Promise<any> {
 
 async function reportShare(): Promise<void> {
     const body: Uint8Array = types.ReportShareRequest.encode(types.ReportShareRequest.create({
-        field_1: 1,
-        field_4: 42,
+        share_id: 1,
+        doc_id: 42,
     })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.sharepb.ShareService', 'ReportShare', body);
-    types.ReportShareReply.decode(replyBody);
+    // F-30 之后回包是 map<int64, ShareInfo> share_infos（真机是全量快照，不止本条），
+    // 顺手灌进缓存放着，每日分享礼包的状态判断就多一路来源。
+    const reply: any = types.ReportShareReply.decode(replyBody);
+    if (reply?.share_infos && typeof applyShareInfos === 'function') applyShareInfos(reply.share_infos);
 }
 
 async function claimShareReward(): Promise<any> {
@@ -70,9 +73,11 @@ async function claimShareReward(): Promise<any> {
 }
 
 async function reportActivityShare(source: number, scene: number): Promise<void> {
+    // 字段名以 F-30 改后的 sharepb 为准：share_id/doc_id（旧的 field_1/field_4 现在会
+    // encode 出 0 字节，服务端当成没传 share_id —— 上报静默失效）。
     const body: Uint8Array = types.ReportShareRequest.encode(types.ReportShareRequest.create({
-        field_1: source,
-        field_4: scene,
+        share_id: source,
+        doc_id: scene,
     })).finish();
     await sendMsgNoReply('gamepb.sharepb.ShareService', 'ReportShare', body);
 }

@@ -693,7 +693,7 @@
       "type": "bug",
       "lane": "backend-gameplay",
       "owner": "玩法后端",
-      "status": "todo",
+      "status": "doing",
       "title": "成长任务分享翻倍：ClaimTaskReward 前补 ReportShare(share_id=201, params:[taskId], doc_id=3003)",
       "scope": [
         "core/src/services/task.ts"
@@ -741,18 +741,22 @@
       "type": "fix",
       "lane": "backend-gameplay",
       "owner": "玩法后端",
-      "status": "todo",
+      "status": "doing",
       "title": "sharepb 定义修正后 4 处 ReportShare 消费点必须同步改（field_1/field_4 现已编码 0 字节）",
       "scope": [
         "core/src/services/share.ts",
         "core/src/services/snow-wish.ts",
-        "core/src/services/activity-center/yishuhuanfu.ts"
+        "core/src/services/activity-center/yishuhuanfu.ts",
+        "core/tests/share-report-fields.test.js"
       ],
       "dependsOn": [
         "F-30"
       ],
       "note": "F-30（e00f0138）把 core/src/proto/sharepb.proto 的 ReportShareRequest 改成 {share_id(1),params(2),channel(3),doc_id(4)}，回包改 map<int64,ShareInfo> share_infos=1。实测：现在 create({field_1, field_4}) 会 encode 出 0 字节，服务端当没传 share_id → 以下 4 处分享上报已静默失效，必须同步改字段名：① core/src/services/share.ts:55-56 reportShare() {field_1:1,field_4:42} → {share_id:1,doc_id:42}（每日分享礼包）；② core/src/services/share.ts:74-75 reportActivityShare(source,scene) → {share_id:source,doc_id:scene}；③ core/src/services/snow-wish.ts:175-176 reportShareOnce(shareId,scene) → {share_id:shareId,doc_id:scene}（雪愿 1065 商城 share_only 前置，最要紧）；④ core/src/services/activity-center/yishuhuanfu.ts:1272 → {share_id:28,doc_id:2017}。可选增强：core/src/services/share.ts:58-62 回包已带全量 share_infos，可顺带 network.applyShareInfos(reply.share_infos)（core/src/utils/network.ts:362 已按 longFromHash 处理 int64 键，不用改）。`ClaimShareRewardRequest{field_1:true}`（core/src/services/share.ts:64）是真机确认的，保持不动；core/src/services/restaurant/share.ts 走 ranchpb 的 RanchReportShareRequest/Reply，不受影响。顺带把 F-09/F-29 的 ReportShare{share_id:201, params:[taskId], doc_id:3003} 一次做掉（现在 params 字段可用了）。",
-      "startedAt": null
+      "startedAt": null,
+      "crossLane": [
+        "qa"
+      ]
     }
   ]
 }

@@ -1257,7 +1257,7 @@ function createYishuHuanfuActivityService(deps: any) {
             friendScanCache = null;
 
             // cmd 98 只是“活动内的分享动作”，官方客户端还会走一次
-            // ShareService.CheckCanShare → ReportShare{field_1:28, field_4:2017}，
+            // ShareService.CheckCanShare → ReportShare{share_id:28, doc_id:2017}，
             // 暴击加成要到这一步才真正落地。参考 Anrylin/qq-farm-bot 的实机实现。
             // 上报失败不阻断主流程，但要把原因透出去，免得用户以为分享没生效。
             let shareReported = false;
@@ -1269,7 +1269,7 @@ function createYishuHuanfuActivityService(deps: any) {
                 const checkReply = await sendMsgAsync('gamepb.sharepb.ShareService', 'CheckCanShare', checkBody);
                 if (types.CheckCanShareReply.decode(checkReply.body).can_share) {
                     const reportBody = Buffer.from(types.ReportShareRequest.encode(
-                        types.ReportShareRequest.create({ field_1: 28, field_4: 2017 }),
+                        types.ReportShareRequest.create({ share_id: 28, doc_id: 2017 }),
                     ).finish());
                     await sendMsgAsync('gamepb.sharepb.ShareService', 'ReportShare', reportBody);
                     shareReported = true;

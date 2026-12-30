@@ -171,9 +171,11 @@ async function sendOperate(requestType: string, activityId: number, operateType:
  * 必须确保服务端已记账再下单，否则会以「未分享」被拒）。
  */
 async function reportShareOnce(shareId: number, scene: number): Promise<void> {
+    // F-30 后 sharepb 的字段名是 share_id/doc_id；旧 field_1/field_4 会 encode 成 0 字节，
+    // 商城 1065 的 share_only 校验就永远不通过。
     const body = types.ReportShareRequest.encode(types.ReportShareRequest.create({
-        field_1: shareId,
-        field_4: scene,
+        share_id: shareId,
+        doc_id: scene,
     })).finish();
     await sendMsgAsync('gamepb.sharepb.ShareService', 'ReportShare', body);
 }
