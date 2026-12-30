@@ -10,7 +10,7 @@ export {};
  * 写操作的请求体已用 TSDK 还原明文，字段见 proto 注释，均为「目标 gid（+ 关系类型/称谓）」。
  */
 
-const { getAccId, handleApiError } = require('./middleware');
+const { getAccId, handleApiError, sendApiErrorCode } = require('./middleware');
 const { getCloseFriendOptions } = require('../../config/closeFriendOptions');
 
 function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
@@ -22,7 +22,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
 
     app.get('/api/close-friend', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         const force = req.query.refresh === 'true' || req.query.refresh === '1';
         try {
@@ -36,7 +36,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
     // 发送建立关系申请；relationType 默认 3（兄弟，唯一有抓包实证的取值）。
     app.post('/api/close-friend/apply', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.applyCloseFriend(id, req.body?.gid, req.body?.relationType);
@@ -48,7 +48,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/close-friend/accept', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.acceptCloseFriend(id, req.body?.gid);
@@ -60,7 +60,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/close-friend/reject', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.rejectCloseFriend(id, req.body?.gid);
@@ -72,7 +72,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/close-friend/dissolve', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.dissolveCloseFriend(id, req.body?.gid);
@@ -84,7 +84,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/close-friend/remark', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.setCloseFriendRemark(id, req.body?.gid, req.body?.remark);
@@ -97,7 +97,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
     // 领取互动记录里的密友奖励（body: {gid, eventType}，eventType 默认 1=等级提升）。
     app.post('/api/close-friend/claim-reward', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.claimCloseFriendReward(id, req.body?.gid, req.body?.eventType);
@@ -110,7 +110,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
     // 把互动记录标记已读（抓包 {1: 1} = 页码）。
     app.post('/api/close-friend/interactions/viewed', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.markCloseFriendInteractionsViewed(id, req.body?.page);
@@ -122,7 +122,7 @@ function mountCloseFriendRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/close-friend/applications/viewed', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.markCloseFriendApplicationsViewed(id, req.body?.gids);
