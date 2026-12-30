@@ -36,6 +36,7 @@ export {
     clearFriendsListCache,
     deleteFriend,
     doFriendOperation,
+    ensureFriendsCached,
     getFriendLandsDetail,
     getFriendsList,
     getFriendsListCacheOnly,

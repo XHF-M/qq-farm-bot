@@ -2,7 +2,10 @@
  * 拜访好友策略 - 访问逻辑、好友分析、错误处理、安静时段
  */
 
+const crypto = require('node:crypto');
 const { PlantPhase } = require('../../config/config');
+const { getDataFile } = require('../../config/runtime-paths');
+const { readJsonFile, writeJsonFileAtomic } = require('../json-db');
 const { getPlantName, getPlantById } = require('../../config/gameConfig');
 const {
     isAutomationOn,
@@ -63,7 +66,82 @@ let friendsListCacheTime = 0;
 let friendsListPartial = false;
 let friendsListGeneration = 0;
 const friendLastSeenAt = new Map<number, number>();
+const FRIENDS_LIST_DISK_CACHE_VERSION: number = 1;
+let persistedFriendsCache: any[] | null = null;
+let persistedFriendsCacheAccountId: string = '';
 networkEvents.on('disconnected', clearFriendsListCache);
+
+function getFriendsListDiskCacheFile(): string {
+    const accountId: string = String(process.env.FARM_ACCOUNT_ID || '').trim();
+    if (!accountId) return '';
+    const token: string = crypto.createHash('sha256').update(accountId, 'utf8').digest('hex');
+    return getDataFile(`friends-list-cache-${token}.json`);
+}
+
+function normalizePersistedFriendEntry(f: any): any | null {
+    const gid: number = toNum(f && f.gid);
+    if (gid <= 0) return null;
+    const name: string = String((f && f.name) || '').trim() || `GID:${gid}`;
+    return {
+        gid,
+        name,
+        avatarUrl: String((f && f.avatarUrl) || '').trim(),
+        level: toNum(f && f.level),
+        gold: 0,
+        intimacy: 0,
+        plant: null,
+        weather: null,
+    };
+}
+
+function loadPersistedFriendsCache(): any[] {
+    const accountId: string = String(process.env.FARM_ACCOUNT_ID || '').trim();
+    if (!accountId) return [];
+    if (persistedFriendsCache && persistedFriendsCacheAccountId === accountId) {
+        return persistedFriendsCache;
+    }
+    const file: string = getFriendsListDiskCacheFile();
+    if (!file) return [];
+    try {
+        const raw: any = readJsonFile(file, () => null);
+        if (Number(raw?.version) === FRIENDS_LIST_DISK_CACHE_VERSION && Array.isArray(raw.friends)) {
+            const entries: any[] = raw.friends.map(normalizePersistedFriendEntry).filter(Boolean);
+            persistedFriendsCache = entries;
+            persistedFriendsCacheAccountId = accountId;
+            return entries;
+        }
+    } catch {
+        // 读盘失败按空缓存处理，不影响主流程
+    }
+    persistedFriendsCache = [];
+    persistedFriendsCacheAccountId = accountId;
+    return [];
+}
+
+function savePersistedFriendsCache(list: any[]): void {
+    const accountId: string = String(process.env.FARM_ACCOUNT_ID || '').trim();
+    const file: string = getFriendsListDiskCacheFile();
+    if (!accountId || !file || !Array.isArray(list)) return;
+    const entries = list
+        .map((f: any) => ({
+            gid: toNum(f && f.gid),
+            name: String((f && f.name) || '').trim(),
+            avatarUrl: String((f && f.avatarUrl) || '').trim(),
+            level: toNum(f && f.level),
+        }))
+        .filter((f: any) => f.gid > 0);
+    persistedFriendsCache = entries.map(normalizePersistedFriendEntry).filter(Boolean);
+    persistedFriendsCacheAccountId = accountId;
+    try {
+        writeJsonFileAtomic(file, {
+            version: FRIENDS_LIST_DISK_CACHE_VERSION,
+            updatedAt: Date.now(),
+            friends: entries,
+        });
+    } catch {
+        // 持久化缓存仅为冷启动兜底，写盘失败不影响主流程
+    }
+}
 
 function isProtectDog(dogInfo: any): boolean {
     return toNum(dogInfo && (dogInfo.dog_id ?? dogInfo.dogId)) === PROTECT_DOG_ID;
@@ -415,6 +493,7 @@ export function cacheFriendsListFromReply(reply: any): any[] {
         friendLastSeenAt.clear();
     }
     friendsListCacheTime = Date.now();
+    if (result.length > 0) savePersistedFriendsCache(friendsListCache || result);
     for (const friend of result) friendLastSeenAt.set(friend.gid, friendsListCacheTime);
     friendsListPartial = !!reply?.partial;
     return friendsListCache;
@@ -457,8 +536,23 @@ export async function getFriendsList(forceSync: boolean = false, priority: 'low'
 }
 
 export function getFriendsListCacheOnly(): any[] {
-    if (!Array.isArray(friendsListCache)) return [];
-    return withFriendPetView(friendsListCache);
+    const base: any[] = Array.isArray(friendsListCache) ? friendsListCache : loadPersistedFriendsCache();
+    if (!Array.isArray(base) || base.length === 0) return [];
+    return withFriendPetView(base);
+}
+
+/**
+ * 预热好友基础缓存：内存/磁盘都为空时才真正拉一次好友列表；失败不抛错。
+ * 供餐厅快照、策略面板等入口在进入场景/读取前调用，避免未进过好友页时显示数字 GID。
+ */
+export async function ensureFriendsCached(): Promise<void> {
+    try {
+        const cached: any[] = getFriendsListCacheOnly();
+        if (Array.isArray(cached) && cached.length > 0) return;
+        await getFriendsList(false);
+    } catch {
+        // 好友列表预热失败不阻断调用方主流程
+    }
 }
 
 export function isFriendsListPartial(): boolean { return friendsListPartial; }
@@ -937,10 +1031,18 @@ export function removeFriendFromFriendsListCache(friendGid: any): void {
     const gid: number = toNum(friendGid);
     if (!gid) return;
     friendLastSeenAt.delete(gid);
-    if (!Array.isArray(friendsListCache)) return;
-    const next: any[] = friendsListCache.filter((friend: any) => toNum(friend.gid) !== gid);
-    if (next.length !== friendsListCache.length) {
-        friendsListCache = next;
+    if (Array.isArray(friendsListCache)) {
+        const next: any[] = friendsListCache.filter((friend: any) => toNum(friend.gid) !== gid);
+        if (next.length !== friendsListCache.length) {
+            friendsListCache = next;
+        }
+    }
+    const persisted: any[] = loadPersistedFriendsCache();
+    if (persisted.length > 0) {
+        const nextPersisted: any[] = persisted.filter((friend: any) => toNum(friend.gid) !== gid);
+        if (nextPersisted.length !== persisted.length) {
+            savePersistedFriendsCache(nextPersisted);
+        }
     }
 }
 
@@ -948,9 +1050,8 @@ export async function deleteFriend(friendGid: any): Promise<{ ok: true; gid: num
     const gid: number = toNum(friendGid);
     if (!gid) throw new Error('无效的好友 GID');
 
-    const cached: any = Array.isArray(friendsListCache)
-        ? friendsListCache.find((friend: any) => toNum(friend.gid) === gid)
-        : null;
+    const pool: any[] = Array.isArray(friendsListCache) ? friendsListCache : loadPersistedFriendsCache();
+    const cached: any = pool.find((friend: any) => toNum(friend.gid) === gid) || null;
     const name: string = String((cached && cached.name) || '').trim() || `GID:${gid}`;
 
     await delFriend(gid);
@@ -967,4 +1068,3 @@ export async function deleteFriend(friendGid: any): Promise<{ ok: true; gid: num
     });
     return { ok: true, gid };
 }
-

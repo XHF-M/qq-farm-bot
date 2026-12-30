@@ -475,8 +475,8 @@
         "core/src/services/restaurant/auto.ts",
         "core/src/config/restaurant-automation.ts"
       ],
-      "status": "todo",
-      "owner": "社交后端",
+      "status": "doing",
+      "owner": "玩法后端",
       "dependsOn": [],
       "note": "用户 15:16 拍板：做。原 F-01 发现：core/src/services/restaurant/share.ts 只有手动入口（share_id=204，固定奖 80041:1 餐厅外卖×1），无自动化开关；牧场侧有每日自动分享流程可参照。【F-27 真机证据，tools/capture-20261230/README.md §⑥】客户端发的是 ReportShare{share_id:204, doc_id:3005}，而我们 core/src/services/restaurant/share.ts:20 的 DEFAULT_DOC_ID=3001（3001–3007 同在 ShareDoc 文案批次里，服务端是否认 doc_id 未知，先改 3005 再实机打一次）；204 的回包是全量 share_infos 快照（204/1/102/28 四条），不是本 share_id 的增量——解析依赖 F-30 把 sharepb 的 ReportShareReply 改成 map<int64,ShareInfo> share_infos=1。做：新增餐厅每日分享自动化开关（参照牧场每日自动分享流程与命名），doc_id 改 3005，share.ts 消费侧按 F-30 后的字段结构改（不再用 field_1/field_4），失败不阻断其他自动化步骤并记日志；加开关配置项到 core/src/config/restaurant-automation.ts（core/src/types/config.ts 属 panel-api，跨车道只加字段）。\n【并行分工 2026-12-30 16:07】本条归「社交后端」；文件边界：可用 core/src/services/friend/**、core/src/services/restaurant/share.ts、新建 core/src/services/restaurant/auto-social.ts、core/src/config/**（仅加开关）。禁止碰 core/src/services/restaurant/index.ts 与 auto.ts（玩法后端），需要挂载点就把要加的行贴群里由玩法后端加；proto/models/runtime/controllers/web 都不是本车道。",
       "startedAt": "2026-12-30"
@@ -543,7 +543,7 @@
       "type": "bug",
       "lane": "backend-gameplay",
       "owner": "玩法后端",
-      "status": "doing",
+      "status": "done",
       "title": "自动研发：用 1054209「试配食材种类数错误」反推 requiredCount，单轮试配上限提到 8",
       "scope": [
         "core/src/services/restaurant/index.ts",
@@ -553,11 +553,12 @@
         "core/tests/restaurant-research.test.js"
       ],
       "dependsOn": [],
-      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 a0bc4ce5（后端部分）。现状 trialDishForResearch/researchRestaurantDish 在 core/src/services/restaurant/index.ts:1576/:1611，无错误码探测、无 requiredCount。要点：错误码 1054209 与文案「试配食材种类数错误」双识别；把上一次失败的长度或 known 长度记进 trials.requiredCount；`maxTrialsFor(poolSize, requiredCount) = max(4, ceil(poolSize/requiredCount)+2)`，单轮试配上限 3→8、每轮最多 2 道菜保持不变；组合生成必须在菜谱自己的 ingredients 池内取，池外 id 过滤掉；next.length < targetCount 直接放弃不再空试。",
+      "note": "6498a71e。trialDishForResearch 改为有界探测：新模块 core/src/services/restaurant/trial-probe.ts（learnRequiredCount / maxTrialsFor=max(4,ceil(pool/required)+2) / TRIAL_ROUND_LIMIT=8 / ingredientCombinations 只用该菜自己的池，池子不够直接放弃）；index.ts 把 requiredCount + 已试组合持久化到 data/restaurant-trial-probe.json，匹配成功即清空。1054209 码与「试配食材种类数错误」文案双识别。口径假设：种类数按「上次提交数-1」逐级退让，等架构评审确认。新增 4 条用例，另给 restaurant-research.test.js 隔离 FARM_DATA_DIR；全量 935/935/0。",
       "startedAt": "2026-12-30",
       "crossLane": [
         "qa"
-      ]
+      ],
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-21",
