@@ -150,7 +150,7 @@ function startAdminServer(dataProvider: any): void {
     // SPA fallback
     app.get('*', (req: any, res: any) => {
         if (req.path.startsWith('/api') || req.path.startsWith('/game-config')) {
-             return res.status(404).json({ ok: false, error: 'Not Found' });
+             return res.status(404).json({ ok: false, error: 'Not Found', code: 'NOT_FOUND' });
         }
         return sendDynamicIndex(res, 404);
     });

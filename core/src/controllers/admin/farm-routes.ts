@@ -610,7 +610,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
 
             const ok = await ctx.provider.startAccount(accountId);
             if (!ok) {
-                return res.status(404).json({ ok: false, error: 'Account not found' });
+                return sendApiErrorCode(res, 404, 'ACCOUNT_NOT_FOUND', 'Account not found');
             }
             res.json({ ok: true });
         } catch (e: any) {
@@ -625,7 +625,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
 
             const ok = await ctx.provider.stopAccount(accountId);
             if (!ok) {
-                return res.status(404).json({ ok: false, error: 'Account not found' });
+                return sendApiErrorCode(res, 404, 'ACCOUNT_NOT_FOUND', 'Account not found');
             }
             res.json({ ok: true });
         } catch (e: any) {
