@@ -9,7 +9,7 @@
         "core/src/session/**",
         "core/src/gameConfig/**",
         "core/src/activity-data/**",
-        "tools/**"
+        "tools/download-*.js"
       ]
     },
     "backend-gameplay": {
@@ -47,7 +47,8 @@
       "owner": "Chief",
       "scope": [
         "docs/**",
-        "README.md"
+        "README.md",
+        "tools/dev-board/**"
       ]
     }
   },
@@ -78,10 +79,11 @@
         "core/src/models/**",
         "core/src/types/**"
       ],
-      "status": "doing",
+      "status": "blocked",
       "owner": "面板后端",
       "dependsOn": [],
-      "note": "controllers/admin/index.ts 是共用地雷文件，本批独占"
+      "note": "00b38202（含这 11 个文件）被 reset 丢弃，文件回到未提交状态；并入 F-05 重新提交",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "C-03",
@@ -91,10 +93,11 @@
       "scope": [
         "web/**"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板前端",
       "dependsOn": [],
-      "note": "验收标准：pnpm -C web typecheck 归零"
+      "note": "提交 23702f6f，681 文件（web/**，含 641 个餐厅贴图），web typecheck 4→0，build 通过，web 测试 131/132（既有失败 purchase-count.test.mjs:76 转 B-01）",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "C-04",
@@ -109,10 +112,11 @@
         "core/src/activity-data/**",
         "tools/download-*.js"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "通信协议",
       "dependsOn": [],
-      "note": "proto 只同步官方版本，不许夹带业务改动"
+      "note": "提交 8f962be7，17 文件",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "C-05",
@@ -122,10 +126,11 @@
       "scope": [
         "core/tests/**"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "质量医生",
       "dependsOn": [],
-      "note": "餐厅 9 个、旅行 3 个、交互记录等新用例；跑通再提交，失败的要说明。web/tests 归面板前端（C-03）"
+      "note": "提交 da3fd226，22 文件；全量 876/864/12 未恶化",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "C-06",
@@ -137,10 +142,11 @@
         "README.md",
         "*.miora"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "Chief",
       "dependsOn": [],
-      "note": ".preview/ 已被 gitignore 忽略，只做说明不改策略"
+      "note": "提交 c083a2b8 + 762b1960；.miora 设计稿暂未入库，待用户定",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "D-01",
@@ -224,6 +230,37 @@
         "C-04"
       ],
       "note": "protocol 侧由通信协议配合，协调走任务板"
+    },
+    {
+      "id": "F-05",
+      "title": "面板接口收口：重新提交 11 个 WIP 文件 + researchable flag 透传 + AutomationConfig 补 4 键 + /api/automation 路由级鉴权",
+      "type": "feature",
+      "lane": "panel-api",
+      "scope": [
+        "core/src/controllers/**",
+        "core/src/runtime/**",
+        "core/src/models/**",
+        "core/src/types/**"
+      ],
+      "status": "doing",
+      "owner": "面板后端",
+      "dependsOn": [],
+      "note": "独占 data-provider.ts 与 types/config.ts；11 个 WIP 文件先补提交再改"
+    },
+    {
+      "id": "F-06",
+      "title": "接口错误码统一：handleApiError 返回结构化 code，替代裸字符串 error",
+      "type": "feature",
+      "lane": "panel-api",
+      "scope": [
+        "core/src/controllers/admin/**"
+      ],
+      "status": "todo",
+      "owner": "面板后端",
+      "dependsOn": [
+        "F-05"
+      ],
+      "note": "影响全部接口返回体，需先出映射表再改，前端同步解析"
     }
   ]
 }

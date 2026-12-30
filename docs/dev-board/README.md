@@ -72,8 +72,16 @@ node tools/dev-board/board.mjs board            # 重新生成 BOARD.md
 
 - 一个任务一次提交（或按「逻辑单元」少量多次），提交信息沿用仓库风格：
   `feat(ranch): …` / `fix(travel): …` / `chore(...)`，正文写清根因与验证方式。
+- **禁止 `git commit -a` 和 `git add -A`。** 并行开发时暂存区里常有别人正在准备的文件，
+  一条 `-a` 就会把它们扫进你的提交（2026-12-30 真实事故：质量医生 `-a` 把面板后端 11 个文件
+  扫进了 `test:` 提交，最后由通信协议 `reset` 回来、面板后端重提）。
+  一律用路径限定：`git commit -m "..." -- core/src/services`。
+- 已装 pre-commit 闸门（`node tools/dev-board/board.mjs install-hooks` 安装）：
+  一次提交横跨两条以上车道会被直接拒绝。确实要跨车道（大功能收口）用
+  `DEV_BOARD_ALLOW_MULTI_LANE=1 git commit …`，并在提交信息里写清涉及哪几条车道。
 - 提交前先 `git status` 确认**没有夹带别人 lane 的文件**；夹带了就 `git restore --staged <path>` 退出来。
 - 不动 `git stash`（`.workbuddy` 里已有 4 条历史 stash，redeploy 会自动 stash，别掺和）。
+- 不许 `reset --hard`、`rebase -i`、`commit --amend` 别人的提交；发现提交串味就报给主控。
 
 ## 6. 验收基线
 

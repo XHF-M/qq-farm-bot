@@ -255,6 +255,30 @@ ${lanes}
   console.log(`已生成 ${path.relative(ROOT, BOARD_FILE)}`)
 }
 
+function cmdInstallHooks() {
+  const hookPath = path.join(ROOT, '.git/hooks/pre-commit')
+  if (!fs.existsSync(path.join(ROOT, '.git'))) {
+    console.error('不是 git 仓库根目录，找不到 .git/hooks')
+    process.exitCode = 2
+    return
+  }
+  const hook = `#!/bin/sh
+# dev-board 提交闸门（由 tools/dev-board/board.mjs install-hooks 生成，别手改）
+cd "$(git rev-parse --show-toplevel)" || exit 0
+node tools/dev-board/lane-guard.mjs || exit 1
+`
+  if (fs.existsSync(hookPath)) {
+    const old = fs.readFileSync(hookPath, 'utf8')
+    if (!old.includes('lane-guard.mjs')) {
+      const bak = `${hookPath}.bak-${Date.now()}`
+      fs.copyFileSync(hookPath, bak)
+      console.log(`已有 pre-commit 先备份到 ${path.relative(ROOT, bak)}`)
+    }
+  }
+  fs.writeFileSync(hookPath, hook, { mode: 0o755 })
+  console.log(`已安装 ${path.relative(ROOT, hookPath)}：跨车道提交会被拒绝`)
+}
+
 const [cmd, ...rest] = process.argv.slice(2)
 const data = readTasks()
 switch (cmd) {
@@ -263,13 +287,15 @@ switch (cmd) {
   case 'claim': await cmdClaim(rest); break
   case 'done': await cmdDone(rest); break
   case 'board': cmdBoard(data); break
+  case 'install-hooks': cmdInstallHooks(); break
   default:
     console.log(`用法：board.mjs <list|check|claim|done|board> [...]
   list                         看板 + 冲突检查
   check                        只做冲突/依赖检查
   claim <id> --by <负责人>      开工占位（有冲突会拒绝）
   done  <id> [--note "..."]    收工
-  board                        重新生成 BOARD.md`)
+  board                        重新生成 BOARD.md
+  install-hooks                装 pre-commit 闸门（禁跨车道提交）`)
     if (cmd)
       process.exitCode = 2
 }
