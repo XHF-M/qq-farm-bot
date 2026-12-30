@@ -1,6 +1,7 @@
 import catalog from '../../activity-data/travel-2026122501.json';
 const { logWarn } = require('../../utils/utils');
 const { randomUUID } = require('node:crypto');
+const { buildLedgerAttribution } = require('../../utils/ledger-attribution');
 
 export {};
 
@@ -124,6 +125,23 @@ function createTravelService(deps: any) {
     const fail = (message: string, code = 'TRAVEL_UNAVAILABLE') => {
         throw businessError(code, message);
     };
+
+    /**
+     * 宠物旅行的写操作归因。key 规则统一走 utils/ledger-attribution：
+     * 后台自动化入口设置了来源（如「宠物旅行自动」）就是 `travel.auto.*`，
+     * 手工面板调用没有来源上下文，回退默认来源并记 `travel.manual.*`。
+     */
+    function travelLedgerAttribution(action: string, detail: string, summaryAction: string, method: string, goodsId?: unknown): any {
+        return buildLedgerAttribution({
+            domain: 'travel',
+            defaultSource: '宠物旅行',
+            action,
+            detail,
+            summaryAction,
+            method,
+            goodsId,
+        });
+    }
 
     /**
      * 已被服务端判定失效的同游邀请：邀请人 uid → 邀请码。
@@ -301,14 +319,25 @@ function createTravelService(deps: any) {
         return out;
     }
 
-    async function rpc(method: string, typeName: string, replyName: string, input: any = {}, tolerantDecode = false, suppressBusyWarn = false): Promise<any> {
+    async function rpc(
+        method: string,
+        typeName: string,
+        replyName: string,
+        input: any = {},
+        tolerantDecode = false,
+        suppressBusyWarn = false,
+        ledgerAttribution?: any,
+    ): Promise<any> {
         const type = types[typeName];
         if (!type) fail(`协议类型缺失: ${typeName}`, 'TRAVEL_PROTO_MISSING');
         const request = type.encode(type.fromObject(input)).finish();
         // 1000032 是网关限流，readInvites 会自己退避重试；让网关别把每次尝试都打成 warn，
         // 否则界面明明正常，日志却满屏「网络繁忙」。最终仍失败时由 readInvites 汇总一条。
-        const options = suppressBusyWarn ? { expectedErrorCodes: [1000032] } : undefined;
-        const { body, meta } = await sendMsgAsync(TRAVEL_SERVICE, method, Buffer.from(request), options);
+        const options: any = {};
+        if (suppressBusyWarn) options.expectedErrorCodes = [1000032];
+        if (ledgerAttribution) options.ledgerAttribution = ledgerAttribution;
+        // 没有任何选项时保持传 undefined：读请求不该看起来像声明了什么。
+        const { body, meta } = await sendMsgAsync(TRAVEL_SERVICE, method, Buffer.from(request), Object.keys(options).length ? options : undefined);
         const errorCode = Number(meta?.error_code ?? 0);
         if (errorCode !== 0) {
             const detail = String(meta?.error_message || '');
@@ -1261,7 +1290,7 @@ function createTravelService(deps: any) {
                     companion_uid: companionUid || 0,
                     companion_flag: companionTripNumber,
                     invite_code: companionUid ? inviteCode : '',
-                });
+                }, false, false, travelLedgerAttribution('place_item', '已出行', '宠物出行', 'TravelService.PlaceItem'));
             } catch (error: any) {
                 // 1049018：邀请已失效。最常见的原因是 field 5（companion_flag）没带对：
                 // 它必须是邀请里的 state（邀请方行程序号），不是固定 1。只有带对了仍被拒才说明邀请真失效。
@@ -1350,7 +1379,7 @@ function createTravelService(deps: any) {
         return serializeMutation(async () => {
             const reply = await rpc('SendInvite', 'TravelSendInviteRequest', 'TravelSendInviteReply', {
                 uid: encodeUidVarint(target),
-            });
+            }, false, false, travelLedgerAttribution('send_invite', '已发出同游邀请', '邀请同游', 'TravelService.SendInvite'));
             const status = num(reply?.status);
             const expireMinutes = num(reply?.expire_minutes) || 0;
             const inviteCode = String(reply?.invite_code || '');
@@ -1389,7 +1418,9 @@ function createTravelService(deps: any) {
             const type = types.WithdrawDogRequest;
             if (!type) fail('协议类型缺失: WithdrawDogRequest', 'TRAVEL_PROTO_MISSING');
             const request = type.encode(type.fromObject({})).finish();
-            const { body, meta } = await sendMsgAsync(DOG_SERVICE, 'WithdrawDog', Buffer.from(request));
+            const { body, meta } = await sendMsgAsync(DOG_SERVICE, 'WithdrawDog', Buffer.from(request), {
+                ledgerAttribution: travelLedgerAttribution('withdraw_guard', '已收回看护中的宠物犬', '收回看护犬', 'DogService.WithdrawDog'),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
@@ -1425,7 +1456,9 @@ function createTravelService(deps: any) {
             if (!type)
                 fail('协议类型缺失: DeployDogRequest', 'TRAVEL_PROTO_MISSING');
             const request = type.encode(type.fromObject({ dog_id: Number(dogId) })).finish();
-            const { body, meta } = await sendMsgAsync(DOG_SERVICE, 'DeployDog', Buffer.from(request));
+            const { body, meta } = await sendMsgAsync(DOG_SERVICE, 'DeployDog', Buffer.from(request), {
+                ledgerAttribution: travelLedgerAttribution('deploy_guard', '已派驻宠物犬看护', '派驻看护犬', 'DogService.DeployDog'),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
@@ -1494,7 +1527,15 @@ function createTravelService(deps: any) {
             if (!type)
                 fail('协议类型缺失: UnlockCardByFragmentRequest', 'TRAVEL_PROTO_MISSING');
             const request = type.encode(type.fromObject({ card_id: Number(cardId) })).finish();
-            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'UnlockCardByFragment', Buffer.from(request));
+            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'UnlockCardByFragment', Buffer.from(request), {
+                ledgerAttribution: travelLedgerAttribution(
+                    'unlock_card',
+                    `已使用碎片解锁明信片「${card.name || cardId}」`,
+                    `解锁明信片「${card.name || cardId}」`,
+                    'CardBookService.UnlockCardByFragment',
+                    cardId,
+                ),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
@@ -1569,7 +1610,17 @@ function createTravelService(deps: any) {
                 fail('协议类型缺失: CardOrderRequest', 'TRAVEL_PROTO_MISSING');
             const request = randomUUID();
             const payload = type.encode(type.fromObject({ request, uid: Number(uid), card_id: Number(cardId) })).finish();
-            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, method, Buffer.from(payload));
+            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, method, Buffer.from(payload), {
+                ledgerAttribution: travelLedgerAttribution(
+                    method === 'GiftCard' ? 'gift_card' : 'request_card',
+                    method === 'GiftCard'
+                        ? `已赠送明信片「${card.name || cardId}」`
+                        : `已向好友索要明信片「${card.name || cardId}」`,
+                    `${label}明信片「${card.name || cardId}」`,
+                    `CardBookService.${method}`,
+                    cardId,
+                ),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
@@ -1603,7 +1654,9 @@ function createTravelService(deps: any) {
             if (!type)
                 fail('协议类型缺失: ClaimCardGiftRequest', 'TRAVEL_PROTO_MISSING');
             const payload = type.encode(type.fromObject({ message })).finish();
-            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClaimCardGift', Buffer.from(payload));
+            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClaimCardGift', Buffer.from(payload), {
+                ledgerAttribution: travelLedgerAttribution('claim_card_gift', '已收取好友赠卡', '收取好友赠卡', 'CardBookService.ClaimCardGift'),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
@@ -1637,7 +1690,9 @@ function createTravelService(deps: any) {
             if (!type)
                 fail('协议类型缺失: AgreeCardRequestRequest', 'TRAVEL_PROTO_MISSING');
             const payload = type.encode(type.fromObject({ message })).finish();
-            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'AgreeCardRequest', Buffer.from(payload));
+            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'AgreeCardRequest', Buffer.from(payload), {
+                ledgerAttribution: travelLedgerAttribution('agree_card_request', '已同意好友求卡', '同意好友求卡', 'CardBookService.AgreeCardRequest'),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
@@ -1659,7 +1714,9 @@ function createTravelService(deps: any) {
             if (!type)
                 fail('协议类型缺失: RejectCardRequestRequest', 'TRAVEL_PROTO_MISSING');
             const payload = type.encode(type.fromObject({ message })).finish();
-            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'RejectCardRequest', Buffer.from(payload));
+            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'RejectCardRequest', Buffer.from(payload), {
+                ledgerAttribution: travelLedgerAttribution('reject_card_request', '已谢绝好友求卡', '谢绝好友求卡', 'CardBookService.RejectCardRequest'),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
@@ -1685,7 +1742,9 @@ function createTravelService(deps: any) {
             if (!type)
                 fail('协议类型缺失: ClearNewCardsRequest', 'TRAVEL_PROTO_MISSING');
             const payload = type.encode(type.fromObject({ card_ids: ids.map(Number) })).finish();
-            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClearNewCards', Buffer.from(payload));
+            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClearNewCards', Buffer.from(payload), {
+                ledgerAttribution: travelLedgerAttribution('mark_cards_read', '已将新明信片标为已读', '标记明信片已读', 'CardBookService.ClearNewCards'),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
@@ -1700,7 +1759,8 @@ function createTravelService(deps: any) {
         return serializeMutation(async () => {
             let reply: any;
             try {
-                reply = await rpc('ClaimInitialItem', 'TravelClaimInitialItemReply', 'TravelClaimInitialItemReply');
+                reply = await rpc('ClaimInitialItem', 'TravelClaimInitialItemReply', 'TravelClaimInitialItemReply', {}, false, false,
+                    travelLedgerAttribution('claim_initial', '已领取出行初始道具', '领取出行初始道具', 'TravelService.ClaimInitialItem'));
             } catch (error: any) {
                 // 1049017「初始道具已领取」是幂等的终态，不是失败：
                 // 转成 alreadyClaimed 让自动化据此永久置位进程内标记，不再每轮重发这个空请求。
@@ -1782,7 +1842,14 @@ function createTravelService(deps: any) {
      */
     async function sendClaimBookProgress(): Promise<{ body?: Buffer; alreadyClaimed: boolean }> {
         try {
-            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClaimBookProgressReward', claimProgressPayload());
+            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClaimBookProgressReward', claimProgressPayload(), {
+                ledgerAttribution: travelLedgerAttribution(
+                    'claim_book_progress',
+                    '已领取明信片图鉴奖励',
+                    '领取明信片图鉴奖励',
+                    'CardBookService.ClaimBookProgressReward',
+                ),
+            });
             // 生产网络层对非零 error_code 直接抛错，测试桩按 meta 回传，两条路径统一在这里收敛
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
@@ -1872,7 +1939,8 @@ function createTravelService(deps: any) {
      */
     async function claimTravelLetter() {
         return serializeMutation(async () => {
-            const reply = await rpc('ClaimLetter', 'TravelClaimLetterRequest', 'TravelClaimLetterReply', { letter_state: 1 });
+            const reply = await rpc('ClaimLetter', 'TravelClaimLetterRequest', 'TravelClaimLetterReply', { letter_state: 1 }, false, false,
+                travelLedgerAttribution('claim_letter', '已领取宠物来信奖励', '领取宠物来信奖励', 'TravelService.ClaimLetter'));
             const rewards = (reply?.rewards || []).map((item: any) => ({
                 id: str(item.id),
                 count: num(item.count),
@@ -1916,7 +1984,8 @@ function createTravelService(deps: any) {
     async function claimSettleOnce(): Promise<{ claimed: boolean, trip: any }> {
         let reply: any;
         try {
-            reply = await rpc('ClaimSettle', 'TravelClaimSettleRequest', 'TravelClaimSettleReply', {});
+            reply = await rpc('ClaimSettle', 'TravelClaimSettleRequest', 'TravelClaimSettleReply', {}, false, false,
+                travelLedgerAttribution('claim_settle', '已领取游历结算奖励', '领取游历结算奖励', 'TravelService.ClaimSettle'));
         } catch (error: any) {
             const text = String(error?.message || error || '');
             if (!/1049013|没有可领取的结算/.test(text)) throw error;
@@ -1957,10 +2026,18 @@ function createTravelService(deps: any) {
             fail(`购买数量需在 1 ~ ${maxCount} 之间`, 'TRAVEL_INPUT_INVALID');
         return serializeMutation(async () => {
             const unitPrice = Math.max(0, num(food.shop?.price));
+            const currency = String(food.shop?.currency || '');
+            const attribution = travelLedgerAttribution(
+                'buy_food',
+                `已购买「${food.name || food.food_id}」×${count}（${currency} ${unitPrice * count}）`,
+                `购买「${food.name || food.food_id}」`,
+                'TravelService.BuyGoods',
+                food.food_id,
+            );
             const reply = await rpc('BuyGoods', 'BuyGoodsRequest', 'TravelBuyGoodsReply', {
                 goods_id: Number(goodsId),
                 num: count,
-            }, true);
+            }, true, false, attribution);
             const decodeFailed = reply?.__decodeFailed === true;
             const data: any = decodeFailed ? null : plainReply(reply);
             // 残帧 `420a` 经宽松解析得到的是空对象（没有解出任何 TravelData 字段），不能当作已同步。
@@ -2079,7 +2156,14 @@ function createTravelService(deps: any) {
                 activity_id: ACTIVITY_ID,
                 operate_type: 76,
             })).finish();
-            const { body, meta } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', Buffer.from(request));
+            const { body, meta } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', Buffer.from(request), {
+                ledgerAttribution: travelLedgerAttribution(
+                    'claim_pass',
+                    '已领取川蜀纪行战令奖励',
+                    '领取川蜀纪行战令奖励',
+                    'ActivityService.Operate',
+                ),
+            });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');

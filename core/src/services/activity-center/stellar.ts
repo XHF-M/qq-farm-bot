@@ -1,5 +1,6 @@
 import constellationCatalog from '../../activity-data/constellation-2026072701.json';
 export {};
+const { buildLedgerAttribution } = require('../../utils/ledger-attribution');
 
 type Int64Like = any;
 
@@ -655,7 +656,17 @@ function createStellarActivityService(deps: any) {
             });
             const body = Buffer.from(types.ExchangeShopRequest.encode(request).finish());
             // 写操作只发送一次；任何超时或网络错误均直接返回，不自动重试。
-            const { body: replyBody } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body);
+            const goodsName = normalizedGoods.name || `商品 ${goodsId}`;
+            const { body: replyBody } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body, {
+                ledgerAttribution: buildLedgerAttribution({
+                    domain: 'stellar',
+                    defaultSource: '星砂兑换商店',
+                    action: 'exchange',
+                    detail: `已兑换「${goodsName}」×${count}（${normalizedGoods.cost.name || '星砂'} ${totalCost.toString()}）`,
+                    summaryAction: `兑换「${goodsName}」`,
+                    goodsId,
+                }),
+            });
             const reply = types.ActivityOperateReply.decode(replyBody);
             if (int64String(reply.activity_id) !== int64String(shopActivity.activity_id)) {
                 throw businessError('SHOP_RESPONSE_INVALID', '活动商店兑换返回了不匹配的活动 ID');
@@ -727,7 +738,16 @@ function createStellarActivityService(deps: any) {
                     'gamepb.activitypb.ActivityService',
                     'Operate',
                     body,
-                    { expectedErrorCodes: [1034038] }
+                    {
+                        expectedErrorCodes: [1034038],
+                        ledgerAttribution: buildLedgerAttribution({
+                            domain: 'stellar',
+                            defaultSource: '观星礼录',
+                            action: 'light_constellation',
+                            detail: '已点亮今日星宿',
+                            summaryAction: '点亮今日星宿',
+                        }),
+                    }
                 ));
             } catch (error: any) {
                 if (!(error instanceof GatewayError)

@@ -517,3 +517,50 @@ proj(x,y) = { x: cx + (x-y)*tw, y: cy + (x+y-mid)*th }
 单次 `getTravelActivity()` 的 8 个 RPC 顺序固定且在途峰值 = 1；三个分区并发进来峰值仍 = 1；
 `getTravelTrip()` 只发 `GetTravelInfo`/`GetDogInfo`/两条邀请列表。全量 core test 1133/1133/0，
 `tsc --noEmit` exit 0。串行纪律也写进 `docs/network-concurrency.md` 的「单个业务调用内的扇出」一节。
+
+## 十一、F-53 结论：活动中心 7 个服务补显式归因（上游 `6166df88`）
+
+### 11.1 上游到底改了哪些文件
+
+`6166df88 fix(ledger): 货币流水按请求显式归因并补齐活动文案` 改 25 个文件，其中活动中心是
+`charity.ts` / `pet-diary.ts` / `qingmei.ts` / `qixi.ts` / `stellar.ts` / `travel.ts` / `winter-wish.ts`。
+**本仓没有 `winter-wish.ts`（雪乡围炉），这个活动从未接入**，所以实际落地是 7 个文件。
+上游同提交里 `autumn-activities.ts` / `milk-tea.ts` / `muge-activity.ts` / `weather-activity.ts` /
+`share-reward-activity.ts` / `travel-auto.ts` 不在本条范围（F-54/F-55 已覆盖商业线与好友线）。
+
+### 11.2 key 规则只有一份（不再各写各的）
+
+`core/src/utils/ledger-attribution.ts` 由玩法后端在 F-44（`4d4df049`）随农/牧场写入点一起落地，
+本仓比上游多支持一个 `direction: 'none'`（配合 `core/src/services/currency-ledger.ts:317 isNonCausalTrace`）。
+key 形态固定为 `域.来源模式.动作[:商品]`：
+
+- 没有来源上下文（面板手工点）→ `manual`，前缀用各服务给的 `defaultSource`；
+- `runWithLedgerSource('宠物旅行自动', …)` 包起来的自动化 → `auto`，前缀换成后台任务名。
+
+活动中心这边一律调 `buildLedgerAttribution`，**不另造 key 拼装逻辑**。`travel.ts` 里保留的
+`travelLedgerAttribution(action, detail, summaryAction, method, goodsId)` 只是个薄包装（固定
+`domain: 'travel'` + 默认来源「宠物旅行」），内部仍然走同一个构造器，避免和 commerce/friend 的键规则漂移。
+
+### 11.3 落了哪些写操作
+
+| 文件 | 动作 | 键 |
+| --- | --- | --- |
+| `charity.ts` | 领种子 / 捐爱心 / 每日公益礼包 / 进度奖励 | `charity.*.claim_seed` `donate_love` `daily_gift` `progress_reward:<target>` |
+| `pet-diary.ts` | 投喂、寻宝、领比熊、手记、种子礼包、刷新/更换锦囊、开宝藏、夺宝补偿、兑换 | `petdiary.*.<action>[:goods]` |
+| `qingmei.ts` | 领黑布林种子 / 开始酿造 / 出售紫琼酿 | `qingmei.*.claim_seed` `start_brew` `settle_brew` |
+| `qixi.ts` | 鹊桥阶段奖励 / 赠鹊羽香囊 | `qixi.*.bridge_claim` `gift_sachet:1025` |
+| `stellar.ts` | 星砂商店兑换 / 点亮星宿 | `stellar.*.exchange:<goods>` `light_constellation` |
+| `travel.ts` | 出行、邀请、看护犬派驻/收回、明信片解锁/赠索/收卡/同意/谢绝/已读、初始道具、图鉴奖励、来信、结算、买食物、战令 | `travel.*.*`（16 处调用点，`rpc()` 新增可选 `ledgerAttribution` 参数透传） |
+| `yishuhuanfu.ts` | 领红薯种子 / 卖蜜薯 / 收购提成 / 兑换 / 分享 | `yishuhuanfu.*.*[:goods]` |
+
+**只读请求一律不声明归因**（`GetTravelInfo`、`GetCardBook`、邀请列表等），否则账本会把「刚完成的
+explanation」挂到别人身上；`travel.ts` 的 `rpc()` 在没有归因也没有限流退避时仍然传 `undefined`
+options，不伪造空对象。
+
+### 11.4 验证
+
+新增 `core/tests/activity-ledger-attribution.test.js` 7 条：构造器的 manual/auto 键与前后缀、
+`goodsId` 进键、`direction` 不乱补、charity 写操作真的下发 hint、travel 战令与买食物的键与文案、
+只读分区不带归因、`ClaimInitialItem` 这类写操作仍带 hint 但不多带 `expectedErrorCodes`。
+`pnpm -C core typecheck` exit 0；`pnpm -C core build:ts` 后全量 `node --test tests/*.test.js` = **1189/1189/0**；
+7 个改动文件 `eslint` 错误数与改前逐文件相同（`travel.ts` 9 条、`yishuhuanfu.ts` 4 条都是既存问题，未新增）。
