@@ -17,12 +17,14 @@ import type {
   FurnitureTypeRow,
   HostLearner,
   LayoutDraftRow,
+  MallProductDto,
   OpenOrder,
   RecipeIngredient,
   RecipeRow,
   RevealResult,
   RestaurantActivityDto,
   RestaurantBuildDto,
+  RestaurantMallDto,
   RestaurantStaffDto,
   RestaurantRecipesDto,
   RestaurantStudyDto,
@@ -169,6 +171,12 @@ export interface RestaurantPanelContext {
   layoutSelectedCount: ComputedRef<number>
   previewLayoutDraft: () => void
   saveLayoutDraft: () => void
+  // ---- 商城分区 ----
+  mall: Ref<RestaurantMallDto | null>
+  mallSlot: Ref<number>
+  mallActiveTab: ComputedRef<RestaurantMallDto['tabs'][number] | null>
+  refreshMall: () => Promise<void>
+  buyMallProduct: (product: MallProductDto) => Promise<void>
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string
