@@ -27,9 +27,9 @@ test('餐厅自动化：auto.ts 里的每个开关都必须在默认配置里有
     assert.ok(keys.length >= 9, `解析到的开关数偏少：${keys.length}`);
     for (const key of keys) {
         assert.ok(Object.hasOwn(automation, key), `默认配置缺少 ${key}（保存后会被 applyConfigSnapshot 静默丢弃）`);
-        // 自动招待顾客默认开启：否则服务端不落座，「在座与到点」恒为 0；其余开关默认关
-        const expected = key === 'restaurant_auto_seat_customers' ? true : false;
-        assert.equal(automation[key], expected, `${key} 默认值不符`);
+        // 餐厅是真实经济玩法，全部巡查开关默认关——包括「自动招待顾客」：默认落座会真的
+        // 上报 PlaceOrder 造订单（F-01 裁定把旧值 true 改成 false），由用户自己开。
+        assert.equal(automation[key], false, `${key} 默认值应关闭`);
     }
 });
 
