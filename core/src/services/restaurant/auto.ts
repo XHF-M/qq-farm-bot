@@ -19,6 +19,7 @@ export {};
 const {
     restaurantCheckIntervalMinutes,
     restaurantCheckIntervalMs,
+    STUDY_FAST_SCAN_BUDGET_MS,
 } = require('../../config/restaurant-automation');
 
 const RESTAURANT_AUTOMATION_KEYS = [
@@ -36,6 +37,7 @@ const RESTAURANT_AUTOMATION_KEYS = [
     'restaurant_auto_study_tuition',
     'restaurant_auto_study_expose',
     'restaurant_auto_study_dispatch',
+    'restaurant_auto_study_fast',
 ] as const;
 
 /** 首跑延后 240 秒，避开登录后农场主循环与其它活动首轮同步。 */
@@ -53,7 +55,7 @@ function restaurantAutoConfigChanged(prev: any = {}, next: any = {}): boolean {
 }
 
 /** 偷学类开关（都是真实经济/社交动作，默认全关）。注意这里用的是 run() 的 flags 键名，不是 settings 键名。 */
-const RESTAURANT_STUDY_FLAG_KEYS = ['studyRecall', 'studyTuition', 'studyExpose', 'studyDispatch'] as const;
+const RESTAURANT_STUDY_FLAG_KEYS = ['studyRecall', 'studyTuition', 'studyExpose', 'studyDispatch', 'studyFast'] as const;
 
 function createRestaurantAutomation(deps: {
     getSnapshot: (options?: { study?: boolean, research?: boolean }) => Promise<any>;
@@ -80,14 +82,17 @@ function createRestaurantAutomation(deps: {
     recallStudy?: (dispatchId: string) => Promise<any>;
     payStudyTuition?: (dispatchId: string) => Promise<any>;
     exposeLearner?: (hostGid: string, learnerGid: string, dispatchId: string) => Promise<any>;
-    dispatchStudy?: () => Promise<any>;
+    /** 自动派学；fast=true 为极速偷师（跨好友择优），myLevel 是自家餐厅等级（命中即派）。 */
+    dispatchStudy?: (options?: { fast?: boolean, deadline?: number, myLevel?: number }) => Promise<any>;
+    /** 极速偷师的准点唤醒：学完（或召回了）之后请调度侧在指定时间再跑一轮（F-22）。 */
+    scheduleStudyWake?: (endAtMs: number) => void;
     log: (module: string, message: string, meta?: any) => void;
     sleep?: (ms: number) => Promise<void>;
 }) {
     const {
         getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, placeOrders, processOrders,
         researchDish, listDish, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
-        dailyShareState, claimDailyShare, giftDecor,
+        dailyShareState, claimDailyShare, giftDecor, scheduleStudyWake,
     } = deps;
     const sleep = deps.sleep || ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
     /** 同一原因一天只记一次日志，避免每轮刷屏。 */
@@ -333,17 +338,28 @@ function createRestaurantAutomation(deps: {
                 if (!study) {
                     skip('偷学', '没读到偷学状态');
                 } else {
+                    // 极速偷师（F-22）：有进行中/待结算的派驻时，请调度侧在最早结束时间准点唤醒，
+                    // 不再干等下一次固定巡查。
+                    if (flags.studyFast && scheduleStudyWake && Number(study.studyEndAtMs) > 0) {
+                        scheduleStudyWake(Number(study.studyEndAtMs));
+                    }
+                    let recalledAny = false;
                     if (flags.studyRecall && recallStudy) {
                         if (Number(study.recallingCount) > 0) {
                             for (const record of study.recalling || []) {
                                 if (await step('偷学召回', () => recallStudy(record.dispatchId))) {
                                     done('偷学召回', record.dishName || record.dishId);
+                                    recalledAny = true;
                                 }
                                 await sleep(RESTAURANT_STEP_SPACER_MS);
                             }
                         } else {
                             skip('偷学召回', '没有到召回点的偷学');
                         }
+                    }
+                    // 召回后 2 秒内可再派：这一轮的快照还是旧的（仍显示在学），请调度侧马上补一轮拿新快照。
+                    if (recalledAny && flags.studyFast && scheduleStudyWake) {
+                        scheduleStudyWake(Date.now() + 2000);
                     }
 
                     if (flags.studyTuition && payStudyTuition) {
@@ -386,7 +402,13 @@ function createRestaurantAutomation(deps: {
                             skip('偷学派学', `已经有偷学在进行（${study.studyingCount} 条${suffix}）`);
                         } else {
                             let result: any = null;
-                            const ok = await step('偷学派学', async () => { result = await dispatchStudy(); });
+                            const ok = await step('偷学派学', async () => {
+                                result = await dispatchStudy({
+                                    fast: flags.studyFast === true,
+                                    myLevel: Number(snapshot.level) || 0,
+                                    ...(flags.studyFast ? { deadline: Date.now() + STUDY_FAST_SCAN_BUDGET_MS } : {}),
+                                });
+                            });
                             if (ok && result?.dispatched) {
                                 done('偷学派学', `${result.dishName || result.dishId}（host ${result.hostGid}）`);
                             } else if (ok) {

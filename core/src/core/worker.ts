@@ -904,6 +904,38 @@ function startSnowWishTimer(): void {
 let restaurantAutomation: any = null;
 /** 下一次餐厅巡查的时间戳（ms）；0 表示当前没有排期。状态上报用它算倒计时。 */
 let restaurantNextCheckAt = 0;
+/** 极速偷师的准点唤醒定时器（F-22）：学完/召回了立刻补一轮，不再等固定巡查间隔。 */
+let restaurantStudyWakeAt = 0;
+/** 上一次准点唤醒真正触发的时刻，用于 STUDY_FAST_COOLDOWN_MS 防抖。 */
+let restaurantLastStudyWakeAt = 0;
+
+/**
+ * 排一次「准点唤醒」：在 endAtMs（最早结束时间）+ STUDY_WAKE_BUFFER_MS 之后补跑一轮餐厅巡查。
+ * - 立刻唤醒（endAtMs 已在眼前，比如召回成功后 2 秒再派）：直接排 2 秒后，不受防抖影响；
+ * - 未来唤醒：已排了更早的就不动；落在上次唤醒后 STUDY_FAST_COOLDOWN_MS 防抖窗内的，推到窗后。
+ */
+function scheduleRestaurantStudyWake(endAtMs: number): void {
+    const automation = getAutomation() || {};
+    if (!loginReady || automation.restaurant_auto_study_fast !== true) return;
+    if (!Number.isFinite(endAtMs) || endAtMs <= 0) return;
+    const { STUDY_WAKE_BUFFER_MS, STUDY_FAST_COOLDOWN_MS } = require('../config/restaurant-automation');
+    const now = Date.now();
+    let target = Math.max(now + 2000, endAtMs + STUDY_WAKE_BUFFER_MS);
+    const immediate = target <= now + 3000;
+    if (!immediate && restaurantLastStudyWakeAt > 0) {
+        const floor = restaurantLastStudyWakeAt + STUDY_FAST_COOLDOWN_MS;
+        if (target < floor) target = floor;
+    }
+    if (restaurantStudyWakeAt > 0 && target >= restaurantStudyWakeAt) return;
+    restaurantStudyWakeAt = target;
+    workerScheduler.setTimeoutTask('restaurant_study_wake', Math.max(0, target - now), async () => {
+        restaurantStudyWakeAt = 0;
+        restaurantLastStudyWakeAt = Date.now();
+        try {
+            await runExclusiveAutomationTask('restaurant', runRestaurantTick).catch(() => null);
+        } catch { /* 准点唤醒失败不影响固定巡查 */ }
+    });
+}
 
 function runRestaurantTick(): Promise<void> {
     if (!loginReady) return Promise.resolve();
@@ -936,7 +968,8 @@ function runRestaurantTick(): Promise<void> {
             exposeLearner: (hostGid: any, learnerGid: any, dispatchId: any) => (
                 restaurant.exposeRestaurantLearner(hostGid, learnerGid, dispatchId)
             ),
-            dispatchStudy: () => restaurant.autoDispatchRestaurantStudy(),
+            dispatchStudy: (options?: any) => restaurant.autoDispatchRestaurantStudy(undefined, options),
+            scheduleStudyWake: (endAtMs: number) => scheduleRestaurantStudyWake(endAtMs),
             log,
         });
     }
@@ -955,6 +988,7 @@ function runRestaurantTick(): Promise<void> {
         studyTuition: automation.restaurant_auto_study_tuition === true,
         studyExpose: automation.restaurant_auto_study_expose === true,
         studyDispatch: automation.restaurant_auto_study_dispatch === true,
+        studyFast: automation.restaurant_auto_study_fast === true,
     }).then(() => undefined);
 }
 
@@ -978,6 +1012,8 @@ function stopRestaurantTimer(): void {
     workerScheduler.clear('restaurant_first_run');
     workerScheduler.clear('restaurant_interval');
     workerScheduler.clear('restaurant_after_save');
+    workerScheduler.clear('restaurant_study_wake');
+    restaurantStudyWakeAt = 0;
     restaurantNextCheckAt = 0;
 }
 

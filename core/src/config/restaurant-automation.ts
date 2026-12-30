@@ -10,6 +10,24 @@ export const RESTAURANT_CHECK_MAX_MINUTES_DEFAULT = 20;
 export const RESTAURANT_CHECK_MINUTES_MIN = 1;
 export const RESTAURANT_CHECK_MINUTES_MAX = 60;
 
+/**
+ * 偷学派学（F-22）：普通模式单轮最多试几个好友；极速模式跨好友择优时的扫描上限。
+ * 普通模式遇到第一位有可学菜的好友就派；极速模式要扫满上限、比出「等级最高」的再派，
+ * 所以上限给到 8。两者都是本仓库节流，不是服务端限制。
+ */
+export const STUDY_SCAN_LIMIT = 4;
+export const STUDY_FAST_SCAN_LIMIT = 8;
+/** 扫描多好友比等级时，至少为最终派遣保留的剩余单轮时长（毫秒）；不够就提前落袋。 */
+export const STUDY_DISPATCH_RESERVE_MS = 4500;
+/** 偷师状态仍是 1（进行中）但计划学时已过：服务端还没翻态，等这么久再重试（毫秒）。 */
+export const STUDY_PENDING_FLIP_RETRY_MS = 10_000;
+/** 极速偷师：学完准点唤醒的缓冲（毫秒），在预计结束时间之后再加一点，避免抢在服务端翻态前。 */
+export const STUDY_WAKE_BUFFER_MS = 5000;
+/** 极速偷师：两次准点唤醒之间的防抖（毫秒），避免服务端时间漂移导致连续空跑。 */
+export const STUDY_FAST_COOLDOWN_MS = 5 * 60 * 1000;
+/** 极速偷师单轮跨好友扫描的时间预算（毫秒）：用完了就落袋已比出的最优候选，别把派遣挤没。 */
+export const STUDY_FAST_SCAN_BUDGET_MS = 60 * 1000;
+
 export const RESTAURANT_CHECK_KEYS = ['restaurant_check_minutes', 'restaurant_check_max_minutes'] as const;
 
 /**
