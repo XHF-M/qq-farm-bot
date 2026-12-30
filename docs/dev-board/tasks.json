@@ -211,13 +211,14 @@
         "core/src/services/restaurant/**",
         "core/src/config/restaurant-automation.ts"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "玩法后端",
       "dependsOn": [
         "C-01"
       ],
-      "note": "玩法后端 C-01 回报：实际已扩到 12 个 restaurant_auto_* 开关，不是 MEMORY/旧文档写的 5 个；「默认全关」口径不变。已有 9 个 restaurant 用例，先看覆盖缺口再补。",
-      "startedAt": "2026-12-30"
+      "note": "核对结论（4 条，1 条需你裁定）：\n\n①【需裁定】默认值口径与注释矛盾：core/src/models/store/shared-state.ts:166 restaurant_auto_seat_customers: true，而紧邻注释写「默认关」。因为 auto.ts:44-46 的 isRestaurantAutomationEnabled 是「任一开关为 true 即开」，当下每个账号默认就已开启餐厅巡查（worker.ts:664 startRestaurantTimer → 每 restaurant_check_minutes~max 分钟一轮），并且默认会真的上报 PlaceOrder 造订单。要么值应改 false（注释对），要么注释该改成「默认开」并接受默认开巡查（值对）。改 models 属面板后端车道，我没动，等裁定。\n\n② 开关数量口径要更新：餐厅自动化实际 15 个键 = auto.ts:24-37 的 12 个 RESTAURANT_AUTOMATION_KEYS（worker.ts:932-943 逐个映射 run() flags）+ 2 个任务键（shared-state.ts:187 restaurant_auto_task_growth / :189 restaurant_auto_task_daily，默认 true，消费在 task.ts:398-399 与 455-456）+ F-12 的数值键 restaurant_restock_threshold_percent。所以「12 个开关、默认全关」只对那 12 个里的 11 个成立。\n\n③ 接口边界：restock/replace/recycle/recall/pay/expose 都有 null 校验，数值入参统一走 str()/num()，非数字会静默变 '0' 交服务端拒绝（错误信息落服务端原文，可接受）；唯一缺范围的入口是 index.ts:1524 recycleRestaurantDish(slotId, dishId, count=1) 不校验 count>0。商城购买侧校验完整（canBuy/unavailableReason/remaining/1..999/免费商品强制 1，actions.ts:400-425）。\n\n④ 队列：所有 mutation 入口都进 deps.ts:55-62 createSerializer 的单链串行，RPC 间隔 auto.ts:42 的 900ms，worker 侧另有 50s 读超时 + queueDeadline；未发现绕过串行器的写入口（openRestaurantVisit 与商城列表是只读）。\n\n⑤ 顺带发现缺口（建议另开任务）：餐厅每日分享礼包（share.ts claimDailyShare，share_id=204，80041:1）只在 worker.ts:1941 的手动入口暴露，没有自动化开关，牧场侧对应的是 ranch/daily.ts:68 的自动流程 —— 餐厅这边目前不会自动领。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-02",
@@ -230,14 +231,15 @@
         "core/tests/travel-protocol.test.js"
       ],
       "crossLane": true,
-      "status": "doing",
+      "status": "done",
       "owner": "玩法后端",
       "dependsOn": [
         "C-01",
         "C-04"
       ],
-      "note": "通信协议已给出 5 条 proto↔消费方不一致：① interact.ts:95 normalizeInteractRecord 只解旧扁平 records(1)，新回包是 events(2)/visitors(3)，新逻辑在 interact-records.ts:3-13，两条并存需确认线上跑哪条；② activity-center/travel.ts:1191 兜底 companionTripNumber ?? companionFlag ?? 1，与「field 5 必须是邀请行程序号、固定 1 回 1049018」冲突；③ mallpb.GetMallProfiles 全仓无消费方（餐厅礼包/限时商店 slot 8/9 协议就位未接后端）；④ careerpb 字段13 platform→authorized_status、taskpb 字段14 extra_rewards→activity_rewards，旧抓包脚本会静默拿默认值；⑤ globalscenepb.RestaurantSceneExtData 的 experiments(1)/mall_msg(3) 是 bytes 占位，restaurant/transport.ts:108 只解 restaurant 字段，要用得补类型。",
-      "startedAt": "2026-12-30"
+      "note": "五条落点逐条核实，只有 ② 是真 bug 并已修（8103b413）。① interact 双轨早已收口：interact.ts:140 已统一走 unpackInteractRecords，events(2)/visitors(3) 与旧 records(1) 二选一由 interact-records.ts 处理，core/tests/interact-records.test.js 三条已锁。② travel.ts field 5：原 companionTripNumber ?? companionFlag ?? 1 会给没带行程序号的调用方默认发 1 → 1049018 且把这封有效邀请误记进 expiredInvites；改为缺参数时现读 ListReceivedInvites 按 uid+invite_code 取 state，取不到抛 TRAVEL_INPUT_INVALID 不发请求；新增 2 条用例，全量 899/899/0。③ mallpb.GetMallProfiles 全仓（含农场/牧场）无消费方：餐厅商城已直接用 GetMallListBySlotType(slot 8/9, global_scene_id=3) 取货，GetMallProfiles 只返回 {id, mall_type, show_name} 入口列表，属可选展示增强，不是一致性缺陷，建议另开功能任务。④ proto 侧已改好：careerpb.proto:67 authorized_status=13、taskpb.proto:23 activity_rewards=14，全仓无 extra_rewards/.platform 旧名消费方，无需改动。⑤ RestaurantSceneExtData 的 experiments(1)/mall_msg(3) 是刻意保留的 bytes 占位（globalscenepb.proto:28-41 有注释说明），transport.ts:108 只解 restaurant 字段，要用得改 proto，属通信协议车道，暂不动。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-05",
@@ -400,10 +402,11 @@
       "scope": [
         "web/src/components/restaurant/RestaurantPanel.vue"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板前端",
-      "note": "用户报（m00136 区）：「菜谱页面中的查看配方按钮，点完只提示已掌握菜谱，那这个按钮就没什么实际用途，一个提示没有实际功能」。主控已查证后端是好的：core/src/services/restaurant/actions.ts:177-189 doRevealRecipe 发 RevealRecipe 并返回 ingredientIds / ingredients（含食材名、图标、稀有度）/ costs / notice「已揭示配方：A、B、C」；proto core/src/proto/restaurantpb.proto:310-313 RevealRecipeReply = { repeated int64 ingredient_ids = 1; repeated corepb.Item costs = 2 }。问题在前端：web/src/components/restaurant/RestaurantPanel.vue:2143-2145 revealRecipe() 直接 operateAction('revealRecipe', { dishId }, '已揭示配方')，把返回的 ingredients/costs 全丢了，只把 notice 塞进 rest-msg 一行提示，所以用户看到的就是「一句提示」。要做的：1) 点「查看配方」后弹一个配方弹窗（复用现有 rest-modal），列出食材图标+名称+（若 proto 只有 id 没数量，至少列食材，并显示本次消耗 costs）；2) 揭示后菜谱行要能记住「已揭示」，别每次都能再点一次（先查 GetAllRecipeProgress 回包里有无 reveal 相关字段；若没有持久化字段，退化为「本次会话内记住 + 按钮文案改成已揭示」，并在 note 里说明需通信协议补字段）；3) 保持 recipe.trial?.canReveal 的显示条件（RestaurantPanel.vue:3741-3749 那块 v-if）。注意别改 trial 流程（试做）。web typecheck 不许新增错误。",
-      "startedAt": "2026-12-30"
+      "note": "已落地 8f37d9da：揭示配方弹窗展示食材清单与消耗，并记住已揭示状态（本次会话+按钮文案）。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-14",
@@ -429,12 +432,13 @@
         "web/src/stores/setting.ts",
         "web/src/components/restaurant/RestaurantPanel.vue"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "面板前端",
       "dependsOn": [
         "F-12"
       ],
-      "note": "依赖已解除：键名 restaurant_restock_threshold_percent、范围 0-99、服务端夹值就位。要改 web/src/components/settings/RestaurantAutomationCard.vue 与 RestaurantPanel.vue:1099-1131 的 clamp。"
+      "note": "依赖已解除：键名 restaurant_restock_threshold_percent、范围 0-99、服务端夹值就位。要改 web/src/components/settings/RestaurantAutomationCard.vue 与 RestaurantPanel.vue:1099-1131 的 clamp。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "D-02",
@@ -449,7 +453,7 @@
       "dependsOn": [
         "D-01"
       ],
-      "note": "12 条历史失败全部清零：core test 899/899 通过、0 失败（原 864/876），core typecheck 绿。8 个测试文件改动，commit 1c3fd9a5，只落 core/tests；land-upgrade 未知条件按当前实现口径改写，无需实现侧改动。",
+      "note": "已清零 1c3fd9a5（8 文件 +29/-12，只落 core/tests）。pnpm -C core test 899 通过 / 0 失败，typecheck 绿。逐条：charity field138 query->agreement；email-claim-schedule 改 JSON 深拷贝；email-daily vm process.once；fertilize mock types.FertilizeReply；land-upgrade:5 新条件语义+landsMap；land-upgrade:37 用 level_need:0+landsMap 命中 unknown 分支，无需玩法后端改实现；milk-tea 补子活动时间；milk-tea:92 settlement 期兑换照常开放改断言；network/player-scene 补 getServerTimeSec + formatDateKeyInTimeZone（只补前者不够）。baseline.md 已由主控刷新为 899/899/0（门槛=0 失败）。",
       "startedAt": "2026-12-30",
       "doneAt": "2026-12-30"
     }
