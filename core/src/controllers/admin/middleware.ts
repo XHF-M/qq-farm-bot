@@ -6,6 +6,17 @@ const crypto = require('node:crypto');
 const store = require('../../models/store');
 const { normalizeAccountRef, resolveAccountId } = require('../../services/account-resolver');
 
+// 判定表与响应装配都在 api-error.ts（F-06 第 2 步），这里只保留旧导出名给既有调用方。
+// 放在文件顶部是因为 createAuthRequired 里也要用 sendApiErrorCode。
+const {
+    isSoftRuntimeError,
+    isGatewayProtocolError,
+    getProtocolErrorMessage,
+    toApiError,
+    sendApiError,
+    sendApiErrorCode,
+} = require('./api-error');
+
 interface AuthenticatedRequest extends Request {
     adminToken?: string;
 }
@@ -30,7 +41,7 @@ function createAuthRequired(ctx: AdminContext) {
     return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
         const token = String(req.headers['x-admin-token'] || '');
         if (!token || !ctx.tokens.has(token)) {
-            res.status(401).json({ ok: false, error: 'Unauthorized', code: 'AUTH_UNAUTHORIZED' });
+            sendApiErrorCode(res, 401, 'AUTH_UNAUTHORIZED', 'Unauthorized');
             return;
         }
         req.adminToken = token;
@@ -54,16 +65,6 @@ function getAccountList(ctx: AdminContext): any[] {
 function getAccountIds(ctx: AdminContext): string[] {
     return getAccountList(ctx).map((account: any) => String(account.id || '')).filter(Boolean);
 }
-
-// 判定表与响应装配都在 api-error.ts（F-06 第 2 步），这里只保留旧导出名给既有调用方。
-const {
-    isSoftRuntimeError,
-    isGatewayProtocolError,
-    getProtocolErrorMessage,
-    toApiError,
-    sendApiError,
-    sendApiErrorCode,
-} = require('./api-error');
 
 /** 兼容旧签名：100 处 catch 分支都调它，内部走 api-error 的统一出口。 */
 function handleApiError(res: Response, err: any): void {
