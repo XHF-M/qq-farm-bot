@@ -432,3 +432,54 @@ proj(x,y) = { x: cx + (x-y)*tw, y: cy + (x+y-mid)*th }
 `catalog.zones` 有 7 条（101 厨房 / 102 大厅 / 103 出餐区 / 104 街区 / …），`allowedFurnitureTypes`
 与 `ZONE_RULES.types` 一致；但 `catalog.zones` **没有 `dirMask`**，而 104 街区在上游 `ZONE_RULES` 里
 不存在（不可编辑区）。所以 zone 的 `dirMask` 只能从本节 8.6 的常量表取，`catalog.zones` 拿不到。
+
+---
+
+## 九、F-41 核对结论：上游 `b9dead2c` 四处改动，本仓三处已在树里，一处不适用
+
+上游 `b9dead2c`（jooe 12-30 00:41，PR151，`70b90385` 合并）共 9 个文件；看板点名的四个是
+`core/src/utils/network.ts`(+12)、`core/src/services/illustrated.ts`(+10)、
+`core/src/services/rare-shop-auto.ts`(+17)、`core/src/services/rare-shop.ts`(+6)
+（另有 `illustrated-automation.ts`(+17)、`share.ts`(+35) 与 3 个测试）。
+
+### 9.1 已经在树里的（`a1f9c4f9` WIP checkpoint 带入）
+
+| 上游 hunk | 本仓位置 | 状态 |
+| --- | --- | --- |
+| 图鉴未解锁 1013002 列为预期码 | `core/src/services/illustrated.ts:75` `const ILLUSTRATED_LOCKED_CODE = 1013002;`，`:84-85` / `:92-93` 两个 `sendMsgAsync` 传 `expectedErrorCodes: [ILLUSTRATED_LOCKED_CODE]` | 已等价 |
+| 稀有商店未开放 1004015 列为预期码 | `core/src/services/rare-shop.ts:70` `const SHOP_NOT_OPEN_CODE = 1004015;`，`:76-77` `RefreshShopInfo` 传 `expectedErrorCodes: [SHOP_NOT_OPEN_CODE]` | 已等价 |
+| 稀有商店自动化遇未开放静默跳过 | `core/src/services/rare-shop-auto.ts:208-215` `RARE_SHOP_NOT_OPEN_CODE` + `isRareShopNotOpenError()`（同时认 `error.code` 与 message 里的 `code=1004015`）；`:241-248` 命中即 `return { skipped: 'not_open', bought: [], push: null }`，日志按 `notOpenLoggedDay.get(accountId) !== dateKey` 每天一条、且是 `log`（info）不是 `logWarn` | 已等价 |
+| 网络层按预期码抑制告警 | `core/src/utils/network.ts:375` `loginGameScene(globalSceneId, options?: { expectedErrorCodes?: readonly number[] })`；`:490` 构造 `expectedErrorCodes`；`:615-619` `const expectedError = !!pending && pending.expectedErrorCodes.has(errorCode);` + `if (errorCode !== 0 && !expectedError) { logWarn('错误', ...) }` | 已等价 |
+| 每日分享已领取静默（社交后端车道） | `core/src/services/share.ts:70` `ALREADY_CLAIMED_ERROR_CODE` 进 `expectedErrorCodes`；`:95` / `:138` 两处 `log('分享', '分享礼包今日已领取', ...)` | 已有，未动 |
+
+### 9.2 不适用的一处：牧场场景解锁探测（1045002）
+
+上游 `network.ts` 的另一半 diff 是：`sendLogin` 里「牧场不在 `unlockedSceneIds` 时主动
+`await loginGameScene(2, { expectedErrorCodes: [1045002] })` 探测一次，成功补回解锁缓存；失败时若
+`code === 1045002` 降级成 `log('登录', '牧场场景尚未解锁')`，否则才 `logWarn('登录', ...)`」。
+
+本仓 `core/src/utils/network.ts:1075-1120` 的 `sendLogin` **没有这个探测**：登录引导只
+`await loginGameScene(1)`（`:1106`），全仓 `grep 1045002` = 0 处；牧场是否解锁由
+`core/src/services/ranch/transport.ts:87` 读 `network.getUserState().unlockedSceneIds.includes(2)` 判断。
+既然不存在探测调用，就没有「每轮登录刷一条 warn」的问题，**不硬加一段探测**（加了反而多发一次 RPC）。
+
+### 9.3 另一处上游文件本仓不存在：`illustrated-automation.ts`
+
+上游同提交给 `core/src/services/illustrated-automation.ts` 加了 `LOCKED_BACKOFF_MS = 60 * 60_000`
+（未解锁后退避 1 小时）与 `lockedLogged` 去重。本仓**没有这个文件**：`illustrated.ts` 只导出
+`getIllustratedSnapshot / getMutantIllustratedStatuses / claimIllustratedRewards / clearIllustratedNew`，
+自身不含任何 `logWarn`；调用点只有 `core/src/core/worker.ts:1599` 的 `case 'getIllustratedSnapshot'`
+与 `core/src/controllers/admin/farm-routes.ts:390`（按需查询，不是轮询）。因此 1013002 在本仓不会刷屏，
+无需引入退避调度。
+
+### 9.4 全仓扫描
+
+`grep -rn "未解锁\|未开放\|功能未开" core/src --include=*.ts | grep "logWarn\|log("` 只剩
+`core/src/services/rare-shop-auto.ts:243` 一条（已是 info 级）。其余未解锁路径都不落日志。
+
+### 9.5 本次改动
+
+源码零改动（四处已等价）；新增 `core/tests/unlock-poll-silence.test.js` 5 条用例把行为锁住：
+图鉴 4 个 `GetIllustrated*` 调用都带 `expectedErrorCodes` 含 1013002、`RefreshShopInfo` 带 1004015、
+网络层 `expectedError` 判据（源码断言）、稀有商店 not_open 静默且同账号同天只记一条日志、
+非未开放码（1002000）仍按 error 落 warn。
