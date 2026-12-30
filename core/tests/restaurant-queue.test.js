@@ -35,13 +35,23 @@ test('旧自动化接口一次提交 118 项只落盘、递增版本和通知一
     let save;
     mountFarmRoutes({
         get() {}, delete() {},
-        post(url, fn) { if (url === '/api/automation') save = fn; },
-    }, { provider });
+        // 真 app 按顺序跑中间件链（authRequired → handler），假 app 也要跑完整条链再返回：
+        // 只接位置 2 会把中间件当 handler 调，next 缺失时请求直接被 401 挡在鉴权层。
+        post(url, ...handlers) {
+            if (url !== '/api/automation') return;
+            save = (req, res) => {
+                let pending;
+                const next = () => { pending = handlers[handlers.length - 1](req, res); };
+                const head = handlers[0](req, res, next);
+                return (async () => { await head; if (pending !== undefined) await pending; })();
+            };
+        },
+    }, { provider, tokens: new Set(['test-token']) });
     const res = {
         status(code) { this.code = code; return this; },
         json(data) { this.body = data; },
     };
-    const headers = { 'x-account-id': '1' };
+    const headers = { 'x-account-id': '1', 'x-admin-token': 'test-token' };
     const body = Object.fromEntries(Array.from({ length: 118 }, (_, i) => ['key' + i, true]));
     await save({ headers, body }, res);
     assert.deepEqual([writes, revision, calls], [1, 1, 1]);
