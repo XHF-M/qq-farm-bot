@@ -1057,8 +1057,8 @@
         "F-52"
       ],
       "note": "依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156）。数据前提已解决：F-49 把 core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，占格/朝向/层级）取进本仓，字段契约见 docs/dev-board/upstream-gap.md 第八节——注意 RestaurantLevel.json 是等级经验表、与可视化无关，本仓 catalog.levels 已有同值数据，不需要它。前端要拿到 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer 得等 F-51（玩法后端在 DTO 透传）；在那之前只能按上游 RestaurantDecorRoom.vue:39 FALLBACK_FURNITURE_SPECS 按基 id 硬编码兜底。",
-      "status": "todo",
-      "startedAt": null,
+      "status": "doing",
+      "startedAt": "2026-12-30",
       "doneAt": null
     },
     {
@@ -1119,17 +1119,17 @@
       "owner": "通信协议",
       "title": "buildTravelActivity 串行读：并发 7 个只读 RPC 把网关压到 forced offline",
       "scope": [
-        "core/src/services/activity-center/travel.ts",
-        "core/src/utils/request-priority.ts"
+        "core/src/services/activity-center/travel.ts"
       ],
       "dependsOn": [],
       "crossLane": [
         "backend-gameplay"
       ],
-      "note": "通信协议在 F-48 核对时发现：本仓 core/src/services/activity-center/travel.ts:888 buildTravelActivity 仍是 Promise.all 并发发 7 个只读 RPC，上游同一函数已改串行读；上游注释给的证据是并发把网关压到整段无回包、心跳连续 miss 5 次后账号 forced offline（2026-12-19 03:54 实测）。本仓 core/src/utils/request-priority.ts 没有每账号 in-flight 上限。归通信协议（有上游 diff 与网关上下文），travel.ts 属玩法后端车道需 crossLane 声明。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "note": "结论：buildTravelActivity 拆成串行闸门 + 逐条 await（8 个只读 RPC 顺序固定，trip 分区只走 3 个），外加 activityReadTail 把跨调用分区刷新（含 travel-auto.ts:371 自动化）串成一条链——逐条 await 挡不住两次调用各 7 条叠加。request-priority.ts 零改动并移出 scope：每账号一个 worker 进程（worker-manager.ts:134 fork）+ 进程内连接单例（network.ts:137 currentConnection），在途预算本来就是账号级（业务 3 + critical 2、farm/friend 各 1、background 1 仅空闲）。新增 core/tests/travel-activity-serial-read.test.js 3 条锁在途峰值=1。提交 2b59c68f（源码）/bdb25b94（测试）/c79c169f（文档）。验证：tsc --noEmit exit 0、全量 core test 1133/1133/0。证据：docs/dev-board/upstream-gap.md 第十节、docs/network-concurrency.md 新增「单个业务调用内的扇出」。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
+      "scopeNote": "核对后去掉 core/src/utils/request-priority.ts：单进程单连接（worker-manager fork 每账号一进程 + network.ts:137 currentConnection 单例），在途预算本来就是账号级，不需要第二层每账号上限。core/tests 属 qa 车道，已用 crossLane 声明。"
     },
     {
       "id": "F-51",
