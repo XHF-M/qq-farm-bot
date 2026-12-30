@@ -11,6 +11,7 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type {
   ActiveTab,
+  AutoSwitchGroup,
   CatalogFurnitureRow,
   DishSlot,
   FurnitureStock,
@@ -23,6 +24,7 @@ import type {
   RecipeRow,
   RevealResult,
   RestaurantActivityDto,
+  RestaurantAutomationDto,
   RestaurantBuildDto,
   RestaurantFriend,
   RestaurantMallDto,
@@ -188,6 +190,26 @@ export interface RestaurantPanelContext {
   loadFriends: (force?: boolean) => Promise<void>
   studyAt: (friend: RestaurantFriend) => void
   visitFriendRestaurant: (friend: RestaurantFriend) => Promise<void>
+  // ---- 自动化分区 ----
+  automation: Ref<RestaurantAutomationDto | null>
+  AUTO_SWITCH_GROUPS: AutoSwitchGroup[]
+  autoSettings: Ref<Record<string, any>>
+  autoDirty: ComputedRef<boolean>
+  autoChangedItems: ComputedRef<string[]>
+  autoEnabledCount: ComputedRef<number>
+  autoSwitchTotal: number
+  autoSettingsLoaded: Ref<boolean>
+  autoSettingsLoading: Ref<boolean>
+  autoSettingsSaving: Ref<boolean>
+  autoSettingsError: Ref<string>
+  savedRestockThreshold: ComputedRef<number>
+  autoRestockDueCount: ComputedRef<number>
+  resetAutoSettings: () => void
+  saveAutoSettings: () => Promise<void>
+  setAutoSwitch: (key: string, value: boolean | undefined) => void
+  updateAutoNumber: (key: string, value: string | number | null | undefined) => void
+  updateRestockThreshold: (value: string | number | null | undefined) => void
+  RESTOCK_THRESHOLD_KEY: string
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string

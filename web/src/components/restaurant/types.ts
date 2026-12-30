@@ -462,3 +462,12 @@ export interface CatalogFurnitureRow {
   mainSkinId: string
   ownedSkins: Array<{ skinId: string, score: number, disabled: boolean }>
 }
+
+/** 自动化开关分组（面板上的分组标题 + 每行开关的文案与检测条件）。 */
+export interface AutoSwitchGroup {
+  key: string
+  title: string
+  desc: string
+  note?: string
+  items: Array<{ key: string, label: string, hint: string }>
+}

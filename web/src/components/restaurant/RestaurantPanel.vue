@@ -24,8 +24,6 @@ import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
 import api from '@/api'
-import BaseInput from '@/components/ui/BaseInput.vue'
-import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
@@ -37,6 +35,7 @@ import StaffPartition from './partitions/StaffPartition.vue'
 import BuildPartition from './partitions/BuildPartition.vue'
 import MallPartition from './partitions/MallPartition.vue'
 import FriendsPartition from './partitions/FriendsPartition.vue'
+import AutoPartition from './partitions/AutoPartition.vue'
 import { RESTAURANT_PANEL_KEY } from './panel-context'
 // 面板样式已搬到 restaurant-panel.css（选择器统一 .rest 前缀，等效原 scoped），
 // 这样后续拆到 partitions/*.vue 的子组件内部 DOM 才能吃到样式。
@@ -2275,6 +2274,26 @@ provide(RESTAURANT_PANEL_KEY, {
   loadFriends,
   studyAt,
   visitFriendRestaurant,
+  // 自动化分区
+  automation,
+  AUTO_SWITCH_GROUPS,
+  autoSettings,
+  autoDirty,
+  autoChangedItems,
+  autoEnabledCount,
+  autoSwitchTotal,
+  autoSettingsLoaded,
+  autoSettingsLoading,
+  autoSettingsSaving,
+  autoSettingsError,
+  savedRestockThreshold,
+  autoRestockDueCount,
+  resetAutoSettings,
+  saveAutoSettings,
+  setAutoSwitch,
+  updateAutoNumber,
+  updateRestockThreshold,
+  RESTOCK_THRESHOLD_KEY,
 })
 
 </script>
@@ -2691,183 +2710,8 @@ provide(RESTAURANT_PANEL_KEY, {
       </template>
       <!-- 自动化：分组开关（每行写检测条件）+ 吸底保存条 -->
       <template v-else>
-        <div v-if="tabLoading" class="rest-state">
-          <span class="rest-state__icon i-carbon-circle-dash is-spinning" aria-hidden="true" />
-          <strong>读取自动化状态…</strong>
-        </div>
-        <template v-else-if="automation">
-          <div class="rest-head">
-            <div>
-              <h1 class="rest-head__title">自动化</h1>
-              <p class="rest-head__desc">每个开关都写了执行前检测。检测不满足就不发包，也不会刷日志。</p>
-            </div>
-            <div class="rs-pills">
-              <span class="rs-pill is-brand">已开 {{ autoEnabledCount }} / {{ autoSwitchTotal }}</span>
-              <span class="rs-pill is-line">巡查 {{ autoSettings.restaurant_check_minutes || 10 }} 到 {{ autoSettings.restaurant_check_max_minutes || 20 }} 分钟随机</span>
-            </div>
-          </div>
-
-          <p v-if="autoSettingsError" class="rest-msg is-error" role="alert">
-            <span class="i-carbon-warning-alt" aria-hidden="true" />
-            <span>{{ autoSettingsError }}</span>
-          </p>
-          <div v-if="autoSettingsLoading && !autoSettingsLoaded" class="rest-state">
-            <span class="rest-state__icon i-carbon-circle-dash is-spinning" aria-hidden="true" />
-            <strong>读取自动化开关…</strong>
-          </div>
-          <template v-else-if="autoSettingsLoaded">
-            <section v-for="group in AUTO_SWITCH_GROUPS" :key="group.key" class="rest-panel">
-              <div class="rest-panel__head">
-                <div>
-                  <h2>{{ group.title }}</h2>
-                  <p class="rest-panel__sub">{{ group.desc }}</p>
-                </div>
-                <div class="rs-pills">
-                  <span v-if="group.note" class="rs-pill is-warn">{{ group.note }}</span>
-                </div>
-              </div>
-
-              <div class="rest-setting-list">
-                <div v-for="item in group.items" :key="item.key" class="rest-setting">
-                  <div class="rest-setting__main">
-                    <strong>{{ item.label }}</strong>
-                    <span class="rest-setting__hint">检测：{{ item.hint }}</span>
-                  </div>
-                  <BaseSwitch
-                    :model-value="autoSettings[item.key] === true"
-                    :disabled="autoSettingsSaving"
-                    @update:model-value="setAutoSwitch(item.key, $event)"
-                  />
-                </div>
-              </div>
-            </section>
-
-            <section class="rest-panel">
-              <div class="rest-panel__head">
-                <div>
-                  <h2>补货与节奏</h2>
-                  <p class="rest-panel__sub">补货阈值决定「什么时候才值得补」，巡查间隔决定「多久看一次」；改完点保存生效</p>
-                </div>
-              </div>
-
-              <div class="rest-setting">
-                <div class="rest-setting__main">
-                  <strong>补货阈值</strong>
-                  <span class="rest-setting__hint">
-                    库存低于该百分比才补货，0 表示不满就补
-                    <template v-if="savedRestockThreshold > 0">
-                      · 当前阈值 {{ savedRestockThreshold }}%，这一轮会补 {{ autoRestockDueCount }} 个槽位
-                    </template>
-                    <template v-else>
-                      · 当前阈值 0%，不满的 {{ restockSlotCount }} 个槽位都会被补
-                    </template>
-                  </span>
-                </div>
-                <div class="rest-stepper">
-                  <BaseInput
-                    type="number"
-                    :min="0"
-                    :max="99"
-                    :precision="0"
-                    :step="1"
-                    :disabled="autoSettingsSaving"
-                    aria-label="补货阈值百分比"
-                    :model-value="autoSettings[RESTOCK_THRESHOLD_KEY] ?? 0"
-                    @update:model-value="updateRestockThreshold($event)"
-                  />
-                  <span class="rest-setting__hint">%</span>
-                </div>
-              </div>
-              <div class="rest-setting">
-                <div class="rest-setting__main">
-                  <strong>巡查间隔</strong>
-                  <span class="rest-setting__hint">1 到 60 分钟，建议 10 到 20 分钟</span>
-                </div>
-                <div class="rest-stepper">
-                  <BaseInput
-                    type="number"
-                    :min="1"
-                    :max="60"
-                    :precision="0"
-                    :step="1"
-                    :disabled="autoSettingsSaving"
-                    aria-label="最小间隔"
-                    :model-value="autoSettings.restaurant_check_minutes"
-                    @update:model-value="updateAutoNumber('restaurant_check_minutes', $event)"
-                  />
-                  <span>至</span>
-                  <BaseInput
-                    type="number"
-                    :min="1"
-                    :max="60"
-                    :precision="0"
-                    :step="1"
-                    :disabled="autoSettingsSaving"
-                    aria-label="最大间隔"
-                    :model-value="autoSettings.restaurant_check_max_minutes"
-                    @update:model-value="updateAutoNumber('restaurant_check_max_minutes', $event)"
-                  />
-                  <span class="rest-setting__hint">分钟</span>
-                  <button
-                    type="button"
-                    class="btn btn--sm btn--primary"
-                    :disabled="!autoDirty || autoSettingsSaving"
-                    :title="autoDirty ? '保存自动化改动' : '没有未保存的改动'"
-                    @click="saveAutoSettings"
-                  >
-                    {{ autoSettingsSaving ? '保存中…' : '保存' }}
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <section class="rest-panel">
-              <div class="rest-panel__head">
-                <div>
-                  <h2>可研发菜品</h2>
-                  <p class="rest-panel__sub">研发会按配方扣美食金币、占用研发槽；点「研发」手动开一道，或开上面「自动研发新菜」让巡查自动开（每轮最多一道）</p>
-                </div>
-                <div class="rs-pills">
-                  <span class="rs-pill is-line">可研发 {{ (automation?.researchable || []).length }} 道</span>
-                  <span v-if="(automation?.researchingCount || 0) > 0" class="rs-pill is-warn">研发中 {{ automation?.researchingCount }} 道</span>
-                </div>
-              </div>
-              <div v-if="(automation?.researchable || []).length" class="rest-setting-list">
-                <div v-for="dish in automation?.researchable || []" :key="dish.dishId" class="rest-setting">
-                  <div class="rest-setting__main">
-                    <strong>{{ dish.name || dish.dishId }}</strong>
-                    <span class="rest-setting__hint">Lv.{{ dish.unlockLevel || '?' }} 解锁 · dishId {{ dish.dishId }}</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn btn--sm"
-                    :disabled="busy || researchingDishId === dish.dishId"
-                    @click="confirmResearch({ dishId: dish.dishId, name: dish.name } as any)"
-                  >
-                    {{ researchingDishId === dish.dishId ? '研发中…' : '研发' }}
-                  </button>
-                </div>
-              </div>
-              <p v-else class="rest-setting__hint">
-                当前没有可研发的菜：研发只开放当前菜系里已解锁、配置有研发配方的菜；不在当前菜系/已学会/研发中都不算。
-              </p>
-            </section>
-
-            <div v-if="autoDirty" class="rest-savebar" role="status">
-              <p>
-                有 <b>{{ autoChangedItems.length }}</b> 项改动未保存
-                <template v-if="autoChangedItems.length">（{{ autoChangedItems.join('、') }}）</template>
-              </p>
-              <div class="rest-savebar__acts">
-                <button type="button" class="btn btn--sm" :disabled="autoSettingsSaving" @click="resetAutoSettings">撤销</button>
-                <button type="button" class="btn btn--sm btn--primary" :disabled="autoSettingsSaving" @click="saveAutoSettings">
-                  {{ autoSettingsSaving ? '保存中…' : '保存' }}
-                </button>
-              </div>
-            </div>
-          </template>
-          <p v-else-if="!autoSettingsLoading" class="rest-empty">自动化开关还没有同步，请点刷新重试</p>
-        </template>
+        <!-- 该分区已搬到 partitions/AutoPartition.vue（纯搬移，模板未改） -->
+        <AutoPartition />
       </template>
     </main>
   </div>
