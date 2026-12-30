@@ -179,7 +179,7 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
                 (next.automation as any)[k] = normalizeFertilizerLandTypes(v, next.automation.fertilizer_land_types);
             } else if (k.startsWith('ranch_')) {
                 (next.automation as any)[k] = normalizeRanchSetting(k, v);
-            } else if (k === 'restaurant_check_minutes' || k === 'restaurant_check_max_minutes') {
+            } else if (k === 'restaurant_check_minutes' || k === 'restaurant_check_max_minutes' || k === 'restaurant_restock_threshold_percent') {
                 // 数值档位不能落进布尔兜底，否则巡查间隔会被写成 true。
                 (next.automation as any)[k] = normalizeRestaurantSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {

@@ -191,6 +191,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_check_minutes: 10,
         /** 餐厅：巡查间隔上限（分钟）；等于下限即固定间隔 */
         restaurant_check_max_minutes: 20,
+        /** 餐厅：补货阈值百分比（0-99）。0 = 不满就补（旧行为），N = 仅当槽位剩余/容量*100 <= N 时才补 */
+        restaurant_restock_threshold_percent: 0,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -514,7 +516,7 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                 cfg.automation.fertilizer_land_types = normalizeFertilizerLandTypes(v, cfg.automation.fertilizer_land_types);
             } else if (k.startsWith('ranch_')) {
                 (cfg.automation as any)[k] = normalizeRanchSetting(k, v);
-            } else if (k === 'restaurant_check_minutes' || k === 'restaurant_check_max_minutes') {
+            } else if (k === 'restaurant_check_minutes' || k === 'restaurant_check_max_minutes' || k === 'restaurant_restock_threshold_percent') {
                 // 巡查间隔是数值，落布尔兜底会被写成 true；读到非法旧值就保留默认值。
                 try {
                     (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
