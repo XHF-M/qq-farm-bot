@@ -94,7 +94,7 @@ function activityErrorResponse(error: any): { code: string; message: string } {
     }
     // 业务错误自带可读中文原因（如碎片不足、宠物犬不存在），原样给到界面，
     // 否则用户只看到一句「活动操作失败」，无从判断。
-    if (/[\u4e00-\u9fa5]/.test(rawMessage) && rawMessage !== '活动操作失败') {
+    if (/[\u4E00-\u9FA5]/.test(rawMessage) && rawMessage !== '活动操作失败') {
         return { code: protocolCode || 'ACTIVITY_OPERATION_FAILED', message: rawMessage };
     }
     return { code: protocolCode || 'ACTIVITY_OPERATION_FAILED', message: '活动操作失败，请刷新页面后重试' };
@@ -102,5 +102,8 @@ function activityErrorResponse(error: any): { code: string; message: string } {
 
 export function handleActivityApiError(res: Response, error: any): Response {
     const result = activityErrorResponse(error);
-    return res.json({ ok: false, error: result.message, errorCode: result.code });
+    // 状态与文案不动：只在既有 errorCode 旁边补一个同名值的 code。
+    // `errorCode` 是活动中心自己的历史字段（web/src/stores/activity-center.ts:1697 仍读它），
+    // `code` 是 F-06 的统一机器码字段，两者值相同，等前端切完再删旧字段。
+    return res.json({ ok: false, error: result.message, code: result.code, errorCode: result.code });
 }

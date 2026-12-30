@@ -2,7 +2,7 @@ import type { Application, Request, Response } from 'express';
 import type { AdminContext } from './context';
 export {};
 
-const { getAccId } = require('./middleware');
+const { getAccId, sendApiErrorCode } = require('./middleware');
 const store = require('../../models/store');
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -54,13 +54,20 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
     const withAccount = (handler: (accountId: string, req: Request) => Promise<any>) => {
         return async (req: Request, res: Response) => {
             const accountId = getAccId(ctx, req);
-            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            if (!accountId) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
             try {
                 const data = await handler(accountId, req);
                 return res.json({ ok: true, data });
             } catch (error: any) {
                 const result = friendlyError(error);
-                return res.json({ ok: false, error: result.message, errorMessage: result.message, errorCode: result.code });
+                // 状态与文案不动：在既有 errorCode 旁边补同名值的 code（F-06 字段对齐）。
+                return res.json({
+                    ok: false,
+                    error: result.message,
+                    errorMessage: result.message,
+                    code: result.code,
+                    errorCode: result.code,
+                });
             }
         };
     };
