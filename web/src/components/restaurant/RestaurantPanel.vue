@@ -49,6 +49,12 @@ import {
   restaurantRequestTimeout,
   shouldReloadAfterError,
 } from '@/utils/restaurant-queue.mjs'
+import {
+  clampRestockThreshold,
+  RESTOCK_THRESHOLD_KEY,
+  RESTOCK_THRESHOLD_MIN,
+  restockThresholdSaved,
+} from '@/utils/restaurant-restock.mjs'
 // 面板样式已搬到 restaurant-panel.css（选择器统一 .rest 前缀，等效原 scoped），
 // 这样后续拆到 partitions/*.vue 的子组件内部 DOM 才能吃到样式。
 import './restaurant-panel.css'
@@ -834,9 +840,6 @@ const RESTAURANT_CHECK_NUMBER_KEYS = ['restaurant_check_minutes', 'restaurant_ch
  *   0 = 不满就补（旧行为）；N = 剩余/容量×100 ≤ N 才补，且仍补满到容量。
  * 前端只做输入约束（整数 0–99），不自己截断成别的语义；服务端还会再夹一次。
  */
-const RESTOCK_THRESHOLD_KEY = 'restaurant_restock_threshold_percent'
-const RESTOCK_THRESHOLD_MIN = 0
-const RESTOCK_THRESHOLD_MAX = 99
 /** 自动雇佣参数键（F-23）；开关 `restaurant_auto_hire` 在 RESTAURANT_AUTOMATION_SWITCH_KEYS 里。 */
 const HIRE_ROLES_KEY = 'restaurant_hire_roles'
 const HIRE_HOURS_KEY = 'restaurant_hire_hours'
@@ -865,6 +868,12 @@ const autoSettingsLoading = ref(false)
 const autoSettingsLoaded = ref(false)
 const autoSettingsSaving = ref(false)
 const autoSettingsError = ref('')
+/**
+ * 读取乐观锁：每次发 /api/settings 读取就 +1，保存成功也 +1。
+ * 保存前发出、保存后才回来的那一份响应里还是旧值（0），
+ * 不拦下来就会把用户刚填的 35 直接冲掉——这正是「保存成功但切菜单回来变回 0」的一种成因。
+ */
+let autoSettingsRequestId = 0
 
 const autoDirty = computed(() => RESTAURANT_AUTOMATION_SWITCH_KEYS.some(
   key => (autoSettings.value[key] === true) !== (autoSettingsSaved.value[key] === true),
@@ -901,12 +910,6 @@ function pickRestaurantAutomation(source: Record<string, any> | null | undefined
   return picked
 }
 
-/** 补货阈值：只收 0–99 整数；缺键 / 非法值按 0（= 不满就补，与后端默认一致）。 */
-function clampRestockThreshold(value: unknown): number {
-  const number = Math.round(Number(value))
-  if (!Number.isFinite(number) || number <= RESTOCK_THRESHOLD_MIN) return RESTOCK_THRESHOLD_MIN
-  return Math.min(RESTOCK_THRESHOLD_MAX, number)
-}
 
 /** 只改本地草稿，点「保存」才落盘（跟设置页的手动保存一致）。 */
 /**
@@ -1189,12 +1192,16 @@ function taskPercent(task: any): number {
 async function loadAutoSettings() {
   const id = accountId.value
   if (!id || autoSettingsLoading.value) return
+  const requestId = ++autoSettingsRequestId
   autoSettingsLoading.value = true
   autoSettingsError.value = ''
   // 任务进度跟开关并行拉，离线时自己吞掉错误，不拖累开关读取
   void loadTaskProgress()
   try {
     const { data } = await api.get('/api/settings', { headers: { 'x-account-id': id }, skipErrorToast: true } as any)
+    // 期间用户已经保存过（或又发了一次读取）：这份响应是过期的，不能覆盖草稿
+    if (requestId !== autoSettingsRequestId)
+      return
     if (!data?.ok) throw new Error(data?.error || '读取自动化开关失败')
     const picked = pickRestaurantAutomation(data.data?.automation)
     autoSettings.value = picked
@@ -1203,10 +1210,32 @@ async function loadAutoSettings() {
     autoSettingsLoaded.value = true
   }
   catch (cause: any) {
-    autoSettingsError.value = cause?.message || '读取自动化开关失败'
+    if (requestId === autoSettingsRequestId)
+      autoSettingsError.value = cause?.message || '读取自动化开关失败'
   }
   finally {
     autoSettingsLoading.value = false
+  }
+}
+
+/**
+ * 保存后回读校验：只查「刚发出去的值，服务端现在读回来还是不是它」。
+ * 后端把键静默丢掉时（白名单/归一化分支没覆盖），当场提示没生效，
+ * 而不是让用户切个菜单回来才看见变回 0。
+ * 返回服务端实际值，读不到就返回 null（读取失败不当作保存失败）。
+ */
+async function verifyAutoSettingsSaved(id: string) {
+  try {
+    const { data } = await api.get('/api/settings', { headers: { 'x-account-id': id }, skipErrorToast: true } as any)
+    if (!data?.ok)
+      return null
+    autoSettingsRequestId += 1
+    const served = pickRestaurantAutomation(data.data?.automation)
+    autoSettingsSaved.value = { ...served }
+    return served[RESTOCK_THRESHOLD_KEY] ?? RESTOCK_THRESHOLD_MIN
+  }
+  catch {
+    return null
   }
 }
 
@@ -1227,12 +1256,23 @@ async function saveAutoSettings() {
       timeout: 15000,
     } as any)
     if (!data?.ok && !data?.saved) throw new Error(data?.error || '保存自动化开关失败')
+    // 已经在改的这一版比任何在途读取都新：让它们回来后作废，别再拿旧值覆盖草稿
+    autoSettingsRequestId += 1
     autoSettingsSaved.value = { ...automation }
     // 草稿同步归一化后的值：空输入 / 小数 / 越界值保存时会被兜回合法值，
     // 不同步草稿的话 autoDirty 会一直为 true，保存条不消失。
     autoSettings.value = { ...automation }
     decorGiftText.value = decorGiftGidsText(automation[DECOR_GIFT_GIDS_KEY])
-    toast.success('自动化开关已保存')
+    // 回读校验：服务端读回来还是刚存的值才算真的存住了（F-58）。
+    const servedThreshold = await verifyAutoSettingsSaved(id)
+    if (!restockThresholdSaved({ [RESTOCK_THRESHOLD_KEY]: servedThreshold }, automation[RESTOCK_THRESHOLD_KEY])) {
+      autoSettings.value = { ...autoSettings.value, [RESTOCK_THRESHOLD_KEY]: automation[RESTOCK_THRESHOLD_KEY] }
+      autoSettingsError.value = `补货阈值没存住：服务端现在读回来是 ${servedThreshold ?? '空'}%，请刷新后重试`
+      toast.warning(autoSettingsError.value)
+    }
+    else {
+      toast.success('自动化开关已保存')
+    }
     // 保存后重拉一次快照：自动研发开关会影响可研发清单的读取
     refreshAutomationResearchable()
   }
