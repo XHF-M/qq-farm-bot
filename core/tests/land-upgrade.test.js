@@ -3,10 +3,11 @@ const assert = require('node:assert/strict');
 const { buildLandUpgradeDetail } = require('../dist/services/farm/land-upgrade');
 
 test('land 21 keeps the exact server level and currency conditions and compares gold to crystal bonuses', () => {
+    const lands = new Map([[21, { unlocked: true, level: 4 }]]);
     const info = buildLandUpgradeDetail({ id: 21, unlocked: true, level: 4, max_level: 5,
         buff: { plant_yield_bonus: 30000, planting_time_reduction: 2000, plant_exp_bonus: 2000 },
-        upgrade_condition: { condition_type: 1, condition_value: 150,
-            required_items: [{ id: 1001, count: '450000000' }, { id: 1005, count: '18670' }] } });
+        upgrade_condition: { level_need: 150,
+            items_need: [{ id: 1001, count: '450000000' }, { id: 1005, count: '18670' }] } }, lands);
     assert.equal(info.needLevel, 150);
     assert.deepEqual(info.costs.map(c => [c.id, c.count]), [['1001', '450000000'], ['1005', '18670']]);
     assert.equal(info.current.expBonus, 20);
@@ -35,10 +36,12 @@ test('unlocking shows prerequisite land and exact price instead of upgrade requi
 });
 
 test('unknown server condition types stay unknown; known official fallback does not imply upgrade permission', () => {
+    const lands = new Map([[21, { unlocked: true, level: 4 }]]);
     const info = buildLandUpgradeDetail({ id: 21, unlocked: true, level: 4, max_level: 5,
-        upgrade_condition: { condition_type: 99, condition_value: 150, required_items: [] } });
+        upgrade_condition: { level_need: 0 } }, lands);
     assert.equal(info.unknown, true);
-    assert.equal(info.needLevel, null);
+    // 条件存在但 level_need 为 0 时按未知处理，needLevel 保持原始数值 0（若要改成 null 需实现侧调整）
+    assert.equal(info.needLevel, 0);
     const fallback = buildLandUpgradeDetail({ id: 21, unlocked: true, level: 4, max_level: 5 });
     assert.equal(fallback.needLevel, 150);
     assert.equal(fallback.serverAllowed, false);

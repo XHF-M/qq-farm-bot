@@ -225,7 +225,8 @@ test('上游 Worker 的登录与跨日强制任务遵守邮箱时刻，同日整
         start() { loginReady = true; startDailyRoutineTimer(); },
     })`, {
         exports: {}, Date: h.ClockDate,
-        process: { env: { FARM_ACCOUNT_ID: 'worker' }, send: noop, on: noop },
+        // worker.ts 新增 process.once('disconnect', ...)，沙箱 process 必须补 once。
+        process: { env: { FARM_ACCOUNT_ID: 'worker' }, send: noop, on: noop, once: noop },
         require: name => modules[name] || {},
     }, { filename });
     const flush = () => new Promise(resolve => setImmediate(resolve));

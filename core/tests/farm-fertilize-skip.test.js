@@ -24,6 +24,8 @@ require.cache[protoPath] = {
                 create: value => value,
                 encode: () => ({ finish: () => Buffer.alloc(0) }),
             },
+            // fertilize 每块地成功后用 FertilizeReply 解 changed_lands，缺这个类型会抛错中断循环。
+            FertilizeReply: { decode: () => ({ land: [] }) },
         },
     },
 };

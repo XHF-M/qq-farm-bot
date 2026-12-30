@@ -57,7 +57,8 @@ test('邮箱时间保存拒绝非法输入，且不影响同次提交中的其�
     const previousFallback = shared.accountFallbackConfig;
     const previousDefault = shared.globalConfig.defaultAccountConfig;
     try {
-        const baseline = shared.cloneAccountConfig(previousFallback);
+        // 不能用 cloneAccountConfig：它内部 normalizeQingMeiSwitches 会随琼酿活动窗口过期强改开关，baseline 随日期漂移。
+        const baseline = JSON.parse(JSON.stringify(previousFallback));
         for (const invalid of [-1, 24, 10.5, '10.5', '10abc', '1e1', '', ' ', null, undefined, true, [], {}, Infinity, Number.NaN]) {
             const payload = { emailClaimHour: invalid, automation: { sell: !baseline.automation.sell } };
             assert.throws(() => accountConfig.applyConfigSnapshot(payload, { persist: false, accountId: '' }), error => error.code === 'INVALID_CONFIG');

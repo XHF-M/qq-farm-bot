@@ -34,7 +34,10 @@ function harness() {
         '../services/ace': { startAceRuntime() {}, stopAceRuntime() {}, getAceDiagnostics: () => ({}) },
         '../services/status': { updateStatusFromLogin() {} },
         './crypto-wasm': { bindUser() {}, getEncryptedInitInfo: () => '', getDiagnostics: () => ({}) },
-        './utils': { toLong: Number, toNum: Number, log() {}, logWarn() {}, syncServerTime() {} },
+        // applyShareInfos 等路径用 getServerTimeSec 取服务器时间；用 harness 的 wall 保持可控。
+        './utils': { toLong: Number, toNum: Number, log() {}, logWarn() {}, syncServerTime() {}, getServerTimeSec: () => wall,
+            // applyShareInfos 还会调 formatDateKeyInTimeZone 生成日键，缺它同样会中断登录。
+            formatDateKeyInTimeZone: ms => new Date(ms).toISOString().slice(0, 10) },
     };
     const sandbox = {
         require: name => overrides[name] || realRequire(name), module: { exports: {} }, exports: {},
