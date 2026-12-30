@@ -300,7 +300,8 @@
       "owner": "Chief",
       "dependsOn": [],
       "note": "提交 c083a2b8 + 762b1960；.miora 设计稿暂未入库，待用户定",
-      "doneAt": "2026-12-30"
+      "doneAt": "2026-12-30",
+      "crossLane": true
     },
     {
       "id": "F-06",
@@ -425,7 +426,8 @@
       ],
       "note": "已落地：6a988eb2（services 四文件，DEV_BOARD_ALLOW_MULTI_LANE=1 因 types/config.ts 跨声明）+ ffa0ad45（面板后端 models 两文件）+ 831e7d44（qa 用例，主控代提交）。新键 restaurant_restock_threshold_percent：整数 0-99、默认 0=旧行为；判定 Math.round(remaining/capacity*100) <= 阈值才补且补满；快照加 dishSlotFills/restockThresholdPercent；跳过日志写阈值与各槽位百分比；阈值在 getRestaurantAutomationSnapshot 内部解析，worker.ts:913 / data-provider.ts:396 / restaurant-routes.ts:70 三条路径口径一致。验证 888 条 876 通过 12 失败。",
       "startedAt": "2026-12-30",
-      "doneAt": "2026-12-30"
+      "doneAt": "2026-12-30",
+      "crossLane": true
     },
     {
       "id": "F-13",
@@ -593,7 +595,8 @@
       "dependsOn": [],
       "note": "已落盘（cd08a2a7）：friends-list-cache-<sha256(FARM_ACCOUNT_ID)>.json version=1，getFriendsListCacheOnly 内存→磁盘回退，删除好友同步清盘；新增 ensureFriendsCached() 导出（friend/index.ts）。调用点待玩法后端加：restaurant/index.ts 的 getRestaurantAutomationSnapshot 包装处先 await require('../friend').ensureFriendsCached() 再 sceneRun；策略面板入口（worker.ts getFriendsCache / 控制器 /api/friends/cache 或 web 回退 /api/friends）不在本车道，已在群里贴出。新增 3 条用例，全量 938/938/0。",
       "startedAt": "2026-12-30",
-      "doneAt": "2026-12-30"
+      "doneAt": "2026-12-30",
+      "crossLane": true
     },
     {
       "id": "F-22",
@@ -1274,7 +1277,8 @@
       "note": "用户实测（2026-12-30 22:42）：自动化页面补货节奏填完保存，切换菜单回来又变回 0。\n已核过的线索：字段 restaurant_restock_threshold_percent 在 core/src/types/config.ts:173、core/src/config/restaurant-automation.ts:34（RESTAURANT_RESTOCK_THRESHOLD_KEY）、core/src/models/store/shared-state.ts:218（默认 0）与 :561（数值键白名单）、core/src/models/store/account-config.ts:182 都有，持久化层看起来是通的。\nweb 侧：web/src/stores/setting.ts:212 有类型；web/src/components/settings/RestaurantAutomationCard.vue:58 定义 RESTOCK_THRESHOLD_KEY、:174 setRestockThreshold 做了 0..99 夹取、:202 绑定 modelValue[RESTOCK_THRESHOLD_KEY] ?? 0；卡片在 :973 用 Object.assign(settings.automation, next) 合并草稿；保存按钮 :1163 emit save；父级两处用法 web/src/views/Settings.vue:2268、web/src/views/RanchStrategy.vue:159/175。\n优先怀疑：① 父级保存整个 settings.automation 时，后端 PUT 的 key 过滤或数值键白名单把它丢掉；② 保存后重新拉取又覆盖了本地值；③ 0 被当 falsy 丢弃（if (value) / || 默认）。\n要求：先写一条失败用例把「存进去 → 重读还是原值」锁住，再修，别只改前端表象。若根因在后端，把最小复现报给 Chief 转玩法后端，不要自己跨车道改生产代码。",
       "status": "done",
       "startedAt": "2026-12-30",
-      "doneAt": "2026-12-30"
+      "doneAt": "2026-12-30",
+      "crossLane": true
     },
     {
       "id": "F-62",
