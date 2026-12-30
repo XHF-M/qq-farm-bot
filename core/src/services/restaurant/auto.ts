@@ -28,6 +28,7 @@ const RESTAURANT_AUTOMATION_KEYS = [
     'restaurant_auto_process_orders',
     'restaurant_auto_restock',
     'restaurant_auto_clean_trash',
+    'restaurant_auto_gift_decor',
     'restaurant_auto_claim_wage',
     'restaurant_auto_research',
     'restaurant_auto_list_dish',
@@ -66,6 +67,12 @@ function createRestaurantAutomation(deps: {
     dailyShareState?: () => any;
     /** 自动领餐厅每日分享礼包（80041:1 外卖道具）；已分享过会先补 ReportShare。 */
     claimDailyShare?: (force?: boolean) => Promise<any>;
+    /**
+     * 给显式配置的好友送餐厅装饰花（F-24，实现在 ./auto-social.ts）。
+     * 模块内部自己处理「没配好友 / 背包没花 / 本周亲密度满了」这些跳过条件，
+     * 只回 { changed, detail }，不抛错也不在这里判断目标。
+     */
+    giftDecor?: (snapshot: any) => Promise<{ changed: boolean, detail: string }>;
     /** 自动研发：快照里的可研发列表逐个开研（不满足条件会 skipped，不再发包；服务端要求先试配时自动揭示配方 + 试配）。 */
     researchDish?: (dishId: string) => Promise<any>;
     /** 自动上架：把已学会但未上架的菜摆到同类型槽位（空槽优先，否则只替换更弱的菜）。 */
@@ -80,7 +87,7 @@ function createRestaurantAutomation(deps: {
     const {
         getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, placeOrders, processOrders,
         researchDish, listDish, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
-        dailyShareState, claimDailyShare,
+        dailyShareState, claimDailyShare, giftDecor,
     } = deps;
     const sleep = deps.sleep || ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
     /** 同一原因一天只记一次日志，避免每轮刷屏。 */
@@ -242,6 +249,19 @@ function createRestaurantAutomation(deps: {
                 } else {
                     skip('清垃圾', '没有垃圾');
                 }
+            }
+
+            // ---------- 送花（社交线，F-24） ----------
+            // 目标只来自用户显式配置的 gid（restaurant_decor_gift_gids），模块自己负责查背包、
+            // 查每周亲密度余量、每轮最多送 3 束；这里只关心「这一轮有没有真的送出去」。
+            // 「未配置好友 / 背包没花」这类常态也走 skip（一天只记一次，不刷屏）。
+            if (flags.giftDecor && giftDecor) {
+                let giftResult: any = null;
+                if (await step('送花给好友', async () => { giftResult = await giftDecor(snapshot); })) {
+                    if (giftResult?.changed) done('送花给好友', giftResult.detail);
+                    else skip('送花给好友', giftResult?.detail || '本轮未送出');
+                }
+                await sleep(RESTAURANT_STEP_SPACER_MS);
             }
 
             if (flags.claimWage) {

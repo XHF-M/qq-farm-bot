@@ -926,6 +926,9 @@ function runRestaurantTick(): Promise<void> {
             // 缓存下来的 share_infos，不发 RPC。
             dailyShareState: () => restaurant.getDailyShareState(),
             claimDailyShare: (force?: boolean) => restaurant.claimDailyShare(force),
+            // 送花（F-24）：模块在 auto-social.ts，自己管目标好友/背包/周亲密度余量。
+            // 传 automation 进去是因为目标 gid 列表就在 automation.restaurant_decor_gift_gids 里。
+            giftDecor: (snapshot: any) => require('../services/restaurant/auto-social').runGiftDecor(snapshot, automation),
             researchDish: (dishId: any) => restaurant.researchRestaurantDish(dishId),
             listDish: (dishId?: any) => restaurant.autoListRestaurantDish(dishId),
             recallStudy: (dispatchId: any) => restaurant.recallRestaurantStudy(dispatchId),
@@ -944,6 +947,7 @@ function runRestaurantTick(): Promise<void> {
         processOrders: automation.restaurant_auto_process_orders === true,
         restock: automation.restaurant_auto_restock === true,
         cleanTrash: automation.restaurant_auto_clean_trash === true,
+        giftDecor: automation.restaurant_auto_gift_decor === true,
         claimWage: automation.restaurant_auto_claim_wage === true,
         research: automation.restaurant_auto_research === true,
         listDish: automation.restaurant_auto_list_dish === true,
