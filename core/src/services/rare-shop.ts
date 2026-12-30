@@ -188,7 +188,7 @@ async function refreshWithAd(options: { timeoutMs?: number; pollIntervalMs?: num
 /**
  * 购买指定货架位。expected 用于购买前复核，一旦价格/物品/币种与页面展示不一致就拒绝下单。
  */
-async function buySlot(indexInput: unknown, countInput: unknown, expected?: any): Promise<any> {
+async function buySlot(indexInput: unknown, countInput: unknown, expected?: any, ledgerAttribution?: any): Promise<any> {
     const index = Number(indexInput);
     const count = Number(countInput);
     if (!Number.isSafeInteger(index) || index <= 0) throw businessError('INVALID_RARE_SHOP_SLOT', '货架位无效');
@@ -223,7 +223,9 @@ async function buySlot(indexInput: unknown, countInput: unknown, expected?: any)
             index: toLong(index),
             count: toLong(count),
         })).finish();
-        const { body: replyBody } = await sendMsgAsync(SHOP_SERVICE, 'RefreshShopBuy', body);
+        // 归因声明随身带走：稀有商店是按金币/点券扣款的写请求，不能让账本按方法名猜。
+        const { body: replyBody } = await sendMsgAsync(SHOP_SERVICE, 'RefreshShopBuy', body,
+            ledgerAttribution ? { ledgerAttribution } : undefined);
         const reply = types.RefreshShopBuyReply.decode(replyBody);
         const got = (reply as any)?.get_item || {};
         if (toNum(got.id) !== slot.itemId) {
