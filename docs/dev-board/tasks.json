@@ -1338,6 +1338,23 @@
         "F-60"
       ],
       "note": "实现（a85d0916）：雇用确认弹窗加「雇佣时长」单选 6/12/24 小时（默认候选主档），切档即时更新档位与代价，并列各档报价；只传 hours 不传 tierId。restaurant-hire.mjs 新增 hireCostForHours() / defaultHireHours() + 3 条用例。顺带修原有移动端 bug：.rest-modal 加 grid-template-columns: minmax(0,1fr)，390px 视口弹窗 440px 溢出 → 342px。web test 190/190、typecheck 0 错、build 过。"
+    },
+    {
+      "id": "F-63",
+      "type": "fix",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "title": "ledger-export 三处缺陷：csvCell 漏 - 号、formatDateTime 每格新建、非法时区兜底不输出本地时间",
+      "scope": [
+        "core/src/services/ledger-export.ts",
+        "core/src/utils/network.ts",
+        "core/tests/"
+      ],
+      "dependsOn": [],
+      "note": "质量医生在 F-57 回归用例（cac66cba）里报的三条生产侧发现，交 F-44 车道修。\n1. core/src/services/ledger-export.ts:11 的 csvCell 正则是 /^[=+@]/，漏了 - ：CSV 公式注入还能从「-1+1」进来。要改成覆盖 - 号（注意：纯负数金额是否也该转义，一并想清楚并在用例里定死口径）。\n2. formatDateTime（ledger-export.ts:24-38）每格新建 Intl.DateTimeFormat，5 万行导出耗时 8.1 秒；按 timeZone 缓存实例即可。\n3. 同函数非法时区兜底只返回日期，注释里说的「本地时间」没输出——要么改代码输出本地时间，要么改注释对齐实际，但得在用例里锁住行为。\n4. 顺带（质量医生的建议，你定要不要做）：网络层 5 秒归因窗口没有可注入测试缝，只能源码断言兜住；可考虑导出 __getRecentCompletedForTest() 之类的测试钩子，让行为用例能真跑。\n验收：先补失败用例（CSV 的 - 开头转义、时区缓存复用、非法时区行为），再修；核心全量不降。"
     }
   ]
 }

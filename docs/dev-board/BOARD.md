@@ -18,6 +18,12 @@
 | F-59 | 自动化页所有选项改为统一一个保存条/保存按钮（去掉每个分组各自的保存按钮） | 面板前端 | F-58 | 用户要求（2026-12-30 22:43）：所有自动化的所有选项修改完，只要一个保存按钮，不要每个单独一个。
 现状：web/src/components/settings/AutomationSettingsForm.vue:1163 自己有保存按钮并 emit save；web/src/components/restaurant/RestaurantPanel.vue 也有保存条（:1060 注释：只改本地草稿、出现保存条再点保存）；web/src/views/Settings.vue:2268 与 web/src/views/RanchStrategy.vue:159/175 各有一套。
 目标：整页只有一个落盘入口，任何改动汇总到同一份草稿，未保存时统一提示（含「有 N 项未保存」），路由离开前提示；保存一次落盘全部。F-58 回存已修，可以做这条。 |
+| F-63 | ledger-export 三处缺陷：csvCell 漏 - 号、formatDateTime 每格新建、非法时区兜底不输出本地时间 | 玩法后端 | - | 质量医生在 F-57 回归用例（cac66cba）里报的三条生产侧发现，交 F-44 车道修。
+1. core/src/services/ledger-export.ts:11 的 csvCell 正则是 /^[=+@]/，漏了 - ：CSV 公式注入还能从「-1+1」进来。要改成覆盖 - 号（注意：纯负数金额是否也该转义，一并想清楚并在用例里定死口径）。
+2. formatDateTime（ledger-export.ts:24-38）每格新建 Intl.DateTimeFormat，5 万行导出耗时 8.1 秒；按 timeZone 缓存实例即可。
+3. 同函数非法时区兜底只返回日期，注释里说的「本地时间」没输出——要么改代码输出本地时间，要么改注释对齐实际，但得在用例里锁住行为。
+4. 顺带（质量医生的建议，你定要不要做）：网络层 5 秒归因窗口没有可注入测试缝，只能源码断言兜住；可考虑导出 __getRecentCompletedForTest() 之类的测试钩子，让行为用例能真跑。
+验收：先补失败用例（CSV 的 - 开头转义、时区缓存复用、非法时区行为），再修；核心全量不降。 |
 
 ## 阻塞
 
