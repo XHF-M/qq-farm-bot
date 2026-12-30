@@ -278,6 +278,11 @@ function runRanchRoutine(detached = false): Promise<void> {
     });
 }
 const workerScheduler = createScheduler('worker');
+/**
+ * 餐厅巡查间隔的两个配置键。保存配置时只有这两键变了才重排餐厅定时器；
+ * 其余键（含餐厅其它开关以外的农场/牧场/好友设置）同步不得打断正在倒数的巡查。
+ */
+const RESTAURANT_CHECK_SETTING_KEYS = ['restaurant_check_minutes', 'restaurant_check_max_minutes'] as const;
 
 async function runDailyRoutines(force: boolean = false): Promise<void> {
     if (!loginReady) return;
@@ -1124,7 +1129,14 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             startCloseFriendTimer();
             startQingMeiTimer();
             startSnowWishTimer();
-            startRestaurantTimer();
+            // 餐厅定时器只在「开关集合变化」或「巡查间隔变化」时重排：startRestaurantTimer 第一句就
+            // stopRestaurantTimer 并把下一轮推迟到 240 秒首跑，所以保存任何无关配置（农场/牧场/好友、
+            // 乃至餐厅的其它键）都不该把正在倒数的巡查清掉。其余定时器同理由各自的 *ConfigChanged 守卫。
+            // 两侧都取自 getAutomation()，同一套归一化口径，直接比原值即可。
+            const restaurantIntervalChanged = RESTAURANT_CHECK_SETTING_KEYS
+                .some(key => JSON.stringify(nextAuto?.[key]) !== JSON.stringify(prevAuto?.[key]));
+            if (require('../services/restaurant/auto').restaurantAutoConfigChanged(prevAuto, nextAuto) || restaurantIntervalChanged)
+                startRestaurantTimer();
             // 雪乡围炉开关刚改动时立即跑一次，不用等 15 分钟；关掉全部开关则只清理定时器。
             if (require('../services/snow-wish-auto').snowWishAutoConfigChanged(prevAuto, nextAuto)) {
                 workerScheduler.setTimeoutTask('snow_wish_after_save', 800, () => {
