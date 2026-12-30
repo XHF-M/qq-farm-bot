@@ -6,10 +6,15 @@ import "plantpb.proto";
 import "userpb.proto";
 import "weatherpb.proto";
 
-// ============ 访问好友农场服务 ============
+// ============ 访问好友场景服务 ============
+// Enter/Leave 只管「好友农场」；跨场景（牧场/餐厅）拜访要走 EnterScene/LeaveScene，
+// 请求里带 global_scene_id 指定进哪个场景。
+// 依据：100 包（1.19.0.2_20261228）game.js gamepb.visitpb.VisitService 定义。
 service VisitService {
     rpc Enter(EnterRequest) returns (EnterReply);
     rpc Leave(LeaveRequest) returns (LeaveReply);
+    rpc EnterScene(EnterSceneRequest) returns (EnterSceneReply);
+    rpc LeaveScene(LeaveSceneRequest) returns (LeaveSceneReply);
 }
 
 // ============ 进入原因枚举 ============
@@ -24,6 +29,12 @@ enum EnterReason {
 message EnterRequest {
     int64 host_gid = 1;      // 好友的GID
     int32 reason = 2;        // EnterReason 进入原因
+    // 以下字段来自 100 包（1.19.0.2_20261228）客户端 EnterRequest：
+    // 100 包的 FarmUtil.reqVisitLandData 会同时带 host_type 与 share_key。
+    int32 host_type = 3;     // HostType：0 真人 / 1 BOT / 3 人形
+    // field 4: share_id / field 5: share_open_id / field 6: share_cfg_id（分享来源才需要）
+    string share_key = 7;    // 分享卡片来源才需要
+    // field 8: msgboard_entry_id
 }
 
 message BriefDogInfo {
@@ -44,5 +55,33 @@ message LeaveRequest {
 }
 
 message LeaveReply {
+    // 空消息
+}
+
+// ============ 进入好友的「非农场」场景（牧场 / 餐厅） ============
+// 偷学（RestaurantStudyService）要求会话处在「对方餐厅内」，1054114 就是缺这一步：
+// 光切自己的场景 3 不够，必须用 EnterScene 把 host 的餐厅场景真正开起来。
+message EnterSceneRequest {
+    int64 host_gid = 1;         // 好友的GID
+    int32 global_scene_id = 2;  // 1 农场 / 2 牧场 / 3 餐厅
+    int32 reason = 3;           // EnterReason 进入原因（2 = 好友列表点进来）
+    // field 4: ark（corepb.ShareArkInfo），分享卡片来源才需要
+    int32 host_type = 5;        // HostType：0 真人 / 1 BOT / 3 人形
+}
+
+message EnterSceneReply {
+    int32 global_scene_id = 1;
+    // field 2: host_general_data / field 3: host_special_data
+    // 各玩法的场景快照，偷学用不到，这里不定义（protobuf 解码会自动跳过未知字段）。
+}
+
+// ============ 离开好友场景 ============
+message LeaveSceneRequest {
+    int64 host_gid = 1;
+    int32 global_scene_id = 2;
+    int32 host_type = 4;        // 注意字段号是 4，不是 3（客户端 encode 为 uint32(32)）
+}
+
+message LeaveSceneReply {
     // 空消息
 }

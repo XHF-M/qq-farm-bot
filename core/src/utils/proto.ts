@@ -68,6 +68,7 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'closefriendpb.proto'),
         getResourcePath('proto', 'travelpb.proto'),
         getResourcePath('proto', 'iaapb.proto'),
+        getResourcePath('proto', 'restaurantpb.proto'),
     ], { keepCase: true });
 
     // 网关
@@ -90,6 +91,7 @@ async function loadProto(): Promise<void> {
         'TravelReceivedInvite',
         'PlaceItemRequest',
         'PlaceItemReply',
+        'BuyGoodsReply',
         'SendInviteRequest',
         'SendInviteReply',
         'GrowthFundOperateRequest',
@@ -143,6 +145,10 @@ async function loadProto(): Promise<void> {
     types.PlayerSceneLoginRequest = root.lookupType('gamepb.globalscenepb.PlayerSceneLoginRequest');
     types.PlayerSceneLoginReply = root.lookupType('gamepb.globalscenepb.PlayerSceneLoginReply');
     types.GlobalSceneUnlockNotify = root.lookupType('gamepb.globalscenepb.GlobalSceneUnlockNotify');
+    // 餐厅是全局场景 3，场景登录回包里的 restaurant_scene_ext_data 就带整份餐厅状态。
+    types.RestaurantSceneExtData = root.lookupType('gamepb.globalscenepb.RestaurantSceneExtData');
+    types.GetPlayerSceneInfoRequest = root.lookupType('gamepb.globalscenepb.GetPlayerSceneInfoRequest');
+    types.GetPlayerSceneInfoReply = root.lookupType('gamepb.globalscenepb.GetPlayerSceneInfoReply');
     for (const namespace of ['animalpb', 'homesteadpb', 'ranchpb', 'ranchlabpb', 'ranchdecorpb']) {
         const definitions = root.lookup(`gamepb.${namespace}`) as protobuf.Namespace;
         for (const definition of definitions.nestedArray) {
@@ -205,6 +211,9 @@ async function loadProto(): Promise<void> {
     types.UseRequest = root.lookupType('gamepb.itempb.UseRequest');
     types.UseTarget = root.lookupType('gamepb.itempb.UseTarget');
     types.UseReply = root.lookupType('gamepb.itempb.UseReply');
+    // 官方 UseReply 的餐厅 / 外卖专属回包：摆放鲜花与卖出菜品的结果。
+    types.UseTakeoutReply = root.lookupType('gamepb.itempb.UseTakeoutReply');
+    types.RestaurantItemUseResult = root.lookupType('gamepb.restaurantpb.RestaurantItemUseResult');
     types.BatchUseRequest = root.lookupType('gamepb.itempb.BatchUseRequest');
     types.BatchUseReply = root.lookupType('gamepb.itempb.BatchUseReply');
     types.LockItemsRequest = root.lookupType('gamepb.itempb.LockItemsRequest');
@@ -299,6 +308,11 @@ async function loadProto(): Promise<void> {
     types.VisitEnterReply = root.lookupType('gamepb.visitpb.EnterReply');
     types.VisitLeaveRequest = root.lookupType('gamepb.visitpb.LeaveRequest');
     types.VisitLeaveReply = root.lookupType('gamepb.visitpb.LeaveReply');
+    // 跨场景拜访（牧场 / 餐厅）：偷学要求处在对方餐厅场景，只能靠 EnterScene
+    types.VisitEnterSceneRequest = root.lookupType('gamepb.visitpb.EnterSceneRequest');
+    types.VisitEnterSceneReply = root.lookupType('gamepb.visitpb.EnterSceneReply');
+    types.VisitLeaveSceneRequest = root.lookupType('gamepb.visitpb.LeaveSceneRequest');
+    types.VisitLeaveSceneReply = root.lookupType('gamepb.visitpb.LeaveSceneReply');
 
     // 任务
     types.TaskInfoRequest = root.lookupType('gamepb.taskpb.TaskInfoRequest');
@@ -382,6 +396,10 @@ async function loadProto(): Promise<void> {
     types.YshfShareRequest = root.lookupType('gamepb.activitypb.YshfShareRequest');
     types.ActivityData = root.lookupType('gamepb.activitypb.ActivityData');
     types.ActivityOperateReply = root.lookupType('gamepb.activitypb.ActivityOperateReply');
+    // 餐厅活动（开业大吉 82/83、爆单计划 76）：请求体与回包槽
+    types.RestaurantActivityOperateRequest = root.lookupType('gamepb.activitypb.RestaurantActivityOperateRequest');
+    types.TaskClaimRsp = root.lookupType('gamepb.activitypb.TaskClaimRsp');
+    types.TaskTierClaimRsp = root.lookupType('gamepb.activitypb.TaskTierClaimRsp');
     types.GetWeatherStatusRequest = root.lookupType('gamepb.weatherpb.GetWeatherStatusRequest');
     types.GetWeatherStatusReply = root.lookupType('gamepb.weatherpb.GetWeatherStatusReply');
     types.GetSeasonInfoRequest = root.lookupType('gamepb.seasonpb.GetSeasonInfoRequest');
@@ -553,6 +571,15 @@ async function loadProto(): Promise<void> {
     types.ActiviesChangeNotify = root.lookupType('gamepb.activitypb.ActiviesChangeNotify');
     types.SkinChangeNotify = root.lookupType('gamepb.skinpb.SkinChangeNotify');
     types.WeatherChangeNotify = root.lookupType('gamepb.weatherpb.WeatherChangeNotify');
+
+    // 餐厅（2026-12-28 新玩法，字段由 100 包 game.js 反解，见 restaurantpb.proto 头注释）
+    // restaurantpb 下全部 message（当前 215 个）都注册，省得每加一个 RPC 就来改这里。
+    const restaurantNs = (root as any).nested?.gamepb?.nested?.restaurantpb;
+    if (!restaurantNs) throw new Error('restaurantpb.proto 未加载');
+    for (const field of restaurantNs.nestedArray || []) {
+        if (!(field instanceof protobufModule.Type)) continue;
+        types[`Restaurant${field.name}`] = field;
+    }
 
     // Proto 加载完成
     log('系统', 'Protobuf 定义加载完成');

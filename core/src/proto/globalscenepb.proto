@@ -1,6 +1,16 @@
 syntax = "proto3";
 package gamepb.globalscenepb;
 
+import "restaurantpb.proto";
+
+// 全局场景（GlobalScene）。农场 / 牧场 / 餐厅是三个并列的「场景」，
+// 服务端按当前场景上下文路由各自的业务服务：
+//   1 = GLOBAL_SCENE_ID_OLD_FARM     农场
+//   2 = GLOBAL_SCENE_ID_BIG_FARM     牧场（MC）
+//   3 = GLOBAL_SCENE_ID_RESTAURANT   餐厅（RST）
+// 不在对应场景里调该玩法的 RPC，网关会直接回 1020002（网络繁忙）。
+// 依据：100 包（wx5306c5978fdb76e4, 1.19.0.2_20261228）game.js GlobalEnum。
+
 message GlobalSceneUnlockNotify {
     repeated int32 unlocked_scenes = 1;
     string source = 2;
@@ -14,7 +24,31 @@ message PlayerSceneLoginRequest {
 message PlayerSceneLoginReply {
     int32 global_scene_id = 1;
     int64 server_time = 2;
-    // These initial snapshots are refreshed through existing farm services.
+    // 场景初始快照。客户端里 10/11/12 分别是 FarmSceneExtData / BigFarmSceneExtData /
+    // RestaurantSceneExtData 三个 message；这里按 bytes 保留原始负载，由业务侧用
+    // 对应类型二次解码（与牧场现有做法一致，避免为两个无关 message 扩大协议面）。
     bytes farm_scene_ext_data = 10;
     bytes big_farm_scene_ext_data = 11;
+    bytes restaurant_scene_ext_data = 12;
+}
+
+// 餐厅场景快照（客户端 gamepb.globalscenepb.RestaurantSceneExtData）。
+// 客户端里字段 1 是 repeated corepb.TabExperimentInfo、字段 3 是 mallpb.MallMsg，
+// 这里不解析，只按 wire 兼容的 bytes 占位；字段 2 的餐厅主体照实解出来。
+message RestaurantSceneExtData {
+    repeated bytes experiments = 1;
+    gamepb.restaurantpb.Restaurant restaurant = 2;
+    bytes mall_msg = 3;
+}
+
+message GetPlayerSceneInfoRequest {
+}
+
+// 场景解锁与状态查询。scene_statuses 取值见 GlobalSceneStatus：
+// 0 UNKNOWN / 1 FULLY_UNLOCKED / 2 GRAY_UNLOCKED / 3 BLOCKED / 4 DISABLED / 5 LOCKED
+message GetPlayerSceneInfoReply {
+    int32 default_global_scene_id = 1;
+    int32 active_global_scene_id = 2;
+    repeated int32 unlocked_scenes = 3;
+    map<int32, int32> scene_statuses = 4;
 }

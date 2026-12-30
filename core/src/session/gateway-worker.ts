@@ -73,8 +73,13 @@ async function request(id: number, owner: number, params: any) {
         if (scene) {
             const decoded = types.PlayerSceneLoginReply.decode(reply.body);
             const requested = types.PlayerSceneLoginRequest.decode(body).global_scene_id;
-            const sceneData = requested === 2 ? decoded.big_farm_scene_ext_data : decoded.farm_scene_ext_data;
-            if (decoded.global_scene_id !== requested || !sceneData?.length) throw new Error('游戏场景登录回包不完整');
+            const sceneData = requested === 2
+                ? decoded.big_farm_scene_ext_data
+                : requested === 3 ? decoded.restaurant_scene_ext_data : decoded.farm_scene_ext_data;
+            // 餐厅（场景 3）没开业时快照可以为空，只校验场景 id。
+            if (decoded.global_scene_id !== requested || (requested !== 3 && !sceneData?.length)) {
+                throw new Error('游戏场景登录回包不完整');
+            }
             network.getUserState().globalSceneId = requested;
             sceneUncertain = false;
         }

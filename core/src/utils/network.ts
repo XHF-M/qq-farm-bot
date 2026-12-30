@@ -369,12 +369,20 @@ function getDailyShareInfo(id: number): any {
     return state?.dateKey === dateKey ? { ...state } : { shareCount: '0', claimed: false, dateKey };
 }
 
-async function loginGameScene(globalSceneId: number): Promise<any> {
+/** 全局场景 id：1 农场 / 2 牧场 / 3 餐厅（见 proto/globalscenepb.proto 头注释）。 */
+const RESTAURANT_SCENE_ID = 3;
+
+async function loginGameScene(globalSceneId: number, options?: { expectedErrorCodes?: readonly number[] }): Promise<any> {
     const body = types.PlayerSceneLoginRequest.encode({ global_scene_id: globalSceneId }).finish();
-    const response = await sendMsgAsync('gamepb.globalscenepb.GlobalSceneService', 'PlayerSceneLogin', body);
+    const response = await sendMsgAsync('gamepb.globalscenepb.GlobalSceneService', 'PlayerSceneLogin', body, options);
     const scene = types.PlayerSceneLoginReply.decode(response.body);
-    const data = globalSceneId === 2 ? scene.big_farm_scene_ext_data : scene.farm_scene_ext_data;
-    if (scene.global_scene_id !== globalSceneId || !data?.length) throw new Error('游戏场景登录回包不完整');
+    // 1 农场 / 2 牧场 / 3 餐厅各自一份快照。餐厅没开业时快照可以为空，只校验场景 id。
+    const data = globalSceneId === 2
+        ? scene.big_farm_scene_ext_data
+        : globalSceneId === RESTAURANT_SCENE_ID ? scene.restaurant_scene_ext_data : scene.farm_scene_ext_data;
+    if (scene.global_scene_id !== globalSceneId || (globalSceneId !== RESTAURANT_SCENE_ID && !data?.length)) {
+        throw new Error('游戏场景登录回包不完整');
+    }
     userState.globalSceneId = globalSceneId;
     if (toNum(scene.server_time) > 0) syncServerTime(toNum(scene.server_time));
     return scene;
@@ -955,6 +963,26 @@ function handleNotify(msg: any): void {
             } catch {}
             
         }
+
+        // 餐厅：菜谱研发完成（服务端到 end_at_ms 结算后推送，带完成的 dish_ids）
+        if (type.includes('RecipeResearchCompletedNotify')) {
+            try {
+                const notify = types.RestaurantRecipeResearchCompletedNotify.decode(eventBody);
+                const dishIds = (notify?.dish_ids || []).map((id: any) => String(id));
+                log('餐厅', `菜谱研发完成：${dishIds.join('、') || '（空）'}`, { module: 'restaurant', event: '研发完成', dishIds });
+                networkEvents.emit('restaurantResearchCompleted', dishIds);
+            } catch {}
+            return;
+        }
+
+        // 餐厅：菜谱红点（可研发 / 可试做）变更
+        if (type.includes('RecipeRedDotNotify')) {
+            try {
+                const notify = types.RestaurantRecipeRedDotNotify.decode(eventBody);
+                networkEvents.emit('restaurantRecipeRedDot', (notify?.dish_ids || []).map((id: any) => String(id)));
+            } catch {}
+            return;
+        }
     } catch (e: any) {
         logWarn('推送', `解码失败: ${e.message}`);
     }
@@ -1370,6 +1398,7 @@ module.exports = {
     getGatewayLoad, isGatewayIdleForBackground, waitForGatewayIdle,
     GatewayError, GatewayBusyError,
     getUserState, loginGameScene, invalidateGameScene, applyShareInfos, getDailyShareInfo,
+    RESTAURANT_SCENE_ID,
     getWsErrorState,
     networkEvents,
 };
