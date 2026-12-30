@@ -16,6 +16,7 @@ const {
     isGatewayProtocolError,
     isSoftRuntimeError,
     buildKnownFriendGidSettings,
+    sendApiErrorCode,
 } = require('./middleware');
 
 function mountFriendRoutes(app: Application, ctx: AdminContext): void {
@@ -23,7 +24,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // API: 好友列表
     app.get('/api/friends', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         const forceSync = req.query.forceSync === 'true';
 
@@ -38,7 +39,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // 仅读取 Worker 内存中的好友列表缓存，不触发任何游戏协议请求。
     app.get('/api/friends/cache', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             const list = await ctx.provider.getFriendsCache(id, true);
             res.json({ ok: true, ...list });
@@ -50,7 +51,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // 清除好友列表缓存
     app.post('/api/friends/clear-cache', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             await ctx.provider.clearFriendsCache(id);
@@ -63,7 +64,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // 访客
     app.get('/api/interact-records', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             const data = await ctx.provider.getInteractRecords(id);
             res.json({ ok: true, data });
@@ -75,7 +76,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // API: 好友农田详情
     app.get('/api/friend/:gid/lands', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getFriendLands(id, req.params.gid);
@@ -88,7 +89,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // API: 背包中当前可用于好友土地的特殊互动道具。
     app.get('/api/friend-interaction-items', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getFriendInteractionItems(id);
@@ -101,7 +102,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // API: 在同一次好友访问会话内，按地块编号顺序使用特殊互动道具。
     app.post('/api/friend/:gid/interaction-items/use-batch', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.useFriendInteractionItemBatch(
@@ -119,7 +120,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // API: 对指定好友农场使用不需要地块目标的特殊互动道具（例如青蛙使坏瓶）。
     app.post('/api/friend/:gid/interaction-items/use-farm', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.useFriendFarmInteractionItem(id, req.params.gid, req.body?.itemId);
@@ -132,7 +133,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // API: 对指定好友执行单次操作（偷菜/浇水/除草/捣乱）
     app.post('/api/friend/:gid/op', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const opType = String((req.body || {}).opType || '');
@@ -155,12 +156,12 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // API: 游戏内删除好友
     app.post('/api/friend/:gid/delete', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const gid = Number(req.params.gid);
             if (!Number.isFinite(gid) || gid <= 0) {
-                return res.status(400).json({ ok: false, error: '无效的好友 GID' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '无效的好友 GID');
             }
             const data = await ctx.provider.delFriend(id, gid);
             if (store.addFriendToBlacklist) {
@@ -185,7 +186,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // API: 好友黑名单
     app.get('/api/friend-blacklist', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         const gids = store.getFriendBlacklist ? store.getFriendBlacklist(id) : [];
 
@@ -227,10 +228,10 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/friend-blacklist/toggle', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         const gid = Number((req.body || {}).gid);
-        if (!gid) return res.status(400).json({ ok: false, error: 'Missing gid' });
+        if (!gid) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'Missing gid');
         const current = store.getFriendBlacklist ? store.getFriendBlacklist(id) : [];
         let next: number[];
         if (current.includes(gid)) {
@@ -286,7 +287,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // 获取已知好友GID设置
     app.get('/api/friend-known-gids', (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             return res.json({ ok: true, data: buildKnownFriendGidSettings(id) });
@@ -298,7 +299,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // 保存已知好友GID设置
     app.post('/api/friend-known-gids', (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -310,7 +311,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
                 if (raw === undefined) continue;
                 const seconds = typeof raw === 'string' ? Number(raw) : raw;
                 if (!Number.isInteger(seconds) || normalize(seconds) !== seconds) {
-                    return res.status(400).json({ ok: false, error: `${label}须填写 ${normalize(0)} 至 ${INTERVAL_MAX_SEC} 的整数秒数` });
+                    return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', `${label}须填写 ${normalize(0)} 至 ${INTERVAL_MAX_SEC} 的整数秒数`);
                 }
             }
             if (body.knownFriendGids !== undefined) {
@@ -335,11 +336,11 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // 移除单个好友GID
     app.post('/api/friend-known-gids/remove', (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         const gid = Number((req.body || {}).gid);
         if (!Number.isFinite(gid) || gid <= 0) {
-            return res.status(400).json({ ok: false, error: 'GID 无效' });
+            return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'GID 无效');
         }
 
         try {
@@ -361,11 +362,11 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // 批量添加好友GID
     app.post('/api/friend-known-gids/batch-add', (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         const gids = (req.body || {}).gids;
         if (!Array.isArray(gids) || gids.length === 0) {
-            return res.status(400).json({ ok: false, error: 'GID 列表无效' });
+            return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'GID 列表无效');
         }
 
         try {
@@ -401,7 +402,7 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
     // 批量删除未同步的好友GID
     app.post('/api/friend-known-gids/batch-remove', (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         const gids = (req.body || {}).gids;
         if (!Array.isArray(gids) || gids.length === 0) {
