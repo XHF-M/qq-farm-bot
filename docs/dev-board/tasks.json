@@ -245,10 +245,11 @@
         "core/src/models/**",
         "core/src/types/**"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板后端",
       "dependsOn": [],
-      "note": "第1步已提交 f0edb9c0（11 文件，448+/20-）。第2步含路由级 authRequired；碰撞 qa 的 restaurant-queue.test.js:9（假 app post(url,fn) 只接第2参 → 中间件被当 handler，假 ctx 无 tokens/x-admin-token → 401，[writes,revision,calls]=[0,0,0]），已授权面板后端对 core/tests/restaurant-queue.test.js 做一次性临时编辑（补 tokens 集合 + x-admin-token header），单独一条 qa lane 提交，不撤中间件。"
+      "note": "第2步收口：researchable flag 透传(?study=1/?research=1，非法值 400)、AutomationConfig 补 growth_task/restaurant_auto_seat_customers/restaurant_auto_task_growth/restaurant_auto_task_daily 4 键、/api/automation 加路由级 authRequired。提交 ec67a32b(test: 假 ctx 补鉴权建模) + 68228e50(chore(wip) checkpoint，含我 4 个 src 文件的第2步改动，消息非约定格式，内容已核对仅这 4 文件)。验证：typecheck 绿；core test 876/864/12 且 12 条 not ok 与 baseline 同名同号(44/93/101/117/239/242/275/305/306/381/382/383)；4 文件 eslint 干净；researchable 正反例实测见回执。",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-06",
