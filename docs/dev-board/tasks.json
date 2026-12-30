@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "lanes": {
+    "proto-net": {
+      "owner": "通信协议",
+      "scope": [
+        "core/src/proto/**",
+        "core/src/utils/**",
+        "core/src/session/**",
+        "core/src/gameConfig/**",
+        "core/src/activity-data/**",
+        "tools/**"
+      ]
+    },
+    "backend-gameplay": {
+      "owner": "玩法后端",
+      "scope": [
+        "core/src/services/**",
+        "core/src/core/**",
+        "core/src/config/**"
+      ]
+    },
+    "panel-api": {
+      "owner": "面板后端",
+      "scope": [
+        "core/src/controllers/**",
+        "core/src/runtime/**",
+        "core/src/models/**",
+        "core/src/types/**",
+        "core/client.ts"
+      ]
+    },
+    "web-panel": {
+      "owner": "面板前端",
+      "scope": [
+        "web/**"
+      ]
+    },
+    "qa": {
+      "owner": "质量医生",
+      "scope": [
+        "core/tests/**",
+        "web/tests/**"
+      ]
+    },
+    "docs": {
+      "owner": "Chief",
+      "scope": [
+        "docs/**",
+        "README.md"
+      ]
+    }
+  },
+  "tasks": [
+    {
+      "id": "C-01",
+      "title": "玩法后端 WIP checkpoint：services/core/config 的 22 个未提交文件验证后提交",
+      "type": "chore",
+      "lane": "backend-gameplay",
+      "scope": [
+        "core/src/services/**",
+        "core/src/core/**",
+        "core/src/config/**"
+      ],
+      "status": "doing",
+      "owner": "玩法后端",
+      "dependsOn": [],
+      "note": "只 git add 自己 lane 的文件；不许 git add -A"
+    },
+    {
+      "id": "C-02",
+      "title": "面板后端 WIP checkpoint：controllers/runtime/models/types 的 11 个未提交文件验证后提交",
+      "type": "chore",
+      "lane": "panel-api",
+      "scope": [
+        "core/src/controllers/**",
+        "core/src/runtime/**",
+        "core/src/models/**",
+        "core/src/types/**"
+      ],
+      "status": "doing",
+      "owner": "面板后端",
+      "dependsOn": [],
+      "note": "controllers/admin/index.ts 是共用地雷文件，本批独占"
+    },
+    {
+      "id": "C-03",
+      "title": "面板前端 WIP checkpoint：web 的 40 个未提交文件（含 3 个 web/tests）验证后提交，并修掉 4 个 web typecheck 错误",
+      "type": "chore",
+      "lane": "web-panel",
+      "scope": [
+        "web/**"
+      ],
+      "status": "doing",
+      "owner": "面板前端",
+      "dependsOn": [],
+      "note": "验收标准：pnpm -C web typecheck 归零"
+    },
+    {
+      "id": "C-04",
+      "title": "通信协议 WIP checkpoint：11 个 proto 同步改动 + 2 个下载脚本验证后提交",
+      "type": "chore",
+      "lane": "proto-net",
+      "scope": [
+        "core/src/proto/**",
+        "core/src/utils/**",
+        "core/src/session/**",
+        "core/src/gameConfig/**",
+        "core/src/activity-data/**",
+        "tools/download-*.js"
+      ],
+      "status": "doing",
+      "owner": "通信协议",
+      "dependsOn": [],
+      "note": "proto 只同步官方版本，不许夹带业务改动"
+    },
+    {
+      "id": "C-05",
+      "title": "测试用例 WIP checkpoint：22 个 core/tests 未提交文件验证后提交",
+      "type": "chore",
+      "lane": "qa",
+      "scope": [
+        "core/tests/**"
+      ],
+      "status": "doing",
+      "owner": "质量医生",
+      "dependsOn": [],
+      "note": "餐厅 9 个、旅行 3 个、交互记录等新用例；跑通再提交，失败的要说明。web/tests 归面板前端（C-03）"
+    },
+    {
+      "id": "C-06",
+      "title": "文档与设计稿入库：docs 改动 + 3 个 .miora 设计稿 + .preview 截图是否入库决策",
+      "type": "chore",
+      "lane": "docs",
+      "scope": [
+        "docs/**",
+        "README.md",
+        "*.miora"
+      ],
+      "status": "doing",
+      "owner": "Chief",
+      "dependsOn": [],
+      "note": ".preview/ 已被 gitignore 忽略，只做说明不改策略"
+    },
+    {
+      "id": "D-01",
+      "title": "12 条历史失败用例定性：按 5 组给出真 bug / 用例过期 / 环境相关的结论（只读分析，先不改代码）",
+      "type": "bug",
+      "lane": "qa",
+      "scope": [
+        "docs/dev-board/**"
+      ],
+      "crossLane": true,
+      "status": "todo",
+      "owner": "质量医生",
+      "dependsOn": [
+        "C-05"
+      ],
+      "note": "产物 docs/dev-board/triage-12.md，每条给归属车道"
+    },
+    {
+      "id": "F-04",
+      "title": "概览页面布局优化：对齐 docs/overview-redesign/shots 的效果图",
+      "type": "feature",
+      "lane": "web-panel",
+      "scope": [
+        "web/src/views/Dashboard.vue",
+        "web/src/stores/status.ts"
+      ],
+      "status": "todo",
+      "owner": "面板前端",
+      "dependsOn": [
+        "C-03"
+      ],
+      "note": "Dashboard.vue 已有 920 行 WIP，先确认当前改动是否就是要的效果"
+    },
+    {
+      "id": "F-03",
+      "title": "餐厅面板 UI 对齐 docs/restaurant-redesign/shots-v8 效果图",
+      "type": "feature",
+      "lane": "web-panel",
+      "scope": [
+        "web/src/views/Restaurant.vue",
+        "web/src/preview-restaurant-v2.ts"
+      ],
+      "status": "todo",
+      "owner": "面板前端",
+      "dependsOn": [
+        "C-03",
+        "C-01"
+      ],
+      "note": "v2…v8 六版效果图，以 v8 为准"
+    },
+    {
+      "id": "F-01",
+      "title": "餐厅玩法行为确认：5 个自动化开关默认关、12 个接口边界、额度与队列",
+      "type": "feature",
+      "lane": "backend-gameplay",
+      "scope": [
+        "core/src/services/restaurant/**",
+        "core/src/config/restaurant-automation.ts"
+      ],
+      "status": "todo",
+      "owner": "玩法后端",
+      "dependsOn": [
+        "C-01"
+      ],
+      "note": "已有 9 个 restaurant 用例，先看覆盖缺口再补"
+    },
+    {
+      "id": "F-02",
+      "title": "穿书旅行收口：travel 协议字段与消费方一致性、顺风车/带物配置",
+      "type": "feature",
+      "lane": "backend-gameplay",
+      "scope": [
+        "core/src/services/activity-center/travel.ts",
+        "core/src/config/travel-*.ts"
+      ],
+      "crossLane": true,
+      "status": "todo",
+      "owner": "玩法后端",
+      "dependsOn": [
+        "C-01",
+        "C-04"
+      ],
+      "note": "protocol 侧由通信协议配合，协调走任务板"
+    }
+  ]
+}

@@ -23,6 +23,7 @@
 | [代码架构](code-architecture.md) | 进程/模块划分、数据流、关键目录说明 | 接手维护的开发者 |
 | [Fork 同步与推送](fork-sync.md) | remote 布局、上游迁移记录、同步与推送流程 | 维护者 |
 | [本地改动指南](local-change-guide.md) | 新增自有功能时的挂载点约定与冲突规避 | 开发者 |
+| [开发工作区](dev-board/README.md) | 车道分工、并行冲突规则、任务看板与验收基线 | 全体开发者、Bot |
 | [本地改动台账](local-changes.md) | 所有自有改动清单（文件 / 提交 / 挂载点） | 维护者 |
 | [牧场自动化](ranch-automation-20261116.md) | 牧场生产巡查与好友帮忙的实现结论 | 牧场功能维护者 |
 | [官方资源对齐手册](official-asset-alignment.md) | 新作物/新活动的名称、贴图、种植链路对齐 SOP 与命名规则 | 活动维护者、开发者 |

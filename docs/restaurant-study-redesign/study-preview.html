@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>偷学 · 样式改版预览</title>
+<style>
+/* ============================================================
+   设计 token：与 DESIGN-SPEC.md §5 一一对应，变量名不改
+   ============================================================ */
+:root {
+  /* color */
+  --color-bg: #F3F5EF;
+  --color-surface: #FFFFFF;
+  --color-surface-soft: #EEF2EB;
+  --color-ink: #243028;
+  --color-muted: #6D776F;
+  --color-muted-strong: #5F6A62;
+  --color-muted-on-bg: #636D65;
+  --color-subtle: #929B94;
+  --color-border: #DDE5D8;
+  --color-border-strong: #C6D3C2;
+  --color-brand: #438D63;
+  --color-brand-text: #2F6B4B;
+  --color-brand-soft: #E4F1E7;
+  --color-brand-fill: #3B7F59;
+  --color-brand-fill-hover: #336F4E;
+  --color-warning: #C58B3F;
+  --color-warning-text: #8F5F1E;
+  --color-warning-soft: #FBF2E3;
+  --color-danger: #C95F66;
+  --color-danger-text: #A83F49;
+  --color-danger-soft: #FAE9EA;
+  --color-success-text: #2F6B4B;
+
+  /* font */
+  --font-sans: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+
+  --type-metric: 600 28px/1.15 var(--font-mono);
+  --type-h1: 700 20px/1.3 var(--font-sans);
+  --type-h2: 700 15px/1.4 var(--font-sans);
+  --type-body: 400 13px/1.55 var(--font-sans);
+  --type-caption: 400 12px/1.5 var(--font-sans);
+  --type-micro: 500 11px/1 var(--font-sans);
+  --type-num: 500 13px/1.4 var(--font-mono);
+
+  /* space */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+
+  /* size */
+  --size-page-max: 1180px;
+  --size-rail-h: 72px;
+  --size-row-h: 48px;
+  --size-row-h-history: 40px;
+  --size-head-h: 40px;
+  --size-btn-sm: 32px;
+  --size-btn-md: 40px;
+  --size-chip-h: 32px;
+  --size-tile: 40px;
+  --size-bar-h: 8px;
+  --size-bar-h-thin: 4px;
+  --size-status-rail: 4px;
+
+  /* radius / stroke / shadow / motion */
+  --radius-chip: 999px;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --stroke-hairline: 1px;
+  --shadow-card: 0 1px 2px rgba(45, 66, 52, 0.04), 0 6px 20px rgba(45, 66, 52, 0.05);
+  --motion-fast: 120ms;
+  --motion-base: 240ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: var(--type-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  padding: var(--space-32) var(--space-24) var(--space-40);
+}
+
+/* ============================================================
+   容器：内容 1180，1440 视口两侧各留 130px
+   ============================================================ */
+.page {
+  width: 100%;
+  max-width: var(--size-page-max);
+  margin: 0 auto;
+}
+
+/* ============================================================
+   PageHeader
+   ============================================================ */
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
+}
+
+.page-head__copy { max-width: 60ch; }
+
+.page-head h1 {
+  margin: 0 0 var(--space-4);
+  font: var(--type-h1);
+  color: var(--color-ink);
+}
+
+.page-head p {
+  margin: 0;
+  font: var(--type-body);
+  color: var(--color-muted-on-bg);
+}
+
+/* ============================================================
+   Button
+   ============================================================ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  height: var(--size-btn-md);
+  padding: 0 var(--space-16);
+  border: var(--stroke-hairline) solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  font: 500 13px/1 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--motion-fast) var(--ease-standard),
+              border-color var(--motion-fast) var(--ease-standard),
+              color var(--motion-fast) var(--ease-standard);
+}
+
+.btn--sm {
+  height: var(--size-btn-sm);
+  padding: 0 var(--space-12);
+  font-size: 12px;
+}
+
+.btn:active:not(:disabled) { transform: translateY(1px); }
+
+.btn:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.btn--ghost {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.btn--ghost:hover:not(:disabled) { background: var(--color-surface-soft); }
+
+.btn--primary {
+  background: var(--color-brand-fill);
+  color: #FFFFFF;
+}
+.btn--primary:hover:not(:disabled) { background: var(--color-brand-fill-hover); }
+
+.btn--danger-ghost {
+  border-color: rgba(201, 95, 102, 0.42);
+  background: var(--color-surface);
+  color: var(--color-danger-text);
+}
+.btn--danger-ghost:hover:not(:disabled) { background: var(--color-danger-soft); }
+
+.btn:disabled {
+  cursor: not-allowed;
+  background: var(--color-surface-soft);
+  border-color: transparent;
+  color: var(--color-muted-strong);
+}
+
+/* ============================================================
+   ActionRail：全页唯一 P0 数字位
+   ============================================================ */
+.rail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-24);
+  min-height: var(--size-rail-h);
+  padding: 0 var(--space-24);
+  margin-bottom: var(--space-24);
+  border: var(--stroke-hairline) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.rail__primary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.rail__metric {
+  font: var(--type-metric);
+  color: var(--color-brand-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail__metric.is-zero { color: var(--color-muted); }
+
+.rail__label {
+  display: block;
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--color-ink);
+}
+
+.rail__sub {
+  display: block;
+  font: var(--type-caption);
+  color: var(--color-muted);
+}
+
+.rail__seg {
+  display: flex;
+  align-items: center;
+  gap: var(--space-24);
+  border-left: var(--stroke-hairline) solid var(--color-border);
+  padding-left: var(--space-24);
+  align-self: stretch;
+}
+
+.rail__count {
+  font: var(--type-caption);
+  white-space: nowrap;
+}
+.rail__count--warn { color: var(--color-warning-text); }
+.rail__count--danger { color: var(--color-danger-text); }
+.rail__count--zero { color: var(--color-muted); }
+
+.rail__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* ============================================================
+   SectionCard / SectionHead
+   ============================================================ */
+.card {
+  padding: var(--space-24);
+  border: var(--stroke-hairline) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  margin-bottom: var(--space-24);
+}
+
+/* 派学：最轻的一段，只有描边，无阴影，无强调色 */
+.card--quiet { box-shadow: none; }
+
+/* 我在学：全页最重的一段 */
+.card--focus {
+  box-shadow: var(--shadow-card);
+  border-color: var(--color-border-strong);
+}
+
+/* 已经学过：只读历史，弱化 */
+.card--history {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--color-border);
+  box-shadow: none;
+}
+
+.sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-16);
+}
+
+.sec-head h2 {
+  margin: 0;
+  font: var(--type-h2);
+  color: var(--color-ink);
+}
+
+.sec-count {
+  font: 600 13px/1 var(--font-mono);
+  color: var(--color-muted);
+  margin-left: var(--space-4);
+}
+
+.sec-head__desc {
+  margin: 0;
+  flex: 1 1 320px;
+  font: var(--type-caption);
+  color: var(--color-muted);
+}
+
+.sec-head__aside { margin-left: auto; }
+
+.card--history .sec-head h2 { color: var(--color-muted-strong); }
+.card--history .sec-head__desc,
+.card--history .sec-count { color: var(--color-muted-on-bg); }
+
+/* ============================================================
+   FriendChip
+   ============================================================ */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-16);
+}
+
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--size-chip-h);
+  padding: 0 var(--space-12);
+  border: var(--stroke-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-chip);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: var(--type-body);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard),
+              border-color var(--motion-fast) var(--ease-standard);
+}
+
+.chip-btn:hover { background: var(--color-surface-soft); }
+
+.chip-btn:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.chip-btn[aria-pressed="true"] {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+  color: var(--color-brand-text);
+  font-weight: 600;
+}
+
+.chip-btn__tag {
+  font: var(--type-micro);
+  color: var(--color-muted);
+}
+.chip-btn[aria-pressed="true"] .chip-btn__tag { color: var(--color-brand-text); }
+
+.chip-btn--action {
+  border-style: dashed;
+  color: var(--color-muted);
+}
+
+/* ============================================================
+   DataTable
+   ============================================================ */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.table thead th {
+  height: var(--size-head-h);
+  padding: 0 var(--space-12);
+  background: var(--color-surface-soft);
+  border-bottom: var(--stroke-hairline) solid var(--color-border);
+  font: 500 11px/1 var(--font-sans);
+  color: var(--color-muted-strong);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table thead th:first-child { border-top-left-radius: var(--radius-control); border-bottom-left-radius: var(--radius-control); }
+.table thead th:last-child { border-top-right-radius: var(--radius-control); border-bottom-right-radius: var(--radius-control); }
+
+.table tbody td {
+  height: var(--size-row-h);
+  padding: 0 var(--space-12);
+  border-bottom: var(--stroke-hairline) solid var(--color-border);
+  font: var(--type-body);
+  color: var(--color-ink);
+  vertical-align: middle;
+}
+
+.table tbody tr:last-child td { border-bottom: 0; }
+.table tbody tr { transition: background-color var(--motion-fast) var(--ease-standard); }
+.table tbody tr:hover { background: var(--color-surface-soft); }
+
+.table--history tbody td { height: var(--size-row-h-history); font: var(--type-caption); }
+
+.num { font: var(--type-num); font-variant-numeric: tabular-nums; text-align: right; }
+.col-act { text-align: right; width: 1%; white-space: nowrap; }
+
+/* DishTile */
+.dish {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.dish-tile {
+  flex: none;
+  width: var(--size-tile);
+  height: var(--size-tile);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-soft);
+  border: var(--stroke-hairline) solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 14px/1 var(--font-sans);
+  color: var(--color-muted-strong);
+}
+
+.dish-tile--sm {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+  border-radius: var(--space-8);
+}
+
+.dish__text { min-width: 0; }
+.dish__name { display: block; color: var(--color-ink); }
+.dish__sub { display: block; font: var(--type-caption); color: var(--color-muted); }
+
+/* StatusChip */
+.status {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-chip);
+  font: var(--type-micro);
+  white-space: nowrap;
+}
+
+.status--brand { background: var(--color-brand-soft); color: var(--color-success-text); }
+.status--warning { background: var(--color-warning-soft); color: var(--color-warning-text); }
+.status--danger { background: var(--color-danger-soft); color: var(--color-danger-text); }
+.status--neutral { background: var(--color-surface-soft); color: var(--color-muted-strong); }
+.status--line { border: var(--stroke-hairline) solid var(--color-border-strong); color: var(--color-muted-strong); }
+
+/* ProgressBar */
+.bar {
+  position: relative;
+  width: 100%;
+  height: var(--size-bar-h);
+  border-radius: var(--radius-chip);
+  background: var(--color-surface-soft);
+  overflow: hidden;
+}
+.bar--thin { height: var(--size-bar-h-thin); }
+.bar__fill {
+  height: 100%;
+  border-radius: var(--radius-chip);
+  background: var(--color-brand);
+  transition: width var(--motion-base) var(--ease-standard);
+}
+.bar__fill--due { background: var(--color-warning); }
+
+/* ============================================================
+   StudyRow：到点态 = 左条 + 淡琥珀底 + 倒计时转琥珀（三重信号）
+   ============================================================ */
+.study-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.study-row {
+  display: grid;
+  grid-template-columns: var(--size-tile) minmax(0, 1fr) 148px 104px auto;
+  align-items: center;
+  gap: var(--space-16);
+  min-height: var(--size-row-h);
+  padding: var(--space-8) var(--space-12) var(--space-8) var(--space-12);
+  border: var(--stroke-hairline) solid transparent;
+  border-left: var(--size-status-rail) solid transparent;
+  border-radius: var(--radius-control);
+  transition: background-color var(--motion-fast) var(--ease-standard),
+              border-color var(--motion-fast) var(--ease-standard);
+}
+
+.study-row:hover { background: var(--color-surface-soft); }
+
+.study-row.is-due {
+  background: var(--color-warning-soft);
+  border-color: rgba(197, 139, 63, 0.28);
+  border-left-color: var(--color-warning);
+}
+.study-row.is-due:hover { background: #F8EEDC; }
+
+.study-row.is-due .study-row__where { color: var(--color-muted-strong); }
+
+.study-row__where {
+  display: block;
+  font: var(--type-caption);
+  color: var(--color-muted);
+}
+
+.study-row__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.study-row__pct {
+  font: var(--type-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+  min-width: 34px;
+  text-align: right;
+}
+
+.study-row__when {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  font: var(--type-num);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.study-row__when.is-due { color: var(--color-warning-text); font-weight: 600; }
+
+.study-row__act { display: flex; justify-content: flex-end; }
+
+/* 历史表尾 */
+.history-foot {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-12);
+}
+
+.page-foot {
+  margin-top: var(--space-8);
+  font: var(--type-caption);
+  color: var(--color-muted-on-bg);
+}
+
+/* ============================================================
+   响应式
+   ============================================================ */
+@media (max-width: 1279px) {
+  body { padding-top: var(--space-24); }
+}
+
+@media (max-width: 1179px) {
+  .rail { flex-wrap: wrap; row-gap: var(--space-12); padding: var(--space-12) var(--space-16); }
+  .rail__seg {
+    order: 3;
+    flex-basis: 100%;
+    border-left: 0;
+    padding-left: 0;
+    padding-top: var(--space-12);
+    border-top: var(--stroke-hairline) solid var(--color-border);
+  }
+  .rail__actions { order: 2; }
+  .col-cuisine { display: none; }
+}
+
+@media (max-width: 1023px) {
+  .study-row {
+    grid-template-columns: var(--size-tile) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "tile name act"
+      "tile prog when";
+    row-gap: var(--space-8);
+  }
+  .study-row__tile { grid-area: tile; align-self: start; }
+  .study-row__name { grid-area: name; }
+  .study-row__progress { grid-area: prog; }
+  .study-row__when { grid-area: when; justify-content: flex-end; }
+  .study-row__act { grid-area: act; }
+  .col-where { display: none; }
+}
+
+@media (max-width: 767px) {
+  body { padding: var(--space-16) var(--space-16) var(--space-24); }
+  .card { padding: var(--space-16); }
+  .rail { padding: var(--space-12); }
+  .rail__actions { margin-left: 0; flex-basis: 100%; }
+  .rail__actions .btn { width: 100%; }
+
+  .btn { height: 44px; }
+  .btn--sm { height: 40px; }
+  .chip-btn { height: 40px; }
+  .rail__seg { gap: var(--space-12); }
+  .rail__count { display: block; }
+
+  .table { display: block; }
+  .table thead { display: none; }
+  .table tbody, .table tbody tr { display: block; }
+  .table tbody tr {
+    padding: var(--space-12) 0;
+    border-bottom: var(--stroke-hairline) solid var(--color-border);
+  }
+  .table tbody tr:last-child { border-bottom: 0; }
+  .table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: auto;
+    padding: var(--space-4) 0;
+    border-bottom: 0;
+  }
+  .table tbody td::before {
+    content: attr(data-label);
+    font: 500 11px/1 var(--font-sans);
+    color: var(--color-muted);
+  }
+  .col-act { width: auto; }
+  .study-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; gap: var(--space-8); }
+  .study-row__tile { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ===== 1. 页头 ===== -->
+  <header class="page-head">
+    <div class="page-head__copy">
+      <h1>偷学</h1>
+      <p>到点先召回，再决定今天学哪道。学费按实际学习时长结算。</p>
+    </div>
+    <button type="button" class="btn btn--ghost">刷新</button>
+  </header>
+
+  <!-- ===== 2. 行动带：主指标 = 到点可召回 ===== -->
+  <section class="rail" aria-label="偷学概览">
+    <div class="rail__primary">
+      <span class="rail__metric" aria-hidden="true">2</span>
+      <span>
+        <span class="rail__label">到点可召回</span>
+        <span class="rail__sub">最早一条已等 12 分</span>
+      </span>
+    </div>
+    <div class="rail__seg">
+      <span class="rail__count rail__count--warn">待收学费 1</span>
+      <span class="rail__count rail__count--danger">对方达曝光阈值 1</span>
+    </div>
+    <div class="rail__actions">
+      <button type="button" class="btn btn--primary">去派学</button>
+    </div>
+  </section>
+
+  <!-- ===== 3. 派学（最轻：仅描边） ===== -->
+  <section class="card card--quiet">
+    <div class="sec-head">
+      <h2>派学</h2>
+      <p class="sec-head__desc">选好友，挑一道同菜系、熟练度空间最大的菜。确认前不扣费。</p>
+    </div>
+
+    <div class="chips" role="group" aria-label="选择好友">
+      <button type="button" class="chip-btn" aria-pressed="false">阿芹<span class="chip-btn__tag">系统</span></button>
+      <button type="button" class="chip-btn" aria-pressed="false">小汤<span class="chip-btn__tag">系统</span></button>
+      <button type="button" class="chip-btn" aria-pressed="false">老张的店</button>
+      <button type="button" class="chip-btn" aria-pressed="false">栗子小馆</button>
+      <button type="button" class="chip-btn" aria-pressed="true">南门夜宵</button>
+      <button type="button" class="chip-btn chip-btn--action">刷新好友</button>
+    </div>
+
+    <table class="table">
+      <thead>
+        <tr>
+          <th>菜品</th>
+          <th class="col-cuisine">菜系</th>
+          <th class="num">熟练度</th>
+          <th class="num">学费</th>
+          <th class="col-act">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile" aria-hidden="true">蜜</span>
+              <span class="dish__text">
+                <span class="dish__name">蜜汁烤翅</span>
+                <span class="dish__sub">菜品 Lv.32 解锁 · 42 分</span>
+              </span>
+            </div>
+          </td>
+          <td class="col-cuisine" data-label="菜系"><span class="status status--brand">川菜 同菜系</span></td>
+          <td class="num" data-label="熟练度">12 → 34</td>
+          <td class="num" data-label="学费">1,280</td>
+          <td class="col-act" data-label="操作"><button type="button" class="btn btn--ghost btn--sm">派学</button></td>
+        </tr>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile" aria-hidden="true">剁</span>
+              <span class="dish__text">
+                <span class="dish__name">剁椒鱼头</span>
+                <span class="dish__sub">菜品 Lv.45 解锁 · 56 分</span>
+              </span>
+            </div>
+          </td>
+          <td class="col-cuisine" data-label="菜系"><span class="status status--neutral">湘菜 跨菜系</span></td>
+          <td class="num" data-label="熟练度">8 → 19</td>
+          <td class="num" data-label="学费">2,140</td>
+          <td class="col-act" data-label="操作"><button type="button" class="btn btn--ghost btn--sm">派学</button></td>
+        </tr>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile" aria-hidden="true">夫</span>
+              <span class="dish__text">
+                <span class="dish__name">夫妻肺片</span>
+                <span class="dish__sub">菜品 Lv.28 解锁 · 38 分</span>
+              </span>
+            </div>
+          </td>
+          <td class="col-cuisine" data-label="菜系"><span class="status status--brand">川菜 同菜系</span></td>
+          <td class="num" data-label="熟练度">30 → 48</td>
+          <td class="num" data-label="学费">1,050</td>
+          <td class="col-act" data-label="操作"><button type="button" class="btn btn--ghost btn--sm">派学</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ===== 4. 别人在学我 ===== -->
+  <section class="card">
+    <div class="sec-head">
+      <h2>别人在学我 <span class="sec-count">3</span></h2>
+      <p class="sec-head__desc">对方学到曝光阈值后可以曝光。曝光会中断他这一次，你自己的熟练度保住。</p>
+    </div>
+
+    <table class="table">
+      <thead>
+        <tr>
+          <th>菜品</th>
+          <th>谁在学</th>
+          <th class="num">进度</th>
+          <th class="num">阈值</th>
+          <th class="col-act">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile" aria-hidden="true">藤</span>
+              <span class="dish__text">
+                <span class="dish__name">藤椒鸡</span>
+                <span class="dish__sub">Lv.34 招牌</span>
+              </span>
+            </div>
+          </td>
+          <td data-label="谁在学">乔一鸣</td>
+          <td class="num" data-label="进度">
+            <span>68%</span>
+            <span class="dish__sub">已学 29 分 / 计划 42 分</span>
+          </td>
+          <td class="num" data-label="阈值">60%</td>
+          <td class="col-act" data-label="操作"><button type="button" class="btn btn--danger-ghost btn--sm">曝光</button></td>
+        </tr>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile" aria-hidden="true">糖</span>
+              <span class="dish__text">
+                <span class="dish__name">糖醋小排</span>
+                <span class="dish__sub">Lv.29 招牌</span>
+              </span>
+            </div>
+          </td>
+          <td data-label="谁在学">沈栗</td>
+          <td class="num" data-label="进度">
+            <span>21%</span>
+            <span class="dish__sub">已学 9 分 / 计划 42 分</span>
+          </td>
+          <td class="num" data-label="阈值">60%</td>
+          <td class="col-act" data-label="操作">
+            <button type="button" class="btn btn--sm" disabled title="进度 21%，未达 60% 曝光阈值">未达阈值</button>
+          </td>
+        </tr>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile" aria-hidden="true">剁</span>
+              <span class="dish__text">
+                <span class="dish__name">剁椒鱼头</span>
+                <span class="dish__sub">Lv.45 招牌</span>
+              </span>
+            </div>
+          </td>
+          <td data-label="谁在学">陈九</td>
+          <td class="num" data-label="进度">
+            <span>100%</span>
+            <span class="dish__sub">已学 56 分 / 计划 56 分</span>
+          </td>
+          <td class="num" data-label="阈值"><span class="status status--warning">待收 640</span></td>
+          <td class="col-act" data-label="操作"><button type="button" class="btn btn--ghost btn--sm">收学费</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ===== 5. 我在学（全页最重） ===== -->
+  <section class="card card--focus">
+    <div class="sec-head">
+      <h2>我在学 <span class="sec-count">3</span></h2>
+      <p class="sec-head__desc">到点或学满再召回，提前召回只结算已学部分。</p>
+    </div>
+
+    <div class="study-list">
+      <!-- 到点行 -->
+      <div class="study-row is-due">
+        <span class="dish-tile study-row__tile" aria-hidden="true">姜</span>
+        <span class="study-row__name">
+          <span class="dish__name">姜母鸭</span>
+          <span class="study-row__where">在南门夜宵学</span>
+        </span>
+        <span class="study-row__progress">
+          <span class="bar"><span class="bar__fill bar__fill--due" style="width:100%"></span></span>
+          <span class="study-row__pct">100%</span>
+        </span>
+        <span class="study-row__when is-due">
+          <span class="status status--warning">已到点</span>
+          <span>等了 12 分</span>
+        </span>
+        <span class="study-row__act"><button type="button" class="btn btn--primary btn--sm">召回</button></span>
+      </div>
+
+      <!-- 到点行 -->
+      <div class="study-row is-due">
+        <span class="dish-tile study-row__tile" aria-hidden="true">陈</span>
+        <span class="study-row__name">
+          <span class="dish__name">陈皮红豆沙</span>
+          <span class="study-row__where">在栗子小馆学</span>
+        </span>
+        <span class="study-row__progress">
+          <span class="bar"><span class="bar__fill bar__fill--due" style="width:100%"></span></span>
+          <span class="study-row__pct">100%</span>
+        </span>
+        <span class="study-row__when is-due">
+          <span class="status status--warning">已到点</span>
+          <span>等了 4 分</span>
+        </span>
+        <span class="study-row__act"><button type="button" class="btn btn--primary btn--sm">召回</button></span>
+      </div>
+
+      <!-- 进行中 -->
+      <div class="study-row">
+        <span class="dish-tile study-row__tile" aria-hidden="true">豆</span>
+        <span class="study-row__name">
+          <span class="dish__name">豆豉蒸排骨</span>
+          <span class="study-row__where">在老张的店学</span>
+        </span>
+        <span class="study-row__progress">
+          <span class="bar"><span class="bar__fill" style="width:62%"></span></span>
+          <span class="study-row__pct">62%</span>
+        </span>
+        <span class="study-row__when">还剩 16 分</span>
+        <span class="study-row__act">
+          <button type="button" class="btn btn--sm" disabled title="学习进度 62%，到点后可召回">进行中</button>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 6. 已经学过（只读，弱化） ===== -->
+  <section class="card card--history">
+    <div class="sec-head">
+      <h2>已经学过 <span class="sec-count">12</span></h2>
+      <p class="sec-head__desc">已召回或已中断的记录，只留结果。</p>
+    </div>
+
+    <table class="table table--history">
+      <thead>
+        <tr>
+          <th>菜品</th>
+          <th class="col-where">在哪学</th>
+          <th>结果</th>
+          <th class="num">熟练度</th>
+          <th class="num">结束时间</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile dish-tile--sm" aria-hidden="true">啤</span>
+              <span class="dish__text"><span class="dish__name">啤酒鸭</span></span>
+            </div>
+          </td>
+          <td class="col-where" data-label="在哪学">在南门夜宵学</td>
+          <td data-label="结果"><span class="status status--brand">已召回</span></td>
+          <td class="num" data-label="熟练度">+18</td>
+          <td class="num" data-label="结束时间">昨天 21:40</td>
+        </tr>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile dish-tile--sm" aria-hidden="true">口</span>
+              <span class="dish__text"><span class="dish__name">口水鸡</span></span>
+            </div>
+          </td>
+          <td class="col-where" data-label="在哪学">在栗子小馆学</td>
+          <td data-label="结果"><span class="status status--danger">被曝光</span></td>
+          <td class="num" data-label="熟练度">+6</td>
+          <td class="num" data-label="结束时间">昨天 18:05</td>
+        </tr>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile dish-tile--sm" aria-hidden="true">干</span>
+              <span class="dish__text"><span class="dish__name">干锅花菜</span></span>
+            </div>
+          </td>
+          <td class="col-where" data-label="在哪学">在老张的店学</td>
+          <td data-label="结果"><span class="status status--brand">学满</span></td>
+          <td class="num" data-label="熟练度">+42</td>
+          <td class="num" data-label="结束时间">12-28 15:20</td>
+        </tr>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile dish-tile--sm" aria-hidden="true">麻</span>
+              <span class="dish__text"><span class="dish__name">麻辣香锅</span></span>
+            </div>
+          </td>
+          <td class="col-where" data-label="在哪学">在阿芹（系统）学</td>
+          <td data-label="结果"><span class="status status--warning">到期未召回</span></td>
+          <td class="num" data-label="熟练度">+11</td>
+          <td class="num" data-label="结束时间">12-27 09:12</td>
+        </tr>
+        <tr>
+          <td data-label="菜品">
+            <div class="dish">
+              <span class="dish-tile dish-tile--sm" aria-hidden="true">酸</span>
+              <span class="dish__text"><span class="dish__name">酸菜鱼</span></span>
+            </div>
+          </td>
+          <td class="col-where" data-label="在哪学">在栗子小馆学</td>
+          <td data-label="结果"><span class="status status--brand">已召回</span></td>
+          <td class="num" data-label="熟练度">+24</td>
+          <td class="num" data-label="结束时间">12-26 20:31</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="history-foot">
+      <button type="button" class="btn btn--ghost btn--sm">展开全部 12 条</button>
+    </div>
+  </section>
+
+  <p class="page-foot">样式预览：浅色主题，1440 宽。token 与组件规则见 DESIGN-SPEC.md，落地改动集中在 RestaurantPanel.vue 的 style 区。</p>
+</div>
+</body>
+</html>

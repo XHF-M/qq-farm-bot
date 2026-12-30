@@ -1,0 +1,198 @@
+# 餐厅（常驻玩法，2026-12-28 上线）适配记录
+
+> 客户端版本 `1.19.0.2_20261228`，100 包 `wx5306c5978fdb76e4`。餐厅是**常驻玩法**，不是限时活动；
+> 目录里只有开业战令 `2026122801`、成长基金 `2026123001`、`2026123101` 挂在活动中心。
+
+## 1. 协议（已反解，无需抓包）
+
+- 文件：`core/src/proto/restaurantpb.proto`（1522 行）
+- 规模：21 enum / 209 message / 7 service / **57 RPC**
+- 来源：100 包 `game.js` 里内嵌的 protobufjs 静态 module（`u.restaurantpb=((l={}).XxxService=function(){...},l)`），
+  用 `.capture/dump-restaurant-proto.cjs` 逐 message 解析 decode/encode 函数，
+  再用 `.capture/gen-restaurant-proto.cjs` 拼 proto 文本。
+- 交叉验证：`.capture/verify-proto-tags.cjs` 用客户端 encode 里的 `t.uint32(<tag>)` 反推 wire tag，
+  核对 639 个字段，**proto 与客户端零不一致**（脚本报的 6 处 wire 不符是误判：repeated/map 用
+  `uint32(tag).fork()`，脚本把 fork 后的 tag 当顶层 tag 记了）。
+- 服务划分：
+
+| Service | RPC 数 | 主要用途 |
+| --- | --- | --- |
+| `RestaurantService` | 5 | create / rename / getRestaurant（主状态） |
+| `RestaurantRecipeService` | 12 | 菜谱进度、选菜系、补货、上架、回收 |
+| `RestaurantBuildService` | 13 | 布局、家具库存、扩建、装修评分 |
+| `RestaurantStaffService` | 11 | 雇员工资、招聘候选、调岗 |
+| `RestaurantSocialService` | 6 | 蹭饭、清垃圾、社交道具 |
+| `RestaurantStudyService` | 9 | 偷学（派遣/曝光） |
+| `RestaurantOrderService` | 1 | processOrders（**唯一落金币/经验**） |
+
+- 运行时注册：`core/src/utils/proto.ts` 把 `restaurantpb` 下 209 个 message 全部以 `Restaurant<Name>` 注册
+  （共 210 个，多出的是 `Empty`），新增 RPC 不必再改注册表。
+
+## 2. 配置表
+
+- 全在 `rstRes` bundle 的 `rstconfig/` 目录（不在 mainscene），共 55 张。
+- 下载：`node tools/download-game-config.js --bundle rstRes --path-prefix rstconfig/`
+  （该工具已通用化：`--bundle` / `--path-prefix`；同资源可能以 JsonAsset + TextAsset 双登记，重复 path 跳过不报错）。
+- 裁剪后落库：`core/src/activity-data/restaurant-2026122801.json`（385KB）
+  - `levels` 100 / `cuisines` 8 / `dishes` 450 / `ingredients` 78 / `staff_tiers` 3 / `buffs` 41
+  - `zones` 7 / `furniture` 72 / `furniture_level_need` 152 / `deco_type_a` 5 / `deco_type_b` 7
+  - `takeout` 3 / `social_cfg` 5 / `tasks` 24
+- 关键道具：`1034` 美食金币、`1061` 爆单积分；`RSTRestaurantCfg` 限定店名 2~7 字。
+
+## 3. 后端接线
+
+链路（与其它活动一致）：
+
+```
+activity-center/restaurant.ts (createRestaurantService)
+  → services/activity-center.ts (实例化 + 导出 12 个方法)
+  → core/worker.ts (case 'restaurant*' 分发)
+  → runtime/data-provider.ts (callWorkerApi 包装)
+  → controllers/admin/activity-center/restaurant-routes.ts
+```
+
+HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/activity-center/restaurant` | 主状态 + 背包 + 菜谱汇总 |
+| GET | `/api/activity-center/restaurant/recipes` | 菜谱按菜系分组 |
+| GET | `/api/activity-center/restaurant/staff` | 在岗 + 候选 + 工资概览 |
+| GET | `/api/activity-center/restaurant/build` | 布局 + 家具库存 + 布局方案 |
+| GET | `/api/activity-center/restaurant/automation` | 自动化快照（可结算数/垃圾数/雇员数） |
+| POST | `/api/activity-center/restaurant/orders/process` | 结算到点订单 |
+| POST | `/api/activity-center/restaurant/dish/restock` | `{slot}` 或 `{all:true}` |
+| POST | `/api/activity-center/restaurant/dish/replace` | `{slotId,dishId}` |
+| POST | `/api/activity-center/restaurant/dish/recycle` | `{slotId,dishId,count}` |
+| POST | `/api/activity-center/restaurant/trash/clean` | 清垃圾 |
+| POST | `/api/activity-center/restaurant/wage/claim` | `{employmentIds?}`，空=领全部 |
+| POST | `/api/activity-center/restaurant/offline/claim` | 离线结算（内部走 processOrders） |
+
+注意：`ProcessOrders` 是唯一真正把金币/经验写进账号的入口；客户端模拟顾客离席后必须调一次，
+否则订单一直挂在 `open_orders` 里。
+
+## 4. 前端
+
+- 目录绑定：`activity-gameplay-registry.ts` 加 `restaurant` adapter（activityIds `2026122801/2026123001/2026123101`，priority 97）。
+- gameplay 模块：`web/src/components/activity/gameplays/restaurant/index.ts`，5 个页签
+  `overview / recipes / staff / build / auto`。
+- 面板：`web/src/components/activity/RestaurantActivityPanel.vue`，自拉 5 个 GET，写动作走 POST。
+- 注册：`gameplays/index.ts` 的 `gameplayModules` + `inferGameplayKey`；`ActivityCenter.vue` 加分支并跳过 `loadDetails`
+  （餐厅自己拉数据）；`stores/activity-center.ts` 的 `ActivityTabKey` / `ActivityGameplayKey` 加 `restaurant`。
+
+## 5. 自动化（默认全关）
+
+`core/src/services/restaurant/auto.ts`，巡查间隔是随机区间（默认 10~20 分钟）、首跑 240 秒、步骤间 900ms：
+
+| 开关 | 执行前检测（不满足就记跳过日志，不发 RPC） | 动作 |
+| --- | --- | --- |
+| `restaurant_auto_claim_offline` | `hasOfflineSettlement` | 领离线收益（走 processOrders 入账） |
+| `restaurant_auto_process_orders` | `readyOrderCount > 0`（上一项已结算则跳过） | `ProcessOrders` |
+| `restaurant_auto_restock` | `restockSlotCount > 0`（已解锁、已上架、有容量且 `remaining < capacity` 的槽位） | `RestockDish all=true` |
+| `restaurant_auto_clean_trash` | `trashCount > 0` | `CleanTrash` |
+| `restaurant_auto_claim_wage` | `staffCount > 0` 且 `unclaimedWage > 0`（读不到概览时按可领处理） | `ClaimWage` 领全部 |
+| `restaurant_auto_study_recall` | `study.recallingCount > 0`（`recall_ready_at` 已过或已学满） | `RecallStudy` 逐条 |
+| `restaurant_auto_study_tuition` | `study.payableCount > 0`（`payable_tuition.count > 0`） | `PayStudyTuition` 逐条 |
+| `restaurant_auto_study_expose` | `study.exposableCount > 0`（`learner.can_expose`） | `ExposeLearner` 逐条 |
+| `restaurant_auto_study_dispatch` | `study.studyingCount === 0`（按 `canRecall` 反推，不猜 `state`） | `autoDispatchRestaurantStudy()` |
+
+- 偷学四开关默认全关：学费是真实支出、曝光是社交动作。只有开了偷学开关才会多读两个 RPC
+  （`GetStudyDispatches` + `GetHostLearners`），由 `getRestaurantAutomationSnapshot({study:true})` 控制。
+- 自动派学（`autoDispatchRestaurantStudy`）：目标来自好友模块缓存的已知 gid（`getEffectiveKnownQqFriendGids`），
+  逐个问 `GetStudyCandidates`，挑「同菜系 → 熟练度空间最大」的菜派出；每轮最多试 3 个 host，
+  失败的 host 记 30 分钟冷却，避免反复打无餐厅/无权限的好友。
+
+- 巡查间隔：`restaurant_check_minutes`（下限）/ `restaurant_check_max_minutes`（上限），1–60 整数分钟，
+  默认 10 / 20；每轮结束后在区间内随机取下一次间隔，上限等于下限即固定间隔。
+  校验在 `core/src/config/restaurant-automation.ts`，`applyConfigSnapshot` 与 `normalizeAccountConfig` 都有数值分支
+  （否则会被布尔兜底写成 `true`）。
+- 定时器：`worker.ts` 用 `setTimeoutTask` 链（`scheduleRestaurantNextTick`）而不是固定 `setInterval`；
+  `syncStatus().nextChecks.restaurantRemainSec` 上报下次巡查剩余秒数。
+- 快照字段（`getRestaurantAutomationSnapshot`）：`readyOrderCount` / `trashCount` / `restockSlotCount` / `restockSlots` /
+  `unclaimedWage`（多调一次 `GetEmployOverview`）/ `hasOfflineSettlement` / `staffCount`。
+- 槽位 DTO 修复：proto 里 `DishSlots.main_slot / side_slot` 是 **repeated DishSlot**，字段是 `remaining / capacity`
+  （不是 `count`）；旧实现读 `slots.main / slots.side` 且读 `count`，槽位恒为空。
+
+## 5.0 展示口径修复（2026-12-28 第二批）
+
+三处面板 bug 的根因与口径，都有单测锁（`core/tests/restaurant-display.test.js`）：
+
+| 现象 | 根因 | 口径 |
+| --- | --- | --- |
+| 「家具库存」空白 | `GetBuildInventoryReply.furnitures` 是 `repeated **Furniture**`(instance)，字段 `instance_id / item_id / level / placement / skin.skin_id`，**没有** `furniture_id / skin_id / count`；旧代码读这三个不存在的字段 → 每项全 undefined | 按 `item_id` 聚合成 `{furnitureId, furnitureType, name, score, count, skins[]}`，另给 `instances`（原始实例）、`skinIds`（已解锁皮肤）、`totalCount` |
+| 图鉴图片显示不全 | 图鉴只用 `defaultSkins[0]`，而皮肤表里每件家具有 1~15 个皮肤（72 件共 146 个 skin） | `getRestaurantBuild` 的 `catalog.furniture[].skins` 带出全部皮肤（来自 `RSTRestaurantFurnitureSkin`），前端一张卡并排 2 个皮肤图标 + 「还有 N 款皮肤」；另带 `furnitureSkinSets`（5 套皮肤套装） |
+| 未解锁槽位看不到 | `GetRestaurant.dish_slots` 只回**已解锁**槽位，配置里 6 个（3 主餐 + 3 配餐） | `dishSlotsDto` 按 `RSTRestaurantDishSlot` 补齐全部槽位：未解锁给 `unlocked:false` + `unlockLevel` + `dishId:'0'`，前端只展示不给按钮；另给 `unlockedCount / totalCount` |
+| 菜谱只显示当前菜系 | `GetAllRecipeProgress` 只回**当前菜系**的菜（约 50 道），其它 8 组一条不回 | `getRestaurantRecipes` 以 `RSTRestaurantDish`（450 道）为骨架合并进度：没进度的行 `hasProgress:false` + `unlockLevel`（从 `cond` 的「餐厅等级:N」解析），前端按菜系折叠、默认展开当前菜系 |
+
+- 槽位解锁等级（`restaurant-2026122801.json` 的 `dish_slots`）：1 号主餐 Lv1、2 号主餐 Lv10、3 号主餐 Lv30、
+  4 号配餐 Lv2、5 号配餐 Lv20、6 号配餐 Lv40（`capacityByLevel` 逐级给容量）。
+- 图标容器改 `aspect-ratio: 1/1` + `object-fit: contain`（原写死 `height: 64px`），窄卡片里不再压扁。
+- 偷学 UI：偷学操作独立成 **「偷学」分区**（`/restaurant/study`），支持手动召回、交学费、曝光；
+  该分区头部是手动派学：好友列表来自 `GET /api/friends/cache`（只读 Worker 缓存、不打协议），
+  **缓存为空时自动回源 `GET /api/friends?forceSync=true` 同步一次**（刚扫码登录时缓存是空的，
+  只读缓存会得到「没有好友数据」），另有「刷新好友」按钮强制回源。
+  点好友 → `POST /api/restaurant/study/candidates {hostGid}` 拉候选（同菜系 / 熟练度 / 可学 +N / 节省学费 / 时长）→
+  「派学」→ `POST /api/restaurant/study/dispatch {hostGid, dishId}`。自动化页开关分组里另有偷学四开关。
+
+### 5.1.1 分区职责（概览只读）
+
+| 分区 | 路由 | 职责 |
+| --- | --- | --- |
+| 概览 | `/restaurant` | **只读**：等级/金币/装修分、**下次巡查倒计时**、出餐槽位状态（含「待补货」标记）、营业状态 chips、Buff 与访客、偷学摘要 chips；只留「去营业 / 去偷学」跳转，不挂任何写操作 |
+| 营业 | `/restaurant/business` | **可执行动作**（待结算订单 / 垃圾 / 离线结算 / 待补货槽位 四张卡）+ 所有经营动作：结算订单、逐槽位补货 / 全部补满、领离线收益、清垃圾、领工资；附在座订单与到点时间 |
+| 偷学 | `/restaurant/study` | 四段固定顺序：派学（选好友 → 选菜 → 派学，带学费放最上）→ 别人在学我（曝光）→ 我在学（进行中 + 已到点待召回，召回 / 交学费）→ 已经学过（已召回 / 已中断的历史，只读） |
+| 菜谱 / 雇员 / 装修 / 自动化 | 同名路由 | 原样保留（自动化页只剩开关与定时巡查，「可执行动作」已挪到营业） |
+
+> 动机：概览既是首页又放按钮，很容易「看状态时顺手点了一个会花食材 / 花学费的按钮」。
+> 状态与动作分离后，概览只承担「我现在怎么样」，动作页承担「我要做什么」。
+
+
+## 5.2 定时接入
+
+接线：`worker.ts` 的 `runRestaurantTick` / `scheduleRestaurantNextTick` / `startRestaurantTimer` / `stopRestaurantTimer`，
+开关变更后 900ms 立即跑一次。默认值在 `models/store/shared-state.ts`（`ALLOWED_AUTOMATION_KEYS` 由默认对象自动派生）。
+
+## 5.1 图标资源
+
+- 来源：游戏 CDN 两个 Cocos bundle 的 native PNG（`food` = 菜品贴图 `texure/main/<菜系>/dish_<n>_<variant>`，
+  `furniture` = 家具图标 `icon/<skinId>`）。
+- CDN 路径要「虚线 UUID」：bundle `config.json` 里 uuid 是 22 位压缩形式，前 2 位 hex + 其后每 2 位 base64 解 3 位 hex，
+  拼成 8-4-4-4-12，路径 `https://cdn-resource.nqf.qq.com/release/remote/<bundle>/native/<uuid前2位>/<uuid>.<hash>.png`。
+- 下载：`node tools/download-restaurant-assets.js`（读 `.capture/cfg-food.json` / `.capture/cfg-furniture.json` 清单）
+  → `web/public/restaurant-assets/dishes/<dishId>.png`（450 张）、`web/public/restaurant-assets/furniture/<skinId>.png`（146 张）、
+  `web/public/restaurant-assets/ingredients/<ingredientId>.png`（36 张，`--only ingredients`）。
+- 配料图标三种来源（`RSTRestaurantIngredient.icon`，共 78 个）：
+  - `texure/shicai/food_00xx` → 辅料（花椒/豆瓣酱/蚝油…37 个）走 CDN 下载到 `restaurant-assets/ingredients`；
+    其中 `1999036 石耳`（food_0036）**游戏包里就不存在**，前端回退首字占位。
+  - `model/v4/Crop_<n>_Seed` → 作物（32 个）。
+  - `texture/<itemId>` → 牧场产物（鸡蛋/牛奶/鸡鸭鹅羊牛猪 9 个）。
+  - 后两类直接用 `/game-config/seed_images_named/seed_images/<ingredientId>.png`（id 就是 ingredientId，本地 1716 张已覆盖）。
+- 前端：菜谱行 / 出餐槽位用 `/restaurant-assets/dishes/<dishId>.png`，家具库存 / 图鉴用
+  `/restaurant-assets/furniture/<skinId>.png`，试做已猜中的配料用 `ingredientIconUrl()`（按 `iconSource` 分流），
+  加载失败回退首字 / 图标占位。
+- 菜谱页：菜品图放大到 52px（`object-fit: contain`），菜系分组头带 3 道招牌菜缩略（`cuisines[].signatureRecipeIds`），
+  分组**默认全部展开**（折叠只作手动收起用；默认只展一组会被误认为「菜谱显示不全」）。
+- 图鉴：每件家具的**全部皮肤**都铺开（`tile__skins` 改 `grid auto-fill minmax(38px)`，不设上限），
+  卡片 hint 显示「共 N 款皮肤」（早前只并排 2 个 + 「还有 N 款」仍然被当成不全）。
+
+## 6. 测试
+
+- `core/tests/restaurant-proto.test.js`：7 服务 / 57 RPC、关键 message 字段号锁、空请求与补货/上架的 wire 字节。
+- `core/tests/restaurant-auto.test.js`：开关全关不动作、未开业跳过、无订单不空转、离线后不重复结算、单步失败继续、并发不重入、
+  补货/工资预检跳过、巡查间隔随机区间与 1–60 校验、偷学快照只在开开关时读、偷学四动作的预检与执行。
+- `core/tests/restaurant-display.test.js`：槽位补齐未解锁（6 个 + 解锁等级 + 排序）、家具库存按 `item_id` 聚合与皮肤展开、
+  偷学三个计数（可召回/待交学费/可曝光）、菜谱按配置铺满 450 道（9 组 = 8 菜系 + 通用配餐）、配料 iconSource 分流。
+- 全量：`node --test tests/*.test.js` → **747 passed / 12 failed**（759 测；12 条为历史遗留，与餐厅无关）。
+
+## 7. 待办
+
+- 真机验证：需要账号登录游戏后跑一次 `GET /api/restaurant`、`GET /api/restaurant/build`、`GET /api/restaurant/study`，
+  确认 `dish_slots` / `Furniture` / `GetHostLearners` 回包与反解一致。
+- 开业（create/rename/selectCuisine）暂未接面板，需在游戏内完成。
+- 手动派学已支持（「偷学」分区），好友列表 `friends/cache` 空时自动回源同步（真机验证通过，10 个好友）。
+- **偷学 1054114 未解决**：`GetRestaurantVisitorView` 兜底已实测证伪 —— 对能拿到候选码的好友，访客视图虽然返回成功，
+  但重试 `GetStudyCandidates` 仍回 `1054114`。该码在客户端枚举里是 `RestaurantStudyNotInStore`（服务端文案「不在对方餐厅内，需先进入好友餐厅」），
+  说明它要的是「当前会话真的处于对方餐厅店内」的状态，而餐厅协议组（`RestaurantService` / `Study` / `Social`）里**没有任何 enter/visit 类 RPC**，
+  访客视图只是只读快照。下一步只能抓包真实客户端「进好友餐厅」的完整调用序列（餐厅 UI 在运行时下载的子包里，100 包只解出 main 子包，静态找不到调用点）。
+  现状处理：`withVisit` 两条都失败时抛第一次的 1054114（比访客视图的 1054003 更贴近真实原因），自动派学按 host 打冷却跳过，UI 提示「这位好友暂时学不了」。
+- `ProcessOrders` 请求体已补 `timestamp`、回包改读 `receipts / rejected_checkouts`，真机验证 `1000020` 已消失（返 `processed:0`，因当前无在座订单）。

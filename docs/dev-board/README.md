@@ -1,0 +1,81 @@
+# 开发工作区（dev-board）
+
+多 Bot / 多人并行改这个仓库时的唯一协调入口。目的只有一个：**同一文件同一时间只有一个改动者**，
+其余全部靠排队。
+
+- 任务表（唯一事实来源）：[tasks.json](tasks.json)
+- 人看的总览：[BOARD.md](BOARD.md)（由 `node tools/dev-board/board.mjs board` 生成，别手改）
+- 命令行：`node tools/dev-board/board.mjs <命令>`
+
+## 1. 五条车道（lane = 目录属地）
+
+一个 lane 一个负责人。**只改自己 lane 的目录**，跨 lane 必须先在 tasks.json 里拆成子任务或找我仲裁。
+
+| lane | 目录范围 | 负责人 |
+| --- | --- | --- |
+| `proto-net` | `core/src/proto/`、`core/src/utils/`、`core/src/session/`、`core/src/gameConfig/`、`core/src/activity-data/`、`tools/` | 通信协议 |
+| `backend-gameplay` | `core/src/services/`、`core/src/core/`、`core/src/config/` | 玩法后端 |
+| `panel-api` | `core/src/controllers/`、`core/src/runtime/`、`core/src/models/`、`core/client.ts` | 面板后端 |
+| `web-panel` | `web/` | 面板前端 |
+| `qa` | `core/tests/`、`web/tests/` | 质量医生 |
+| `docs` | `docs/`（含本目录）、根 `README.md` | 主控（Chief） |
+
+## 2. 共用地雷文件（单写者）
+
+这些文件几乎所有功能都要碰，是本仓库冲突的 90% 来源。改它们时：
+
+1. 必须在 tasks.json 的任务里显式写进 `scope`；
+2. 同一时间只允许一个 `doing` 任务持有；
+3. 顺手加代码可以，**不要顺手重构它们**——重构单开任务。
+
+```
+core/src/config/config.ts
+core/src/core/worker.ts
+core/src/controllers/admin/index.ts
+core/src/runtime/runtime-state.ts
+core/src/runtime/data-provider.ts
+core/src/models/store/account-config.ts
+core/src/models/store/shared-state.ts
+web/src/router/index.ts
+web/src/api/*.ts
+```
+
+## 3. 并行规则
+
+- 一个任务 = 一个 `scope`。`scope` 之间**不允许重叠**（`board.mjs check` 会拦）。
+- 想并行就用**不重叠的 scope**：比如「餐厅前端页签」和「旅行协议解析」可以同时跑；
+  「两人一起改 worker.ts」不行，拆成先后两批。
+- 有依赖就写 `dependsOn`，`claim` 会拒绝提前开工。
+- 大功能（跨 3 个以上 lane）由主控拆成 N 个串行子任务，同一时刻只放行一个。
+
+## 4. 流程
+
+```bash
+# 用 Node 22（本机默认 node 是 16，必须切）
+export PATH="/c/Users/Administrator/AppData/Local/nvm/v22.19.0:$PATH"
+cd /e/code/me/qq-farm-bot
+
+node tools/dev-board/board.mjs list            # 看板
+node tools/dev-board/board.mjs check           # 查冲突（claim 前先跑一次）
+node tools/dev-board/board.mjs claim F-01 --by 玩法后端   # 开工，占锁
+node tools/dev-board/board.mjs done  F-01       # 收工（提交+验收后再 done）
+node tools/dev-board/board.mjs board            # 重新生成 BOARD.md
+```
+
+收工门槛（三条全绿才算 done，缺一条在 `note` 里写明原因）：
+
+1. `pnpm -C core typecheck` 通过；
+2. `pnpm -C core test` 不新增失败（历史 12 条固定失败见基线表）；
+3. `pnpm -C core lint` / `pnpm -C web typecheck` 对自己改动的文件无新增告警。
+
+## 5. 提交约定
+
+- 一个任务一次提交（或按「逻辑单元」少量多次），提交信息沿用仓库风格：
+  `feat(ranch): …` / `fix(travel): …` / `chore(...)`，正文写清根因与验证方式。
+- 提交前先 `git status` 确认**没有夹带别人 lane 的文件**；夹带了就 `git restore --staged <path>` 退出来。
+- 不动 `git stash`（`.workbuddy` 里已有 4 条历史 stash，redeploy 会自动 stash，别掺和）。
+
+## 6. 验收基线
+
+见 [baseline.md](baseline.md)：全量测试数量、历史固定失败清单、typecheck 状态。
+基线每天或每次大改后由 `qa` 刷新，**失败数变多必须先定位，不许当成"历史遗留"放过**。

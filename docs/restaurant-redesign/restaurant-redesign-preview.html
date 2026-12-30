@@ -1,0 +1,1495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>餐厅经营台 · 全套页面效果图 v1</title>
+<style>
+:root{
+  --bg:#F2F5F1; --surface:#FFFFFF; --surface-alt:#F7F9F6;
+  --ink:#1E2A23; --ink2:#55635A; --ink3:#6F7C74; --ink4:#97A29A;
+  --line:#E2E8DF; --line2:#CFD8CC;
+  --brand:#2F6B47; --brand-mid:#438D63; --brand-soft:#E7F1EA;
+  --accent:#B34F22; --accent-soft:#F7EAE2;
+  --warn:#8F6218; --warn-soft:#F9F0DC;
+  --danger:#A8434A; --danger-soft:#F8E7E8;
+  --r-sm:6px; --r-md:10px; --r-lg:14px;
+  --shadow-sm:0 1px 2px rgba(45,66,52,.04);
+  --shadow-md:0 12px 32px rgba(55,75,61,.10);
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --font:"PingFang SC","Microsoft YaHei UI","Hiragino Sans GB","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono",Consolas,"SFMono-Regular",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:400 14px/1.6 var(--font);-webkit-font-smoothing:antialiased}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+button{font:inherit;color:inherit}
+h1,h2,h3,p,dl,dd,dt,ul,ol{margin:0;padding:0}
+li{list-style:none}
+
+/* ── 壳 ── */
+.app{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:100vh}
+.sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:24px;padding:24px 16px;border-right:1px solid var(--line);background:var(--surface);overflow:auto}
+.brand{display:flex;align-items:center;gap:8px;padding:0 8px}
+.brand__mark{width:24px;height:24px;border-radius:var(--r-sm);background:var(--brand);color:#FFFFFF;display:grid;place-items:center;font:600 12px/1 var(--font);flex:none}
+.brand__name{font:600 14px/1.3 var(--font)}
+.brand__sub{display:block;font:400 11px/1.3 var(--font);color:var(--ink4)}
+.account{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-alt);cursor:pointer;width:100%;text-align:left}
+.account:hover{border-color:var(--line2)}
+.account__name{font:500 13px/1.3 var(--font);color:var(--ink)}
+.account__state{display:block;font:400 11px/1.3 var(--font);color:var(--ink3)}
+.account__caret{margin-left:auto;color:var(--ink4);font-size:11px}
+.nav{display:flex;flex-direction:column;gap:24px}
+.nav-group{display:flex;flex-direction:column;gap:4px}
+.nav-group__label{padding:0 8px 4px;font:500 12px/1.4 var(--font);color:var(--ink4)}
+.nav-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border:0;border-radius:var(--r-md);background:none;color:var(--ink2);font:400 13px/1.4 var(--font);text-align:left;cursor:pointer;transition:background 120ms var(--ease),color 120ms var(--ease)}
+.nav-item:hover{background:var(--surface-alt);color:var(--ink)}
+.nav-item.is-active{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.nav-item__count{font:500 11px/1 var(--mono);padding:4px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent)}
+.sidebar__foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding:16px 8px 0;border-top:1px solid var(--line)}
+.foot-row{display:flex;align-items:center;justify-content:space-between;font:400 12px/1.4 var(--font);color:var(--ink3)}
+.foot-row b{font:500 12px/1.4 var(--mono);color:var(--ink2)}
+
+.main{min-width:0}
+.topbar{position:sticky;top:0;z-index:20;height:56px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 24px;border-bottom:1px solid var(--line);background:rgba(242,245,241,.92)}
+.crumb{display:flex;align-items:center;gap:8px;font:400 13px/1 var(--font);color:var(--ink3)}
+.crumb b{font-weight:600;color:var(--ink)}
+.crumb i{font-style:normal;color:var(--ink4)}
+.topbar__right{display:flex;align-items:center;gap:8px}
+.content{max-width:1200px;margin:0 auto;padding:32px 24px 64px}
+
+/* ── 通用件 ── */
+.page{display:none}
+.page.is-active{display:block}
+.page__head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:24px}
+.page__title{font:600 28px/1.2 var(--font);letter-spacing:-.01em}
+.page__desc{margin-top:8px;color:var(--ink3);font-size:13px;max-width:60ch}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:24px}
+.panel + .panel{margin-top:24px}
+.panel__head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+.panel__head h2{font:600 16px/1.4 var(--font)}
+.panel__sub{margin-top:4px;font-size:12px;color:var(--ink3)}
+.pills{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--surface-alt);color:var(--ink2);font:500 11px/1 var(--font);white-space:nowrap}
+.pill--brand{background:var(--brand-soft);color:var(--brand)}
+.pill--accent{background:var(--accent-soft);color:var(--accent)}
+.pill--warn{background:var(--warn-soft);color:var(--warn)}
+.pill--danger{background:var(--danger-soft);color:var(--danger)}
+.pill--line{background:transparent;border:1px solid var(--line2);color:var(--ink3)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 16px;border-radius:var(--r-md);border:1px solid var(--line2);background:var(--surface);color:var(--ink2);font:500 13px/1 var(--font);cursor:pointer;white-space:nowrap;transition:background 120ms var(--ease),color 120ms var(--ease),transform 120ms var(--ease),border-color 120ms var(--ease)}
+.btn:hover{background:var(--surface-alt);color:var(--ink);border-color:var(--line2)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn--primary{height:40px;padding:0 24px;background:var(--accent);border-color:var(--accent);color:#FFFFFF;font-size:14px;font-weight:600}
+.btn--primary:hover{background:color-mix(in srgb,var(--accent) 86%,var(--ink));color:#FFFFFF;border-color:transparent}
+.btn--sm{height:28px;padding:0 12px;font-size:12px}
+.btn--ghost{background:transparent;border-color:transparent;color:var(--ink3)}
+.btn--ghost:hover{background:var(--surface-alt);color:var(--ink)}
+.btn--danger{background:var(--danger-soft);border-color:transparent;color:var(--danger)}
+.btn[disabled]{opacity:.45;cursor:not-allowed;transform:none}
+.bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden}
+.bar > i{display:block;height:100%;border-radius:999px;background:var(--brand-mid)}
+.bar--accent > i{background:var(--accent)}
+.bar--warn > i{background:var(--warn)}
+.bar--thin{height:4px}
+.thumb{width:40px;height:40px;border-radius:var(--r-sm);display:grid;place-items:center;font:600 14px/1 var(--font);background:var(--accent-soft);color:var(--accent);flex:none}
+.thumb--lg{width:56px;height:56px;font-size:16px}
+.thumb--green{background:var(--brand-soft);color:var(--brand)}
+.thumb--mono{background:var(--surface-alt);color:var(--ink3)}
+.dot{width:8px;height:8px;border-radius:999px;background:var(--brand-mid);flex:none}
+.dot--accent{background:var(--accent)}
+.dot--warn{background:var(--warn)}
+.dot--danger{background:var(--danger)}
+.grid-main{display:grid;grid-template-columns:2fr 1fr;gap:24px;align-items:start}
+.grid-main--rev{grid-template-columns:1fr 2fr}
+.page-split{display:grid;grid-template-columns:208px minmax(0,1fr);gap:24px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:16px}
+.hr{height:1px;background:var(--line);border:0;margin:16px 0}
+.kv{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:8px 0}
+.kv dt{font-size:13px;color:var(--ink3)}
+.kv dd{font:500 13px/1.4 var(--mono);color:var(--ink)}
+
+/* ── 灶台条 ── */
+.stove{display:grid;grid-template-columns:minmax(0,1fr) 260px 300px;gap:32px;align-items:center;padding:24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);margin-bottom:24px}
+.stove__name{display:flex;align-items:center;gap:8px;font:600 20px/1.3 var(--font)}
+.stove__meta{margin-top:8px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink3)}
+.stove__bar{margin-top:8px;max-width:100%}
+.stove__now{border-left:1px solid var(--line);padding-left:32px}
+.stove__label{display:block;font:500 12px/1.4 var(--font);color:var(--ink3)}
+.stove__num{display:inline-block;margin-top:4px;font:600 40px/1.1 var(--mono);color:var(--accent);letter-spacing:-.02em}
+.stove__unit{margin-left:8px;font-size:13px;color:var(--ink3)}
+.stove__sub{margin-top:4px;font-size:12px;color:var(--ink3)}
+.stove__stats{display:grid;grid-template-columns:1fr 1fr;gap:16px 24px;border-left:1px solid var(--line);padding-left:32px}
+.stove__stats dt{font-size:12px;color:var(--ink3)}
+.stove__stats dd{margin-top:4px;font:600 16px/1.3 var(--mono)}
+.stove__stats .is-hot{color:var(--accent)}
+
+/* ── 现在条 ── */
+.now{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 24px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--r-md);background:var(--accent-soft);margin-bottom:24px}
+.now p{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
+.now b{font-family:var(--mono);font-weight:600}
+.now__quiet{border-left-color:var(--brand);background:var(--brand-soft)}
+
+/* ── 出餐口 ── */
+.slot-group + .slot-group{margin-top:24px}
+.slot-group__label{display:block;margin-bottom:8px;font:500 12px/1.4 var(--font);color:var(--ink3)}
+.slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.slot{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);min-height:152px}
+.slot__top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.slot__pos{font:500 11px/1 var(--font);color:var(--ink4);letter-spacing:.04em}
+.slot__dish{display:flex;align-items:center;gap:12px}
+.slot__dish strong{display:block;font:600 14px/1.4 var(--font)}
+.slot__note{display:block;font-size:12px;color:var(--ink3)}
+.slot__stock{display:flex;align-items:baseline;justify-content:space-between;font-size:12px;color:var(--ink3)}
+.slot__stock b{font:600 16px/1.2 var(--mono);color:var(--ink)}
+.slot--warn{background:color-mix(in srgb,var(--warn-soft) 55%,var(--surface))}
+.slot--warn .slot__stock b{color:var(--warn)}
+.slot--out{background:var(--surface-alt)}
+.slot--out .slot__dish strong,.slot--out .slot__stock b{color:var(--ink4)}
+.slot--locked{border-style:dashed;background:transparent}
+.slot--locked .slot__dish strong{color:var(--ink4);font-weight:500}
+
+/* ── 订单 / 列表行 ── */
+.rows{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row__main{min-width:0;flex:1}
+.row__main strong{display:block;font:500 13px/1.4 var(--font)}
+.row__meta{margin-top:4px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink3);flex-wrap:wrap}
+.row__time{font:500 13px/1 var(--mono);color:var(--ink2);flex:none;width:56px}
+.row--ready .row__time{color:var(--accent);font-weight:600}
+
+/* ── 待办 ── */
+.todo-group + .todo-group{margin-top:24px}
+.todo-group__label{display:flex;align-items:center;gap:8px;margin-bottom:8px;font:500 12px/1.4 var(--font);color:var(--ink3)}
+.todo{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center;padding:16px;border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:var(--r-md);background:var(--surface)}
+.todo + .todo{margin-top:8px}
+.todo--hot{border-left-color:var(--accent)}
+.todo--cost{border-left-color:var(--warn)}
+.todo strong{display:block;font:600 14px/1.4 var(--font)}
+.todo__meta{margin-top:4px;display:flex;align-items:center;gap:12px;font-size:12px;color:var(--ink3);flex-wrap:wrap}
+.todo__gain{color:var(--brand);font-weight:500}
+.todo__cost{color:var(--warn);font-weight:500}
+.todo__acts{display:flex;align-items:center;gap:8px}
+
+/* ── 表格 ── */
+.table{width:100%;border-collapse:collapse;font-size:13px}
+.table th{padding:8px 12px;text-align:left;font:500 12px/1.4 var(--font);color:var(--ink3);background:var(--surface-alt);border-bottom:1px solid var(--line);white-space:nowrap}
+.table td{padding:12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.table tr:last-child td{border-bottom:0}
+.table tbody tr:hover td{background:var(--surface-alt)}
+.table .num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.table .name{display:flex;align-items:center;gap:12px;min-width:0}
+.table .name strong{font-weight:500}
+.table .sub{display:block;font-size:12px;color:var(--ink3)}
+.table__wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface)}
+.table--flat{border:0}
+
+/* ── 空态 ── */
+.empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 24px;text-align:center;color:var(--ink3)}
+.empty strong{font:600 16px/1.4 var(--font);color:var(--ink)}
+.empty p{font-size:13px;max-width:44ch}
+
+/* ── 弹窗 ── */
+.overlay{position:fixed;inset:0;z-index:60;display:none;place-items:center;padding:24px;background:rgba(30,42,35,.36)}
+.overlay.is-open{display:grid}
+.modal{width:440px;max-width:100%;background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--shadow-md);padding:24px}
+.modal__head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.modal__head h3{font:600 16px/1.4 var(--font)}
+.modal__body{margin-top:16px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--ink2)}
+.modal__foot{margin-top:24px;display:flex;justify-content:flex-end;gap:8px}
+.modal__close{border:0;background:none;color:var(--ink4);font-size:16px;line-height:1;cursor:pointer;padding:4px}
+.modal__note{padding:12px;border-radius:var(--r-md);background:var(--surface-alt);font-size:12px;color:var(--ink3)}
+
+/* ── 顶部小部件 ── */
+.switch{position:relative;width:40px;height:24px;border-radius:999px;background:var(--line2);border:0;cursor:pointer;flex:none;transition:background 120ms var(--ease)}
+.switch::after{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:999px;background:#FFFFFF;transition:transform 120ms var(--ease)}
+.switch.is-on{background:var(--brand-mid)}
+.switch.is-on::after{transform:translateX(16px)}
+.setting{display:grid;grid-template-columns:1fr 40px;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.setting:last-child{border-bottom:0}
+.setting strong{display:block;font:500 13px/1.4 var(--font)}
+.setting span{display:block;margin-top:4px;font-size:12px;color:var(--ink3)}
+.stepper{display:inline-flex;align-items:center;gap:8px}
+.stepper input{width:48px;height:32px;text-align:center;border:1px solid var(--line2);border-radius:var(--r-md);font:500 13px/1 var(--mono);background:var(--surface)}
+.stepper button{width:32px;height:32px;border:1px solid var(--line2);border-radius:var(--r-md);background:var(--surface);cursor:pointer;color:var(--ink2)}
+
+/* ── 具体页面 ── */
+.friend-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.friend{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface)}
+.friend__top{display:flex;align-items:center;gap:12px}
+.friend__name{font:600 14px/1.4 var(--font)}
+.friend__store{display:block;font-size:12px;color:var(--ink3)}
+.friend__meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.friend__acts{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.friend__gain{font-size:12px;color:var(--ink3)}
+.friend__gain b{font:600 13px/1 var(--mono);color:var(--brand)}
+
+.cuisine-col{display:flex;flex-direction:column;gap:4px}
+.cuisine{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border:0;border-radius:var(--r-md);background:none;font:400 13px/1.4 var(--font);color:var(--ink2);cursor:pointer;text-align:left}
+.cuisine:hover{background:var(--surface-alt)}
+.cuisine.is-active{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.cuisine__n{font:500 11px/1 var(--mono);color:var(--ink4)}
+.cuisine.is-active .cuisine__n{color:var(--brand)}
+.filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.seg{display:inline-flex;align-items:center;padding:4px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-alt)}
+.seg button{height:28px;padding:0 12px;border:0;border-radius:var(--r-sm);background:none;font:500 12px/1 var(--font);color:var(--ink3);cursor:pointer}
+.seg button.is-on{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-sm)}
+.search{width:200px;height:32px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--r-md);background:var(--surface);font:400 13px/1 var(--font);color:var(--ink)}
+.stat-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
+.stat-strip > div{padding:16px 24px;background:var(--surface)}
+.stat-strip dt{font-size:12px;color:var(--ink3)}
+.stat-strip dd{margin-top:4px;font:600 20px/1.2 var(--mono)}
+.stat-strip dd small{font:400 12px/1 var(--font);color:var(--ink3);margin-left:4px}
+.type-bars{display:flex;flex-direction:column;gap:12px}
+.type-bar{display:grid;grid-template-columns:96px 1fr 88px;gap:16px;align-items:center;font-size:13px}
+.type-bar__n{font:500 13px/1 var(--mono);color:var(--ink2);text-align:right}
+.skin-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:8px}
+.skin{aspect-ratio:1/1;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--surface-alt);display:grid;place-items:center;font:500 11px/1 var(--mono);color:var(--ink4)}
+.skin--owned{border-color:var(--brand-mid);background:var(--brand-soft);color:var(--brand)}
+.catalog-item{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface)}
+.catalog-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.task-cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.task{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.task:last-child{border-bottom:0}
+.task strong{display:block;font:500 13px/1.4 var(--font)}
+.task__meta{margin-top:4px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink3)}
+.task .bar{margin-top:8px}
+.savenote{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:24px;padding:16px 24px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--warn-soft)}
+.savenote p{font-size:13px;color:var(--warn)}
+.legend{display:flex;align-items:center;gap:16px;font-size:12px;color:var(--ink3);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.caption{font-size:12px;color:var(--ink3)}
+.stateview{display:none}
+.stateview.is-active{display:block}
+@media (max-width:1279px){
+  .grid-main,.grid-main--rev{grid-template-columns:1fr}
+  .stove{grid-template-columns:1fr 1fr}
+  .stove__stats{grid-column:span 2;border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:16px}
+  .slots{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .friend-grid,.catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:1023px){
+  .app{grid-template-columns:1fr}
+  .sidebar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;gap:16px;align-items:center;border-right:0;border-bottom:1px solid var(--line)}
+  .nav{flex-direction:row;flex-wrap:wrap;gap:8px}
+  .sidebar__foot{display:none}
+  .task-cols{grid-template-columns:1fr}
+  .stat-strip{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand__mark">餐</span>
+      <span><span class="brand__name">餐厅</span><span class="brand__sub">常驻玩法 · 全局场景 3</span></span>
+    </div>
+    <button class="account" type="button">
+      <span class="dot"></span>
+      <span><span class="account__name">阿满</span><span class="account__state">在线 · 已连 14 小时</span></span>
+      <span class="account__caret">切换</span>
+    </button>
+    <nav class="nav">
+      <div class="nav-group">
+        <div class="nav-group__label">经营</div>
+        <button class="nav-item is-active" data-go="p01">概览<span class="nav-item__count">3</span></button>
+        <button class="nav-item" data-go="p02">营业</button>
+        <button class="nav-item" data-go="p05">菜谱</button>
+        <button class="nav-item" data-go="p06">雇员</button>
+        <button class="nav-item" data-go="p07">装修</button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group__label">社交</div>
+        <button class="nav-item" data-go="p03">好友</button>
+        <button class="nav-item" data-go="p04">偷学<span class="nav-item__count">1</span></button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group__label">配置</div>
+        <button class="nav-item" data-go="p08">我的任务</button>
+        <button class="nav-item" data-go="p09">自动化</button>
+      </div>
+    </nav>
+    <div class="sidebar__foot">
+      <div class="foot-row"><span>下次巡查</span><b>07:42</b></div>
+      <div class="foot-row"><span>自动开关</span><b>5 / 9</b></div>
+      <div class="foot-row"><span>玩法版本</span><b>2026122801</b></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>餐厅</span><i>/</i><b id="crumb">概览</b></div>
+      <div class="topbar__right">
+        <span class="pill pill--line">14 秒前更新</span>
+        <button class="btn btn--ghost btn--sm" type="button">刷新</button>
+        <button class="btn btn--sm" type="button" data-state="empy">状态屏</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- ══ P01 概览 ══ -->
+      <section class="page is-active" id="p01">
+        <div class="stove">
+          <div>
+            <div class="stove__name">五味巷
+              <span class="pill pill--brand">Lv.42</span>
+              <span class="pill">川菜</span>
+              <span class="pill pill--brand">营业中</span>
+            </div>
+            <div class="stove__meta">等级经验 <span class="mono">18,420 / 21,600</span> · 还差 3,180 升 Lv.43</div>
+            <div class="bar stove__bar"><i style="width:85%"></i></div>
+          </div>
+          <div class="stove__now">
+            <span class="stove__label">现在能拿</span>
+            <strong class="stove__num">4,180</strong><span class="stove__unit">金币</span>
+            <p class="stove__sub">3 单已到点 · 2 处垃圾 · 2 槽待补</p>
+          </div>
+          <dl class="stove__stats">
+            <div><dt>美食金币</dt><dd>128,650</dd></div>
+            <div><dt>爆单积分</dt><dd>3,240</dd></div>
+            <div><dt>装修评分</dt><dd>1,860</dd></div>
+            <div><dt>下次巡查</dt><dd class="is-hot">07:42</dd></div>
+          </dl>
+        </div>
+
+        <div class="now">
+          <p><span class="dot dot--accent"></span>3 单已到点未结算，约 <b>4,180</b> 金币。40 分钟后顾客离席，收益作废。</p>
+          <button class="btn btn--primary" type="button" data-go="p02">去营业</button>
+        </div>
+
+        <div class="grid-main">
+          <div>
+            <section class="panel">
+              <div class="panel__head">
+                <div>
+                  <h2>出餐口</h2>
+                  <p class="panel__sub">主餐 3 · 配餐 3。库存见底会停售，补货在营业页</p>
+                </div>
+                <div class="pills">
+                  <span class="pill">4 已上架</span>
+                  <span class="pill pill--warn">2 待补货</span>
+                  <span class="pill pill--line">4 / 6 已解锁</span>
+                </div>
+              </div>
+
+              <div class="slot-group">
+                <span class="slot-group__label">主餐</span>
+                <div class="slots">
+                  <div class="slot">
+                    <div class="slot__top"><span class="slot__pos">主餐 1</span><span class="slot__note">售 ¥46</span></div>
+                    <div class="slot__dish"><span class="thumb thumb--lg">麻</span><span><strong>麻婆豆腐</strong><span class="slot__note">今日已售 26 份</span></span></div>
+                    <div class="slot__stock"><span><b>12</b> / 20 份</span><span>剩 60%</span></div>
+                    <div class="bar"><i style="width:60%"></i></div>
+                  </div>
+                  <div class="slot slot--warn">
+                    <div class="slot__top"><span class="slot__pos">主餐 2</span><span class="pill pill--warn">待补货</span></div>
+                    <div class="slot__dish"><span class="thumb thumb--lg">宫</span><span><strong>宫保鸡丁</strong><span class="slot__note">售 ¥52</span></span></div>
+                    <div class="slot__stock"><span><b>3</b> / 20 份</span><span>剩 15%</span></div>
+                    <div class="bar bar--warn"><i style="width:15%"></i></div>
+                  </div>
+                  <div class="slot slot--locked">
+                    <div class="slot__top"><span class="slot__pos">主餐 3</span><span class="pill pill--line">未解锁</span></div>
+                    <div class="slot__dish"><span class="thumb thumb--lg thumb--mono">锁</span><span><strong>餐厅 Lv.30 解锁</strong><span class="slot__note">解锁后容量 24 份</span></span></div>
+                    <div class="slot__stock"><span>暂无菜品</span><span></span></div>
+                    <div class="bar bar--thin"><i style="width:0"></i></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="slot-group">
+                <span class="slot-group__label">配餐</span>
+                <div class="slots">
+                  <div class="slot">
+                    <div class="slot__top"><span class="slot__pos">配餐 1</span><span class="slot__note">售 ¥8</span></div>
+                    <div class="slot__dish"><span class="thumb thumb--lg thumb--green">米</span><span><strong>米饭</strong><span class="slot__note">今日已售 41 份</span></span></div>
+                    <div class="slot__stock"><span><b>18</b> / 30 份</span><span>剩 60%</span></div>
+                    <div class="bar"><i style="width:60%"></i></div>
+                  </div>
+                  <div class="slot slot--out">
+                    <div class="slot__top"><span class="slot__pos">配餐 2</span><span class="pill">售罄</span></div>
+                    <div class="slot__dish"><span class="thumb thumb--lg thumb--mono">酸</span><span><strong>酸梅汤</strong><span class="slot__note">售 ¥12</span></span></div>
+                    <div class="slot__stock"><span><b>0</b> / 24 份</span><span>停止接单</span></div>
+                    <div class="bar bar--thin"><i style="width:0"></i></div>
+                  </div>
+                  <div class="slot slot--locked">
+                    <div class="slot__top"><span class="slot__pos">配餐 3</span><span class="pill pill--line">未解锁</span></div>
+                    <div class="slot__dish"><span class="thumb thumb--lg thumb--mono">锁</span><span><strong>餐厅 Lv.40 解锁</strong><span class="slot__note">解锁后容量 28 份</span></span></div>
+                    <div class="slot__stock"><span>暂无菜品</span><span></span></div>
+                    <div class="bar bar--thin"><i style="width:0"></i></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="panel">
+              <div class="panel__head">
+                <h2>在座 6 单</h2>
+                <span class="pill pill--accent">3 到点</span>
+              </div>
+              <div class="rows">
+                <div class="row row--ready">
+                  <span class="row__time">03:12</span>
+                  <div class="row__main"><strong>3 号桌 · 麻婆豆腐 + 米饭</strong><div class="row__meta">已到点 · 收益未结算</div></div>
+                </div>
+                <div class="row row--ready">
+                  <span class="row__time">01:48</span>
+                  <div class="row__main"><strong>7 号桌 · 宫保鸡丁 + 酸梅汤</strong><div class="row__meta">已到点 · 收益未结算</div></div>
+                </div>
+                <div class="row row--ready">
+                  <span class="row__time">00:36</span>
+                  <div class="row__main"><strong>2 号桌 · 水煮牛肉 + 米饭</strong><div class="row__meta">已到点 · 收益未结算</div></div>
+                </div>
+                <div class="row">
+                  <span class="row__time">06:20</span>
+                  <div class="row__main"><strong>5 号桌 · 回锅肉 + 米饭</strong><div class="row__meta">还有 4 单在 6 分钟内到点</div></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel__head"><h2>离线与预测</h2></div>
+              <dl>
+                <div class="kv"><dt>离线收益（未领）</dt><dd>2,860</dd></div>
+                <div class="kv"><dt>离线时长</dt><dd>3 小时 12 分</dd></div>
+                <div class="kv"><dt>今日预测</dt><dd>5,400 · 21 客</dd></div>
+              </dl>
+              <button class="btn" type="button" style="width:100%;margin-top:16px">领离线收益</button>
+            </section>
+
+            <section class="panel">
+              <div class="panel__head"><h2>生效中</h2></div>
+              <div class="rows">
+                <div class="row"><span class="dot dot--warn"></span><div class="row__main"><strong>招牌菜加成 +12%</strong><div class="row__meta">到 21:00 失效</div></div></div>
+                <div class="row"><span class="dot"></span><div class="row__main"><strong>雇员熟练 +8%</strong><div class="row__meta">全程有效</div></div></div>
+                <div class="row"><span class="dot dot--danger"></span><div class="row__main"><strong>2 位好友在学我的菜</strong><div class="row__meta">1 位已达曝光阈值</div></div></div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div style="margin-top:24px;display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap">
+          <div class="pills">
+            <span class="pill">我在学 3</span>
+            <span class="pill pill--warn">可召回 1</span>
+            <span class="pill pill--warn">待交学费 1</span>
+            <span class="pill">别人在学我 2</span>
+            <span class="pill pill--danger">可曝光 1</span>
+            <span class="pill pill--line">今日学费 1,200 / 5,000</span>
+          </div>
+          <div class="pills">
+            <button class="btn btn--sm" type="button" data-go="p04">去偷学</button>
+            <button class="btn btn--sm" type="button" data-go="p08">任务可领 2</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ P02 营业 ══ -->
+      <section class="page" id="p02">
+        <div class="page__head">
+          <div>
+            <h1 class="page__title">营业</h1>
+            <p class="page__desc">会过期的先拿，能变现的顺手拿，要花成本的放最后。每个按钮旁边写着代价。</p>
+          </div>
+          <div class="pills">
+            <span class="pill pill--accent">4 条待办</span>
+            <span class="pill pill--line">登录中，每 15 秒自动刷新</span>
+          </div>
+        </div>
+
+        <section class="panel">
+          <div class="panel__head"><div><h2>待办</h2><p class="panel__sub">按收益是否会作废排序</p></div></div>
+
+          <div class="todo-group">
+            <div class="todo-group__label"><span class="dot dot--accent"></span>会过期</div>
+            <div class="todo todo--hot">
+              <div>
+                <strong>结算 3 单到点订单</strong>
+                <div class="todo__meta"><span class="todo__gain">+4,180 金币 · +260 经验</span><span>40 分钟后顾客离席，收益作废</span></div>
+              </div>
+              <div class="todo__acts"><button class="btn btn--primary" type="button" data-do="结算">结算</button></div>
+            </div>
+          </div>
+
+          <div class="todo-group">
+            <div class="todo-group__label"><span class="dot"></span>可立即变现</div>
+            <div class="todo todo--hot">
+              <div>
+                <strong>领离线收益</strong>
+                <div class="todo__meta"><span class="todo__gain">+2,860 金币</span><span>19 位顾客 · 离线 3 小时 12 分</span></div>
+              </div>
+              <div class="todo__acts"><button class="btn" type="button" data-do="领取">领取</button></div>
+            </div>
+            <div class="todo">
+              <div>
+                <strong>清 2 处垃圾</strong>
+                <div class="todo__meta"><span class="todo__gain">+40 爆单积分</span><span>不清会降低翻台速度</span></div>
+              </div>
+              <div class="todo__acts"><button class="btn" type="button" data-do="清理">清理</button></div>
+            </div>
+            <div class="todo">
+              <div>
+                <strong>领 5 位雇员的工资</strong>
+                <div class="todo__meta"><span class="todo__gain">+9,600 金币</span><span>未领时不能调岗</span></div>
+              </div>
+              <div class="todo__acts"><button class="btn" type="button" data-do="领取">领取</button></div>
+            </div>
+          </div>
+
+          <div class="todo-group">
+            <div class="todo-group__label"><span class="dot dot--warn"></span>要花成本</div>
+            <div class="todo todo--cost">
+              <div>
+                <strong>补满 2 个槽位</strong>
+                <div class="todo__meta"><span class="todo__cost">耗 36 份食材</span><span>宫保鸡丁 17 份 · 酸梅汤 24 份</span></div>
+              </div>
+              <div class="todo__acts"><button class="btn" type="button" data-modal="restock">补满</button></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head">
+            <div><h2>补货</h2><p class="panel__sub">只有已解锁、已上架且剩余少于容量的槽位能补</p></div>
+            <button class="btn btn--sm" type="button" data-modal="restock">全部补满</button>
+          </div>
+          <div class="table__wrap">
+            <table class="table table--flat">
+              <thead><tr><th>槽位</th><th>菜品</th><th class="num">剩余 / 容量</th><th style="width:180px">库存</th><th class="num">售价</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td>主餐 1</td>
+                  <td><div class="name"><span class="thumb">麻</span><span><strong>麻婆豆腐</strong><span class="sub">单份 46 金币 · 12 分钟</span></span></div></td>
+                  <td class="num">12 / 20</td>
+                  <td><div class="bar"><i style="width:60%"></i></div></td>
+                  <td class="num">¥46</td>
+                  <td><button class="btn btn--sm" type="button" data-do="补货">补货</button></td>
+                </tr>
+                <tr>
+                  <td>主餐 2</td>
+                  <td><div class="name"><span class="thumb">宫</span><span><strong>宫保鸡丁</strong><span class="sub">单份 52 金币 · 14 分钟</span></span></div></td>
+                  <td class="num">3 / 20</td>
+                  <td><div class="bar bar--warn"><i style="width:15%"></i></div></td>
+                  <td class="num">¥52</td>
+                  <td><button class="btn btn--sm" type="button" data-do="补货">补货</button></td>
+                </tr>
+                <tr>
+                  <td>主餐 3</td>
+                  <td><div class="name"><span class="thumb thumb--mono">锁</span><span><strong>未解锁</strong><span class="sub">餐厅 Lv.30 解锁</span></span></div></td>
+                  <td class="num">—</td>
+                  <td><div class="bar bar--thin"><i style="width:0"></i></div></td>
+                  <td class="num">—</td>
+                  <td><button class="btn btn--sm" type="button" disabled>补货</button></td>
+                </tr>
+                <tr>
+                  <td>配餐 1</td>
+                  <td><div class="name"><span class="thumb thumb--green">米</span><span><strong>米饭</strong><span class="sub">单份 8 金币 · 4 分钟</span></span></div></td>
+                  <td class="num">18 / 30</td>
+                  <td><div class="bar"><i style="width:60%"></i></div></td>
+                  <td class="num">¥8</td>
+                  <td><button class="btn btn--sm" type="button" data-do="补货">补货</button></td>
+                </tr>
+                <tr>
+                  <td>配餐 2</td>
+                  <td><div class="name"><span class="thumb thumb--mono">酸</span><span><strong>酸梅汤</strong><span class="sub">单份 12 金币 · 5 分钟</span></span></div></td>
+                  <td class="num">0 / 24</td>
+                  <td><div class="bar bar--thin"><i style="width:0"></i></div></td>
+                  <td class="num">¥12</td>
+                  <td><button class="btn btn--sm" type="button" data-do="补货">补货</button></td>
+                </tr>
+                <tr>
+                  <td>配餐 3</td>
+                  <td><div class="name"><span class="thumb thumb--mono">锁</span><span><strong>未解锁</strong><span class="sub">餐厅 Lv.40 解锁</span></span></div></td>
+                  <td class="num">—</td>
+                  <td><div class="bar bar--thin"><i style="width:0"></i></div></td>
+                  <td class="num">—</td>
+                  <td><button class="btn btn--sm" type="button" disabled>补货</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head">
+            <div><h2>在座与到点</h2><p class="panel__sub">到点后点结算才入账，主餐与配餐各扣对应槽位</p></div>
+            <span class="pill pill--accent">3 单可结算</span>
+          </div>
+          <div class="table__wrap">
+            <table class="table table--flat">
+              <thead><tr><th>桌号</th><th>主餐</th><th>配餐</th><th class="num">到点时间</th><th>状态</th></tr></thead>
+              <tbody>
+                <tr><td>3 号桌</td><td>麻婆豆腐</td><td>米饭</td><td class="num">03:12</td><td><span class="pill pill--accent">到点</span></td></tr>
+                <tr><td>7 号桌</td><td>宫保鸡丁</td><td>酸梅汤</td><td class="num">01:48</td><td><span class="pill pill--accent">到点</span></td></tr>
+                <tr><td>2 号桌</td><td>水煮牛肉</td><td>米饭</td><td class="num">00:36</td><td><span class="pill pill--accent">到点</span></td></tr>
+                <tr><td>5 号桌</td><td>回锅肉</td><td>米饭</td><td class="num">06:20</td><td><span class="pill">用餐中</span></td></tr>
+                <tr><td>8 号桌</td><td>夫妻肺片</td><td>米饭</td><td class="num">09:04</td><td><span class="pill">用餐中</span></td></tr>
+                <tr><td>1 号桌</td><td>水煮牛肉</td><td>酸梅汤</td><td class="num">11:37</td><td><span class="pill">用餐中</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- ══ P03 好友 ══ -->
+      <section class="page" id="p03">
+        <div class="page__head">
+          <div>
+            <h1 class="page__title">好友</h1>
+            <p class="page__desc">只列能吃到的餐厅。可学菜数按当前菜系算，跨菜系也能学但学费更高。</p>
+          </div>
+          <div class="pills">
+            <span class="pill pill--line">10 位好友已同步</span>
+            <button class="btn btn--sm" type="button">同步好友</button>
+          </div>
+        </div>
+
+        <div class="friend-grid">
+          <div class="friend">
+            <div class="friend__top"><span class="thumb">陈</span><span><span class="friend__name">老陈的排档</span><span class="friend__store">Lv.38 · 川菜 · 8 位顾客在座</span></span></div>
+            <div class="friend__meta"><span class="pill pill--brand">可学 4 道</span><span class="pill">同菜系</span></div>
+            <div class="friend__acts"><span class="friend__gain">预计省 <b>320</b> 金币</span><button class="btn btn--sm" type="button" data-go="p04">派学</button></div>
+          </div>
+          <div class="friend">
+            <div class="friend__top"><span class="thumb">山</span><span><span class="friend__name">山城小馆</span><span class="friend__store">Lv.51 · 川菜 · 12 位顾客在座</span></span></div>
+            <div class="friend__meta"><span class="pill pill--brand">可学 2 道</span><span class="pill">同菜系</span></div>
+            <div class="friend__acts"><span class="friend__gain">预计省 <b>180</b> 金币</span><button class="btn btn--sm" type="button" data-go="p04">派学</button></div>
+          </div>
+          <div class="friend">
+            <div class="friend__top"><span class="thumb">巷</span><span><span class="friend__name">巷口面馆</span><span class="friend__store">Lv.29 · 苏菜 · 5 位顾客在座</span></span></div>
+            <div class="friend__meta"><span class="pill pill--brand">可学 5 道</span><span class="pill pill--warn">跨菜系</span></div>
+            <div class="friend__acts"><span class="friend__gain">预计省 <b>145</b> 金币</span><button class="btn btn--sm" type="button" data-go="p04">派学</button></div>
+          </div>
+          <div class="friend">
+            <div class="friend__top"><span class="thumb">良</span><span><span class="friend__name">阿良私房菜</span><span class="friend__store">Lv.44 · 粤菜 · 6 位顾客在座</span></span></div>
+            <div class="friend__meta"><span class="pill pill--brand">可学 3 道</span><span class="pill pill--warn">跨菜系</span></div>
+            <div class="friend__acts"><span class="friend__gain">预计省 <b>210</b> 金币</span><button class="btn btn--sm" type="button" data-go="p04">派学</button></div>
+          </div>
+          <div class="friend">
+            <div class="friend__top"><span class="thumb">半</span><span><span class="friend__name">半亩食堂</span><span class="friend__store">Lv.33 · 湘菜 · 3 位顾客在座</span></span></div>
+            <div class="friend__meta"><span class="pill pill--brand">可学 1 道</span><span class="pill pill--warn">跨菜系</span></div>
+            <div class="friend__acts"><span class="friend__gain">预计省 <b>60</b> 金币</span><button class="btn btn--sm" type="button" data-go="p04">派学</button></div>
+          </div>
+          <div class="friend">
+            <div class="friend__top"><span class="thumb thumb--mono">周</span><span><span class="friend__name">老周夜宵</span><span class="friend__store">Lv.27 · 鲁菜 · 2 位顾客在座</span></span></div>
+            <div class="friend__meta"><span class="pill">暂无可学</span><span class="pill pill--line">对方在学名额已满</span></div>
+            <div class="friend__acts"><span class="friend__gain">30 分钟后重试</span><button class="btn btn--sm" type="button" disabled>派学</button></div>
+          </div>
+        </div>
+
+        <section class="panel" style="margin-top:24px">
+          <div class="panel__head"><div><h2>同步与冷却</h2><p class="panel__sub">派学失败的好友会进入 30 分钟冷却，避免反复打无权限的餐厅</p></div></div>
+          <div class="rows">
+            <div class="row"><span class="dot dot--warn"></span><div class="row__main"><strong>老周夜宵 在冷却中</strong><div class="row__meta">上次失败 12:04 · 剩余 18 分钟</div></div></div>
+            <div class="row"><span class="dot"></span><div class="row__main"><strong>上次同步 14 分钟前</strong><div class="row__meta">缓存来自 Worker，只读不发协议</div></div></div>
+          </div>
+        </section>
+      </section>
+
+      <!-- ══ P04 偷学 ══ -->
+      <section class="page" id="p04">
+        <div class="page__head">
+          <div>
+            <h1 class="page__title">偷学</h1>
+            <p class="page__desc">三段固定顺序：先看我在学（到点该召回），再看别人在学我（该曝光），最后才是派学。花学费的动作永远在最后。</p>
+          </div>
+          <div class="pills">
+            <span class="pill pill--warn">可召回 1</span>
+            <span class="pill pill--warn">待交学费 1</span>
+            <span class="pill pill--danger">可曝光 1</span>
+          </div>
+        </div>
+
+        <section class="panel">
+          <div class="panel__head">
+            <div><h2>我在学 3</h2><p class="panel__sub">学满或到点后召回，召回时结算熟练度与学费</p></div>
+            <span class="pill pill--line">今日学费 1,200 / 5,000</span>
+          </div>
+          <div class="table__wrap">
+            <table class="table table--flat">
+              <thead><tr><th>菜品</th><th>在哪学</th><th style="width:180px">进度</th><th class="num">结束时间</th><th class="num">学费</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="name"><span class="thumb">樟</span><span><strong>樟茶鸭</strong><span class="sub">熟练度 +18 · 待交学费</span></span></div></td>
+                  <td>老陈的排档</td>
+                  <td><div class="bar"><i style="width:100%"></i></div><span class="sub" style="margin-top:4px">已学满</span></td>
+                  <td class="num">已到点</td>
+                  <td class="num">280</td>
+                  <td><button class="btn btn--sm btn--primary" type="button" data-do="召回">召回</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb">开</span><span><strong>开水白菜</strong><span class="sub">熟练度 +12</span></span></div></td>
+                  <td>山城小馆</td>
+                  <td><div class="bar"><i style="width:62%"></i></div><span class="sub" style="margin-top:4px">62%</span></td>
+                  <td class="num">3 小时 20 分</td>
+                  <td class="num">320</td>
+                  <td><button class="btn btn--sm" type="button" disabled>进行中</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb">东</span><span><strong>东坡肉</strong><span class="sub">熟练度 +9</span></span></div></td>
+                  <td>巷口面馆</td>
+                  <td><div class="bar"><i style="width:34%"></i></div><span class="sub" style="margin-top:4px">34%</span></td>
+                  <td class="num">8 小时 05 分</td>
+                  <td class="num">180</td>
+                  <td><button class="btn btn--sm" type="button" disabled>进行中</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head">
+            <div><h2>别人在学我 2</h2><p class="panel__sub">学到曝光阈值后可以曝光，曝光会中断对方并保住自己的熟练度</p></div>
+            <span class="pill pill--danger">1 位达阈值</span>
+          </div>
+          <div class="table__wrap">
+            <table class="table table--flat">
+              <thead><tr><th>我的菜品</th><th>谁在学</th><th style="width:180px">进度</th><th class="num">曝光阈值</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="name"><span class="thumb">宫</span><span><strong>宫保鸡丁</strong><span class="sub">熟练度 180 / 240</span></span></div></td>
+                  <td>阿良私房菜</td>
+                  <td><div class="bar bar--warn"><i style="width:92%"></i></div><span class="sub" style="margin-top:4px">92% · 已超 80%</span></td>
+                  <td class="num">80%</td>
+                  <td><button class="btn btn--sm btn--danger" type="button" data-modal="expose">曝光</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb">麻</span><span><strong>麻婆豆腐</strong><span class="sub">熟练度 240 / 240</span></span></div></td>
+                  <td>半亩食堂</td>
+                  <td><div class="bar"><i style="width:78%"></i></div><span class="sub" style="margin-top:4px">78% · 还差 2%</span></td>
+                  <td class="num">80%</td>
+                  <td><button class="btn btn--sm" type="button" disabled>未达阈值</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head">
+            <div><h2>派学</h2><p class="panel__sub">选好友 → 选菜 → 确认学费。学费上限在弹窗里写清，确认前不会扣</p></div>
+            <span class="pill pill--line">同菜系学费更低</span>
+          </div>
+          <div class="pills" style="margin-bottom:16px">
+            <button class="btn btn--sm" type="button" style="border-color:var(--brand);color:var(--brand);background:var(--brand-soft)">老陈的排档</button>
+            <button class="btn btn--sm" type="button">山城小馆</button>
+            <button class="btn btn--sm" type="button">巷口面馆</button>
+            <button class="btn btn--sm" type="button">阿良私房菜</button>
+            <button class="btn btn--sm" type="button">半亩食堂</button>
+          </div>
+          <div class="table__wrap">
+            <table class="table table--flat">
+              <thead><tr><th>可学的菜</th><th>菜系</th><th class="num">当前熟练度</th><th class="num">可学到</th><th class="num">学费上限</th><th class="num">时长</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="name"><span class="thumb">水</span><span><strong>水煮牛肉</strong><span class="sub">省下 160 金币自学成本</span></span></div></td>
+                  <td><span class="pill pill--brand">同菜系</span></td>
+                  <td class="num">0 / 240</td>
+                  <td class="num">+42</td>
+                  <td class="num">420</td>
+                  <td class="num">6 小时</td>
+                  <td><button class="btn btn--sm" type="button" data-modal="study">派学</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb">夫</span><span><strong>夫妻肺片</strong><span class="sub">省下 120 金币自学成本</span></span></div></td>
+                  <td><span class="pill pill--brand">同菜系</span></td>
+                  <td class="num">30 / 240</td>
+                  <td class="num">+28</td>
+                  <td class="num">260</td>
+                  <td class="num">4 小时</td>
+                  <td><button class="btn btn--sm" type="button" data-modal="study">派学</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb">鱼</span><span><strong>鱼香肉丝</strong><span class="sub">省下 90 金币自学成本</span></span></div></td>
+                  <td><span class="pill pill--brand">同菜系</span></td>
+                  <td class="num">120 / 240</td>
+                  <td class="num">+16</td>
+                  <td class="num">160</td>
+                  <td class="num">2 小时</td>
+                  <td><button class="btn btn--sm" type="button" data-modal="study">派学</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb">白</span><span><strong>白切鸡</strong><span class="sub">省下 60 金币自学成本</span></span></div></td>
+                  <td><span class="pill pill--warn">跨菜系</span></td>
+                  <td class="num">0 / 240</td>
+                  <td class="num">+18</td>
+                  <td class="num">380</td>
+                  <td class="num">7 小时</td>
+                  <td><button class="btn btn--sm" type="button" data-modal="study">派学</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- ══ P05 菜谱 ══ -->
+      <section class="page" id="p05">
+        <div class="page__head">
+          <div>
+            <h1 class="page__title">菜谱</h1>
+            <p class="page__desc">450 道全在配置里，有进度的是你碰过的。先筛「可研发」，再按菜系一列看下去。</p>
+          </div>
+          <div class="pills">
+            <input class="search" type="text" placeholder="搜菜名或菜系" value="">
+            <div class="seg">
+              <button class="is-on" type="button">可研发</button>
+              <button type="button">研发中</button>
+              <button type="button">已学会</button>
+              <button type="button">全部</button>
+            </div>
+          </div>
+        </div>
+
+        <dl class="stat-strip" style="margin-bottom:24px">
+          <div><dt>配置总数</dt><dd>450<small>道</small></dd></div>
+          <div><dt>已学会</dt><dd>87<small>道</small></dd></div>
+          <div><dt>研发中</dt><dd>2<small>道</small></dd></div>
+          <div><dt>可研发</dt><dd style="color:var(--accent)">14<small>道</small></dd></div>
+        </dl>
+
+        <div class="page-split">
+          <section class="panel" style="padding:16px">
+            <div class="panel__head" style="margin-bottom:8px"><h2 style="font-size:13px;color:var(--ink3);font-weight:500">菜系</h2></div>
+            <div class="cuisine-col">
+              <button class="cuisine is-active" type="button"><span>川菜</span><span class="cuisine__n">32/58</span></button>
+              <button class="cuisine" type="button"><span>粤菜</span><span class="cuisine__n">18/62</span></button>
+              <button class="cuisine" type="button"><span>鲁菜</span><span class="cuisine__n">11/54</span></button>
+              <button class="cuisine" type="button"><span>苏菜</span><span class="cuisine__n">9/51</span></button>
+              <button class="cuisine" type="button"><span>浙菜</span><span class="cuisine__n">7/49</span></button>
+              <button class="cuisine" type="button"><span>闽菜</span><span class="cuisine__n">4/46</span></button>
+              <button class="cuisine" type="button"><span>湘菜</span><span class="cuisine__n">6/48</span></button>
+              <button class="cuisine" type="button"><span>徽菜</span><span class="cuisine__n">0/42</span></button>
+              <button class="cuisine" type="button"><span>通用配餐</span><span class="cuisine__n">0/40</span></button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel__head">
+              <div><h2>川菜 · 可研发 14 道</h2><p class="panel__sub">熟练度满 240 算学会，研发需要按配方消耗食材</p></div>
+              <span class="pill pill--line">按解锁等级排序</span>
+            </div>
+            <div class="table__wrap">
+              <table class="table table--flat">
+                <thead><tr><th>菜品</th><th class="num">熟练度</th><th class="num">单份售价</th><th class="num">烹饪时长</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><div class="name"><span class="thumb">开</span><span><strong>开水白菜</strong><span class="sub">在学 · 山城小馆</span></span></div></td>
+                    <td class="num">148 / 240</td>
+                    <td class="num">¥88</td>
+                    <td class="num">22 分钟</td>
+                    <td><span class="pill pill--warn">偷学中 62%</span></td>
+                    <td><button class="btn btn--sm" type="button" disabled>研发</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="name"><span class="thumb">水</span><span><strong>水煮牛肉</strong><span class="sub">配方已齐 5 / 5</span></span></div></td>
+                    <td class="num">0 / 240</td>
+                    <td class="num">¥76</td>
+                    <td class="num">18 分钟</td>
+                    <td><span class="pill pill--brand">可研发</span></td>
+                    <td><button class="btn btn--sm btn--primary" type="button" data-modal="research">研发</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="name"><span class="thumb">夫</span><span><strong>夫妻肺片</strong><span class="sub">配方已齐 4 / 5</span></span></div></td>
+                    <td class="num">30 / 240</td>
+                    <td class="num">¥64</td>
+                    <td class="num">16 分钟</td>
+                    <td><span class="pill pill--warn">缺 豆瓣酱</span></td>
+                    <td><button class="btn btn--sm" type="button" data-modal="research">试做</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="name"><span class="thumb">鱼</span><span><strong>鱼香肉丝</strong><span class="sub">配方已齐 5 / 5</span></span></div></td>
+                    <td class="num">120 / 240</td>
+                    <td class="num">¥58</td>
+                    <td class="num">12 分钟</td>
+                    <td><span class="pill pill--brand">可研发</span></td>
+                    <td><button class="btn btn--sm" type="button" data-modal="research">研发</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="name"><span class="thumb">回</span><span><strong>回锅肉</strong><span class="sub">已学会 · 当前在架</span></span></div></td>
+                    <td class="num">240 / 240</td>
+                    <td class="num">¥62</td>
+                    <td class="num">14 分钟</td>
+                    <td><span class="pill">已学会</span></td>
+                    <td><button class="btn btn--sm" type="button" data-go="p02">补货</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="name"><span class="thumb thumb--mono">锁</span><span><strong>毛血旺</strong><span class="sub">配方未知</span></span></div></td>
+                    <td class="num">—</td>
+                    <td class="num">¥94</td>
+                    <td class="num">26 分钟</td>
+                    <td><span class="pill pill--line">Lv.48 解锁</span></td>
+                    <td><button class="btn btn--sm" type="button" disabled>研发</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div id="recipe-empty" class="empty" style="display:none">
+              <strong>这个筛选下没有菜</strong>
+              <p>当前条件：川菜 · 已学会 · 关键词「酸汤」。换个菜系或清掉关键词。</p>
+              <button class="btn" type="button" onclick="document.getElementById('recipe-empty').style.display='none'">清空筛选</button>
+            </div>
+            <div class="pills" style="margin-top:16px">
+              <button class="btn btn--sm btn--ghost" type="button" onclick="document.getElementById('recipe-empty').style.display='flex'">演示：筛选无结果</button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ══ P06 雇员 ══ -->
+      <section class="page" id="p06">
+        <div class="page__head">
+          <div>
+            <h1 class="page__title">雇员</h1>
+            <p class="page__desc">在岗 5 / 8。工资不领不能调岗，招人前先看岗位空缺。</p>
+          </div>
+          <div class="pills">
+            <span class="pill pill--warn">待领工资 9,600</span>
+            <button class="btn btn--sm btn--primary" type="button" data-do="领取工资">领全部工资</button>
+          </div>
+        </div>
+
+        <dl class="stat-strip" style="margin-bottom:24px">
+          <div><dt>在岗</dt><dd>5<small>/ 8</small></dd></div>
+          <div><dt>总时薪</dt><dd>1,240<small>金币</small></dd></div>
+          <div><dt>待领工资</dt><dd style="color:var(--warn)">9,600</dd></div>
+          <div><dt>岗位空缺</dt><dd>3<small>个</small></dd></div>
+        </dl>
+
+        <section class="panel">
+          <div class="panel__head"><div><h2>在岗</h2><p class="panel__sub">任期到了会自动离岗，续约要重新招聘</p></div></div>
+          <div class="table__wrap">
+            <table class="table table--flat">
+              <thead><tr><th>雇员</th><th>岗位</th><th class="num">时薪</th><th class="num">任期至</th><th>加成</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="name"><span class="thumb thumb--green">许</span><span><strong>许川</strong><span class="sub">川菜师傅 · 已雇 6 天</span></span></div></td>
+                  <td>灶台</td><td class="num">320</td><td class="num">12-31 18:00</td>
+                  <td><span class="pill pill--brand">出餐速度 +8%</span></td>
+                  <td><button class="btn btn--sm" type="button">调岗</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb thumb--green">林</span><span><strong>林巧</strong><span class="sub">配餐员 · 已雇 4 天</span></span></div></td>
+                  <td>配餐</td><td class="num">240</td><td class="num">12-30 09:00</td>
+                  <td><span class="pill pill--brand">配餐上限 +4</span></td>
+                  <td><button class="btn btn--sm" type="button">调岗</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb thumb--green">周</span><span><strong>周淮</strong><span class="sub">跑堂 · 已雇 9 天</span></span></div></td>
+                  <td>跑堂</td><td class="num">200</td><td class="num">12-29 21:00</td>
+                  <td><span class="pill pill--brand">翻台 +6%</span></td>
+                  <td><button class="btn btn--sm" type="button">调岗</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb thumb--green">陆</span><span><strong>陆茵</strong><span class="sub">收银 · 已雇 2 天</span></span></div></td>
+                  <td>收银</td><td class="num">180</td><td class="num">12-30 14:00</td>
+                  <td><span class="pill">金币 +3%</span></td>
+                  <td><button class="btn btn--sm" type="button">调岗</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb thumb--green">何</span><span><strong>何顺</strong><span class="sub">采购 · 已雇 1 天</span></span></div></td>
+                  <td>采购</td><td class="num">300</td><td class="num">12-31 08:00</td>
+                  <td><span class="pill">食材消耗 -4%</span></td>
+                  <td><button class="btn btn--sm" type="button">调岗</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head">
+            <div><h2>候选雇员 3</h2><p class="panel__sub">每天刷新一次，雇了会占用在岗名额</p></div>
+            <span class="pill pill--line">今日 06:00 刷新</span>
+          </div>
+          <div class="table__wrap">
+            <table class="table table--flat">
+              <thead><tr><th>候选人</th><th>岗位</th><th>档位</th><th class="num">雇佣代价</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="name"><span class="thumb thumb--mono">沈</span><span><strong>沈禾</strong><span class="sub">擅长川菜，出餐速度加成高</span></span></div></td>
+                  <td>灶台</td><td><span class="pill pill--brand">上品</span></td>
+                  <td class="num">12,000</td>
+                  <td><button class="btn btn--sm" type="button" data-modal="hire">雇用</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb thumb--mono">唐</span><span><strong>唐棠</strong><span class="sub">配餐上限加成，适合配餐槽位多的店</span></span></div></td>
+                  <td>配餐</td><td><span class="pill">中品</span></td>
+                  <td class="num">6,400</td>
+                  <td><button class="btn btn--sm" type="button" data-modal="hire">雇用</button></td>
+                </tr>
+                <tr>
+                  <td><div class="name"><span class="thumb thumb--mono">郭</span><span><strong>郭盛</strong><span class="sub">翻台加成，客流高峰更划算</span></span></div></td>
+                  <td>跑堂</td><td><span class="pill">中品</span></td>
+                  <td class="num">5,200</td>
+                  <td><button class="btn btn--sm" type="button" data-modal="hire">雇用</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- ══ P07 装修 ══ -->
+      <section class="page" id="p07">
+        <div class="page__head">
+          <div>
+            <h1 class="page__title">装修</h1>
+            <p class="page__desc">评分决定装修等级，等级决定能扩建到几级。家具按类型有上限，超了就摆不下。</p>
+          </div>
+          <div class="pills">
+            <span class="pill pill--brand">评分 1,860</span>
+            <span class="pill pill--line">装修等级 12</span>
+          </div>
+        </div>
+
+        <dl class="stat-strip" style="margin-bottom:24px">
+          <div><dt>装修评分</dt><dd>1,860<small>/ 2,000</small></dd></div>
+          <div><dt>家具总数</dt><dd>46<small>/ 72</small></dd></div>
+          <div><dt>当前布局</dt><dd style="font-size:16px;font-family:var(--font)">临街小馆<small>24 件</small></dd></div>
+          <div><dt>下一级扩建</dt><dd style="font-size:16px;font-family:var(--font)">8,400<small>金币</small></dd></div>
+        </dl>
+
+        <div class="grid-main">
+          <section class="panel">
+            <div class="panel__head">
+              <div><h2>家具库存</h2><p class="panel__sub">按类型统计件数，接近上限时先扩家具位再买</p></div>
+              <span class="pill pill--line">共 46 件</span>
+            </div>
+            <div class="type-bars">
+              <div class="type-bar"><span>桌椅</span><div class="bar"><i style="width:58%"></i></div><span class="type-bar__n">14 / 24</span></div>
+              <div class="type-bar"><span>灶台设备</span><div class="bar"><i style="width:75%"></i></div><span class="type-bar__n">6 / 8</span></div>
+              <div class="type-bar"><span>装饰摆件</span><div class="bar bar--warn"><i style="width:95%"></i></div><span class="type-bar__n">19 / 20</span></div>
+              <div class="type-bar"><span>墙面</span><div class="bar"><i style="width:42%"></i></div><span class="type-bar__n">5 / 12</span></div>
+              <div class="type-bar"><span>灯光</span><div class="bar"><i style="width:25%"></i></div><span class="type-bar__n">2 / 8</span></div>
+            </div>
+            <div class="legend" style="margin-top:24px">
+              <span><span class="dot dot--warn"></span>装饰摆件快满，再买要先进扩建</span>
+            </div>
+          </section>
+
+          <div class="stack">
+            <section class="panel">
+              <div class="panel__head"><h2>扩建</h2></div>
+              <dl>
+                <div class="kv"><dt>当前等级</dt><dd>Lv.12</dd></div>
+                <div class="kv"><dt>升到 Lv.13 需要</dt><dd>8,400 金币</dd></div>
+                <div class="kv"><dt>材料</dt><dd>木板 ×12</dd></div>
+                <div class="kv"><dt>评分门槛</dt><dd>1,900</dd></div>
+              </dl>
+              <p class="caption" style="margin-top:8px">还差 40 分，先添一件装饰摆件最省</p>
+              <button class="btn" type="button" style="width:100%;margin-top:16px" disabled>扩建（评分不足）</button>
+            </section>
+            <section class="panel">
+              <div class="panel__head"><h2>布局方案 3</h2></div>
+              <div class="rows">
+                <div class="row"><span class="dot"></span><div class="row__main"><strong>临街小馆</strong><div class="row__meta">24 件 · 评分 1,860 · 使用中</div></div><span class="pill pill--brand">当前</span></div>
+                <div class="row"><span class="dot" style="background:var(--line2)"></span><div class="row__main"><strong>深夜食堂</strong><div class="row__meta">31 件 · 评分 1,720</div></div><button class="btn btn--sm" type="button">切换</button></div>
+                <div class="row"><span class="dot" style="background:var(--line2)"></span><div class="row__main"><strong>包间布局</strong><div class="row__meta">18 件 · 评分 1,240 · 未解锁</div></div><button class="btn btn--sm" type="button" disabled>切换</button></div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <section class="panel">
+          <details>
+            <summary style="cursor:pointer;font:600 16px/1.4 var(--font);color:var(--ink)">家具图鉴 72 件（点开看全部皮肤）</summary>
+            <p class="panel__sub" style="margin-top:8px">每件家具的皮肤都能单独摆，颜色不同评分相同。已拥有的皮肤标绿。</p>
+            <div class="catalog-grid" style="margin-top:16px">
+              <div class="catalog-item">
+                <div class="slot__top"><span class="slot__pos">桌椅</span><span class="pill pill--line">评分 24</span></div>
+                <strong style="font:600 13px/1.4 var(--font)">八仙桌</strong>
+                <div class="skin-grid">
+                  <span class="skin skin--owned">01</span><span class="skin skin--owned">02</span><span class="skin">03</span><span class="skin">04</span><span class="skin">05</span><span class="skin">06</span>
+                </div>
+                <span class="caption">已有 2 / 6 款皮肤 · 共 3 件</span>
+              </div>
+              <div class="catalog-item">
+                <div class="slot__top"><span class="slot__pos">灶台设备</span><span class="pill pill--line">评分 32</span></div>
+                <strong style="font:600 13px/1.4 var(--font)">双孔灶</strong>
+                <div class="skin-grid">
+                  <span class="skin skin--owned">01</span><span class="skin">02</span><span class="skin">03</span><span class="skin">04</span>
+                </div>
+                <span class="caption">已有 1 / 4 款皮肤 · 共 1 件</span>
+              </div>
+              <div class="catalog-item">
+                <div class="slot__top"><span class="slot__pos">装饰摆件</span><span class="pill pill--line">评分 18</span></div>
+                <strong style="font:600 13px/1.4 var(--font)">青瓷花瓶</strong>
+                <div class="skin-grid">
+                  <span class="skin skin--owned">01</span><span class="skin skin--owned">02</span><span class="skin skin--owned">03</span><span class="skin">04</span><span class="skin">05</span><span class="skin">06</span><span class="skin">07</span><span class="skin">08</span>
+                </div>
+                <span class="caption">已有 3 / 8 款皮肤 · 共 5 件</span>
+              </div>
+              <div class="catalog-item">
+                <div class="slot__top"><span class="slot__pos">灯光</span><span class="pill pill--line">评分 26</span></div>
+                <strong style="font:600 13px/1.4 var(--font)">竹编吊灯</strong>
+                <div class="skin-grid">
+                  <span class="skin skin--owned">01</span><span class="skin">02</span><span class="skin">03</span><span class="skin">04</span><span class="skin">05</span><span class="skin">06</span><span class="skin">07</span><span class="skin">08</span><span class="skin">09</span><span class="skin">10</span><span class="skin">11</span><span class="skin">12</span>
+                </div>
+                <span class="caption">已有 1 / 12 款皮肤 · 共 2 件</span>
+              </div>
+            </div>
+          </details>
+        </section>
+      </section>
+
+      <!-- ══ P08 我的任务 ══ -->
+      <section class="page" id="p08">
+        <div class="page__head">
+          <div>
+            <h1 class="page__title">我的任务</h1>
+            <p class="page__desc">成长任务是长线，日常任务每天 05:00 刷新。可领的先领，别等到过期。</p>
+          </div>
+          <div class="pills">
+            <span class="pill pill--accent">可领 2</span>
+            <button class="btn btn--sm" type="button" data-do="领取全部">领取全部</button>
+          </div>
+        </div>
+
+        <div class="task-cols">
+          <section class="panel">
+            <div class="panel__head"><div><h2>成长</h2><p class="panel__sub">不刷新，做完为止</p></div><span class="pill pill--line">3 项进行中</span></div>
+            <div class="task">
+              <div><strong>本周研发 5 道新菜</strong><div class="task__meta"><span class="mono">3 / 5</span><span>+800 金币</span></div><div class="bar"><i style="width:60%"></i></div></div>
+              <button class="btn btn--sm" type="button" disabled>进行中</button>
+            </div>
+            <div class="task">
+              <div><strong>餐厅升到 Lv.45</strong><div class="task__meta"><span class="mono">42 / 45</span><span>+2,000 金币</span></div><div class="bar"><i style="width:93%"></i></div></div>
+              <button class="btn btn--sm" type="button" disabled>进行中</button>
+            </div>
+            <div class="task">
+              <div><strong>装修评分到 2,000</strong><div class="task__meta"><span class="mono">1,860 / 2,000</span><span>+1,500 金币</span></div><div class="bar"><i style="width:93%"></i></div></div>
+              <button class="btn btn--sm" type="button" disabled>进行中</button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel__head"><div><h2>日常</h2><p class="panel__sub">05:00 刷新，未领的会清零</p></div><span class="pill pill--accent">2 可领</span></div>
+            <div class="task">
+              <div><strong>清理 5 处垃圾</strong><div class="task__meta"><span class="mono">5 / 5</span><span>+200 爆单积分</span></div><div class="bar"><i style="width:100%"></i></div></div>
+              <button class="btn btn--sm btn--primary" style="height:28px;padding:0 12px;font-size:12px" type="button" data-do="领取">领取</button>
+            </div>
+            <div class="task">
+              <div><strong>结算 20 单</strong><div class="task__meta"><span class="mono">14 / 20</span><span>+300 金币</span></div><div class="bar"><i style="width:70%"></i></div></div>
+              <button class="btn btn--sm" type="button" disabled>进行中</button>
+            </div>
+            <div class="task">
+              <div><strong>偷学 1 次</strong><div class="task__meta"><span class="mono">1 / 1</span><span>+120 金币</span></div><div class="bar"><i style="width:100%"></i></div></div>
+              <button class="btn btn--sm btn--primary" style="height:28px;padding:0 12px;font-size:12px" type="button" data-do="领取">领取</button>
+            </div>
+            <div class="task">
+              <div><strong>招待 30 位顾客</strong><div class="task__meta"><span class="mono">22 / 30</span><span>+400 金币</span></div><div class="bar"><i style="width:73%"></i></div></div>
+              <button class="btn btn--sm" type="button" disabled>进行中</button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ══ P09 自动化 ══ -->
+      <section class="page" id="p09">
+        <div class="page__head">
+          <div>
+            <h1 class="page__title">自动化</h1>
+            <p class="page__desc">每个开关都写了执行前检测。检测不满足就不发包，也不会刷日志。</p>
+          </div>
+          <div class="pills">
+            <span class="pill pill--brand">已开 5 / 9</span>
+            <span class="pill pill--line">巡查 10 到 20 分钟随机</span>
+          </div>
+        </div>
+
+        <section class="panel">
+          <div class="panel__head"><div><h2>订单与补货</h2><p class="panel__sub">收益与库存相关，默认开</p></div></div>
+          <div class="setting"><div><strong>自动结算订单</strong><span>检测：到点订单数大于 0</span></div><button class="switch is-on" type="button" aria-label="自动结算订单"></button></div>
+          <div class="setting"><div><strong>自动领离线收益</strong><span>检测：存在未领的离线结算</span></div><button class="switch is-on" type="button" aria-label="自动领离线收益"></button></div>
+          <div class="setting"><div><strong>自动补货</strong><span>检测：已解锁、已上架且剩余少于容量的槽位</span></div><button class="switch is-on" type="button" aria-label="自动补货"></button></div>
+          <div class="setting"><div><strong>自动清垃圾</strong><span>检测：垃圾数量大于 0</span></div><button class="switch" type="button" aria-label="自动清垃圾"></button></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head"><div><h2>工资</h2><p class="panel__sub">不领工资会导致雇员无法调岗</p></div></div>
+          <div class="setting"><div><strong>自动领工资</strong><span>检测：在岗雇员大于 0 且待领工资大于 0</span></div><button class="switch is-on" type="button" aria-label="自动领工资"></button></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head"><div><h2>偷学</h2><p class="panel__sub">学费是真实支出，默认全关。开了会多读两个接口</p></div><span class="pill pill--warn">涉及金币支出</span></div>
+          <div class="setting"><div><strong>自动召回</strong><span>检测：有已到点或已学满的派遣</span></div><button class="switch" type="button" aria-label="自动召回"></button></div>
+          <div class="setting"><div><strong>自动交学费</strong><span>检测：待交学费数量大于 0</span></div><button class="switch" type="button" aria-label="自动交学费"></button></div>
+          <div class="setting"><div><strong>自动曝光</strong><span>检测：对方学习进度达到曝光阈值</span></div><button class="switch" type="button" aria-label="自动曝光"></button></div>
+          <div class="setting"><div><strong>自动派学</strong><span>检测：当前没有进行中的派遣，且好友列表有可学菜</span></div><button class="switch" type="button" aria-label="自动派学"></button></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel__head"><div><h2>巡查节奏</h2><p class="panel__sub">每轮结束后在区间内重新随机，上下限相同时固定间隔</p></div></div>
+          <div class="setting">
+            <div><strong>巡查间隔</strong><span>1 到 60 分钟，建议 10 到 20 分钟</span></div>
+            <div class="stepper"><input value="10" aria-label="最小间隔"><span>至</span><input value="20" aria-label="最大间隔"><span class="caption">分钟</span></div>
+          </div>
+        </section>
+
+        <div class="savenote">
+          <p>有 2 项改动未保存（自动清垃圾、自动召回）</p>
+          <div class="pills"><button class="btn btn--sm" type="button">撤销</button><button class="btn btn--sm btn--primary" style="height:32px;padding:0 16px;font-size:13px" type="button" data-do="保存">保存</button></div>
+        </div>
+      </section>
+
+      <!-- ══ 状态屏 ══ -->
+      <section class="stateview" id="s-empty">
+        <section class="panel">
+          <div class="empty" style="padding:64px 24px">
+            <strong>还没有开餐厅</strong>
+            <p>这个账号在游戏里还没开业（status=0）。开业、取名、选菜系要在游戏内完成，完成后这里自动出现数据。</p>
+            <div class="pills" style="justify-content:center">
+              <span class="pill">可选菜系</span>
+              <span class="pill pill--line">川菜</span><span class="pill pill--line">粤菜</span><span class="pill pill--line">鲁菜</span><span class="pill pill--line">苏菜</span>
+              <span class="pill pill--line">浙菜</span><span class="pill pill--line">闽菜</span><span class="pill pill--line">湘菜</span><span class="pill pill--line">徽菜</span>
+            </div>
+            <button class="btn" type="button" data-go="p01" style="margin-top:8px">返回概览</button>
+          </div>
+        </section>
+      </section>
+
+      <section class="stateview" id="s-account">
+        <section class="panel">
+          <div class="empty" style="padding:64px 24px">
+            <strong>先选一个账号</strong>
+            <p>餐厅数据按账号读，左侧选号后会自动加载这个账号的餐厅状态。</p>
+            <button class="btn" type="button" data-go="p01">返回概览</button>
+          </div>
+        </section>
+      </section>
+
+      <section class="stateview" id="s-loading">
+        <div class="stove">
+          <div>
+            <div class="bar" style="height:24px;width:180px"></div>
+            <div class="bar bar--thin" style="margin-top:12px;width:260px"></div>
+            <div class="bar bar--thin" style="margin-top:8px;width:200px"></div>
+          </div>
+          <div class="stove__now"><div class="bar" style="height:40px;width:180px"></div></div>
+          <div class="stove__stats">
+            <div><div class="bar bar--thin" style="width:64px"></div><div class="bar" style="height:16px;width:64px;margin-top:8px"></div></div>
+            <div><div class="bar bar--thin" style="width:64px"></div><div class="bar" style="height:16px;width:64px;margin-top:8px"></div></div>
+          </div>
+        </div>
+        <div class="grid-main">
+          <section class="panel">
+            <div class="bar" style="height:16px;width:50%"></div>
+            <div class="slots" style="margin-top:24px">
+              <div class="slot"><div class="bar" style="height:56px;width:56px"></div><div class="bar bar--thin" style="width:80%"></div><div class="bar bar--thin" style="width:50%"></div></div>
+              <div class="slot"><div class="bar" style="height:56px;width:56px"></div><div class="bar bar--thin" style="width:80%"></div><div class="bar bar--thin" style="width:50%"></div></div>
+              <div class="slot"><div class="bar" style="height:56px;width:56px"></div><div class="bar bar--thin" style="width:80%"></div><div class="bar bar--thin" style="width:50%"></div></div>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="bar" style="height:16px;width:96px"></div>
+            <div class="bar bar--thin" style="width:100%;margin-top:24px"></div>
+            <div class="bar bar--thin" style="width:100%;margin-top:16px"></div>
+            <div class="bar bar--thin" style="width:100%;margin-top:16px"></div>
+            <div class="bar bar--thin" style="width:100%;margin-top:16px"></div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- MODALS -->
+<div class="overlay" id="m-restock">
+  <div class="modal" role="dialog" aria-label="补满槽位">
+    <div class="modal__head"><h3>补满 2 个槽位</h3><button class="modal__close" type="button" data-close aria-label="关闭">×</button></div>
+    <div class="modal__body">
+      <div class="kv"><dt>宫保鸡丁</dt><dd>3 → 20 份（耗 17）</dd></div>
+      <div class="kv"><dt>酸梅汤</dt><dd>0 → 24 份（耗 24）</dd></div>
+      <div class="kv"><dt>合计消耗</dt><dd>36 份食材</dd></div>
+      <p class="modal__note">食材不足时整条失败，不会补一半。豆瓣酱 4 份、鸡肉 12 份、酸梅 20 份。</p>
+    </div>
+    <div class="modal__foot">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn btn--primary" type="button" data-do="确认补满">确认补满</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-study">
+  <div class="modal" role="dialog" aria-label="派学确认">
+    <div class="modal__head"><h3>派学 · 水煮牛肉</h3><button class="modal__close" type="button" data-close aria-label="关闭">×</button></div>
+    <div class="modal__body">
+      <div class="kv"><dt>去哪学</dt><dd>老陈的排档</dd></div>
+      <div class="kv"><dt>学费上限</dt><dd>420 金币</dd></div>
+      <div class="kv"><dt>可学到</dt><dd>+42 熟练度</dd></div>
+      <div class="kv"><dt>时长</dt><dd>6 小时</dd></div>
+      <p class="modal__note">学费按实际学习时长结算，提前召回只付已学部分。扣的是美食金币，不是爆单积分。</p>
+    </div>
+    <div class="modal__foot">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn btn--primary" type="button" data-do="确认派学">确认派学</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-expose">
+  <div class="modal" role="dialog" aria-label="曝光确认">
+    <div class="modal__head"><h3>曝光 · 宫保鸡丁</h3><button class="modal__close" type="button" data-close aria-label="关闭">×</button></div>
+    <div class="modal__body">
+      <div class="kv"><dt>谁在学</dt><dd>阿良私房菜</dd></div>
+      <div class="kv"><dt>对方进度</dt><dd>92%（阈值 80%）</dd></div>
+      <div class="kv"><dt>结果</dt><dd>对方学习中断</dd></div>
+      <p class="modal__note">曝光不花金币，但每天有次数上限。对方可能是现实好友，曝光前先想一下。</p>
+    </div>
+    <div class="modal__foot">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn btn--primary" type="button" data-do="确认曝光">曝光</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-research">
+  <div class="modal" role="dialog" aria-label="研发确认">
+    <div class="modal__head"><h3>研发 · 水煮牛肉</h3><button class="modal__close" type="button" data-close aria-label="关闭">×</button></div>
+    <div class="modal__body">
+      <div class="kv"><dt>消耗配料</dt><dd>5 种，各 2 份</dd></div>
+      <div class="kv"><dt>研发时长</dt><dd>18 分钟</dd></div>
+      <div class="kv"><dt>失败累计</dt><dd>3 次后可揭示配方</dd></div>
+      <p class="modal__note">研发失败会消耗配料，但会累计揭示次数，不会白花。</p>
+    </div>
+    <div class="modal__foot">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn btn--primary" type="button" data-do="开始研发">开始研发</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-hire">
+  <div class="modal" role="dialog" aria-label="雇用确认">
+    <div class="modal__head"><h3>雇用 · 沈禾</h3><button class="modal__close" type="button" data-close aria-label="关闭">×</button></div>
+    <div class="modal__body">
+      <div class="kv"><dt>岗位</dt><dd>灶台</dd></div>
+      <div class="kv"><dt>档位</dt><dd>上品</dd></div>
+      <div class="kv"><dt>代价</dt><dd>12,000 金币</dd></div>
+      <div class="kv"><dt>在岗名额</dt><dd>5 / 8 → 6 / 8</dd></div>
+      <p class="modal__note">雇后立即开始计时薪，试用期内解雇不返还雇佣金。</p>
+    </div>
+    <div class="modal__foot">
+      <button class="btn" type="button" data-close>取消</button>
+      <button class="btn btn--primary" type="button" data-do="确认雇用">雇用</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-states">
+  <div class="modal" role="dialog" aria-label="状态屏">
+    <div class="modal__head"><h3>状态屏</h3><button class="modal__close" type="button" data-close aria-label="关闭">×</button></div>
+    <div class="modal__body">
+      <button class="btn" type="button" data-goto="s-empty" style="width:100%;justify-content:flex-start">P01-S1 · 未开业（含可选菜系）</button>
+      <button class="btn" type="button" data-goto="s-account" style="width:100%;justify-content:flex-start">P01-S2 · 未选账号</button>
+      <button class="btn" type="button" data-goto="s-loading" style="width:100%;justify-content:flex-start">加载骨架（与最终布局同尺寸）</button>
+      <p class="modal__note">筛选无结果在菜谱页底部有一个演示按钮。所有确认弹窗在营业、偷学、菜谱、雇员页里点按钮即可打开。</p>
+    </div>
+    <div class="modal__foot"><button class="btn" type="button" data-close>关闭</button></div>
+  </div>
+</div>
+
+<!-- SCRIPT -->
+<script>
+(function () {
+  var titles = {
+    p01: '概览', p02: '营业', p03: '好友', p04: '偷学', p05: '菜谱',
+    p06: '雇员', p07: '装修', p08: '我的任务', p09: '自动化',
+    's-empty': '未开业', 's-account': '未选账号', 's-loading': '加载中'
+  };
+  function show(id) {
+    document.querySelectorAll('.page, .stateview').forEach(function (el) { el.classList.remove('is-active'); });
+    var target = document.getElementById(id);
+    if (target) target.classList.add('is-active');
+    document.querySelectorAll('.nav-item').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-go') === id);
+    });
+    var crumb = document.getElementById('crumb');
+    if (crumb) crumb.textContent = titles[id] || '';
+    window.scrollTo(0, 0);
+  }
+  function closeAll() {
+    document.querySelectorAll('.overlay').forEach(function (o) { o.classList.remove('is-open'); });
+  }
+  function openModal(id) {
+    var m = document.getElementById('m-' + id);
+    if (m) m.classList.add('is-open');
+  }
+
+  document.querySelectorAll('[data-go]').forEach(function (b) {
+    b.addEventListener('click', function () { show(b.getAttribute('data-go')); });
+  });
+  document.querySelectorAll('[data-modal]').forEach(function (b) {
+    b.addEventListener('click', function () { openModal(b.getAttribute('data-modal')); });
+  });
+  document.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', closeAll);
+  });
+  document.querySelectorAll('[data-goto]').forEach(function (b) {
+    b.addEventListener('click', function () { closeAll(); show(b.getAttribute('data-goto')); });
+  });
+  document.querySelectorAll('.overlay').forEach(function (o) {
+    o.addEventListener('click', function (e) { if (e.target === o) closeAll(); });
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeAll(); });
+  document.querySelectorAll('[data-state]').forEach(function (b) {
+    b.addEventListener('click', function () { openModal('states'); });
+  });
+
+  document.querySelectorAll('.switch').forEach(function (s) {
+    s.addEventListener('click', function () { s.classList.toggle('is-on'); });
+  });
+  document.querySelectorAll('.cuisine-col').forEach(function (col) {
+    col.addEventListener('click', function (e) {
+      var b = e.target.closest('.cuisine');
+      if (!b) return;
+      col.querySelectorAll('.cuisine').forEach(function (x) { x.classList.remove('is-active'); });
+      b.classList.add('is-active');
+    });
+  });
+  document.querySelectorAll('.seg').forEach(function (seg) {
+    seg.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      seg.querySelectorAll('button').forEach(function (x) { x.classList.remove('is-on'); });
+      b.classList.add('is-on');
+    });
+  });
+
+  document.querySelectorAll('[data-do]').forEach(function (btn) {
+    var label = btn.textContent.trim();
+    btn.addEventListener('click', function () {
+      if (btn.disabled) return;
+      btn.textContent = '处理中';
+      btn.disabled = true;
+      setTimeout(function () {
+        btn.textContent = '已完成';
+        setTimeout(function () { btn.textContent = label; btn.disabled = false; }, 1200);
+      }, 700);
+    });
+  });
+
+  var initial = (location.hash || '').replace('#', '');
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  show(titles[initial] ? initial : 'p01');
+  if (location.search.indexOf('diag') > 0) {
+    setTimeout(function () {
+      var sb = document.querySelector('.sidebar');
+      var tb = document.querySelector('.topbar');
+      var ct = document.querySelector('.content');
+      var r = function (el) { var b = el.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; };
+      document.title = 'DIAG|vw=' + window.innerWidth + '|sidebar=' + r(sb) + '|bg=' + getComputedStyle(sb).backgroundColor + '|pos=' + getComputedStyle(sb).position + '|topbar=' + r(tb) + '|content=' + r(ct);
+    }, 300);
+  }
+})();
+</script>
+
+</body>
+</html>

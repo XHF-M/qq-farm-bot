@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>概览页设计优化 · 高保真效果图</title>
+<style>
+:root{
+  /* 颜色（沿用产品既有 --ui-* 绿灰体系） */
+  --c-bg:#f3f5ef;
+  --c-surface:#ffffff;
+  --c-surface-soft:#eef3ec;
+  --c-border:rgba(58,86,68,0.12);
+  --c-border-strong:rgba(58,86,68,0.22);
+  --c-ink:#243028;
+  --c-ink-muted:#5f6a61;
+  --c-ink-subtle:#68736b;
+  --c-primary:#438d63;
+  --c-primary-soft:#e4f1e7;
+  --c-online:#3fa765;
+  --c-warn:#c58b3f;
+  --c-warn-soft:#fbf2e3;
+  --c-blue:#5c8fa8;
+  --c-blue-soft:#eaf2f5;
+  --c-primary-text:#2c6b45;
+  --c-warn-text:#8a5a16;
+  --c-blue-text:#3f6b82;
+  --shadow-card:0 1px 2px rgba(45,66,52,0.04), 0 6px 20px rgba(45,66,52,0.05);
+
+  /* 圆角 */
+  --r-card:14px;
+  --r-control:10px;
+  --r-sm:8px;
+  --r-pill:999px;
+  --r-avatar:16px;
+
+  /* 间距（4px 基准） */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px;
+  --sp-6:24px; --sp-8:32px; --sp-10:40px; --sp-12:48px; --sp-16:64px;
+
+  /* 字号 / 字重 */
+  --fs-page:22px; --fs-card:15px; --fs-metric:20px; --fs-count:22px;
+  --fs-body:13px; --fs-cap:12px; --fs-delta:11px; --fs-nav:13px;
+  --fw-500:500; --fw-600:600; --fw-700:700;
+
+  /* 尺寸 */
+  --sz-sidebar:248px;
+  --sz-header:64px;
+  --sz-avatar:48px;
+  --sz-avatar-sm:32px;
+  --sz-icon-sm:14px;
+  --sz-icon-md:16px;
+  --sz-icon-lg:20px;
+  --sz-btn:32px;
+  --sz-nav:36px;
+  --sz-badge:20px;
+  --sz-bar:8px;
+  --sz-log-row:28px;
+  --sz-log-min:400px;
+  --sz-tag:20px;
+  --sz-switch-w:32px;
+  --sz-switch-h:18px;
+  --sz-logo:32px;
+
+  /* 描边 / 动效 */
+  --bw:1px;
+  --dur-fast:160ms;
+  --ease:cubic-bezier(0.4,0,0.2,1);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  width:1440px;
+  background:var(--c-bg);
+  color:var(--c-ink);
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  font-size:var(--fs-body);
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+.app{display:flex;width:1440px;min-height:900px;}
+
+/* ---------- 侧栏 ---------- */
+.sidebar{
+  width:var(--sz-sidebar);flex:none;
+  display:flex;flex-direction:column;gap:var(--sp-4);
+  padding:var(--sp-4) var(--sp-3);
+  border-right:var(--bw) solid var(--c-border);
+}
+.brand{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-1) var(--sp-2);}
+.logo{
+  width:var(--sz-logo);height:var(--sz-logo);flex:none;
+  display:grid;place-items:center;
+  border-radius:var(--r-control);
+  background:var(--c-primary);color:#fff;
+}
+.logo .ic{width:var(--sz-icon-md);height:var(--sz-icon-md);}
+.brand-name{font-size:var(--fs-card);font-weight:var(--fw-700);line-height:1.3;}
+.brand-sub{font-size:var(--fs-cap);color:var(--c-ink-muted);line-height:1.3;}
+
+.space-switch{
+  display:flex;gap:var(--sp-1);
+  padding:var(--sp-1);
+  border-radius:var(--r-control);
+  background:var(--c-surface-soft);
+}
+.space-switch button{
+  flex:1;height:var(--sz-nav);border:0;border-radius:var(--r-sm);
+  background:transparent;color:var(--c-ink-muted);
+  font-family:inherit;font-size:var(--fs-cap);font-weight:var(--fw-500);
+  cursor:pointer;
+}
+.space-switch button.is-active{
+  background:var(--c-surface);color:var(--c-ink);
+  font-weight:var(--fw-600);
+  box-shadow:var(--shadow-card);
+}
+
+.nav{display:flex;flex-direction:column;gap:var(--sp-1);}
+.nav-item{
+  display:flex;align-items:center;gap:var(--sp-3);
+  height:var(--sz-nav);padding:0 var(--sp-3);
+  border-radius:var(--r-control);
+  color:var(--c-ink-muted);
+  font-size:var(--fs-nav);font-weight:var(--fw-500);
+  cursor:pointer;transition:background var(--dur-fast) var(--ease);
+}
+.nav-item .ic{color:currentColor;}
+.nav-item:hover{background:var(--c-surface-soft);}
+.nav-item.is-active{background:var(--c-primary-soft);color:var(--c-ink);font-weight:var(--fw-600);}
+.nav-item.is-active .ic{color:var(--c-primary);}
+
+.side-foot{margin-top:auto;}
+.account-chip{
+  display:flex;align-items:center;gap:var(--sp-3);
+  padding:var(--sp-2) var(--sp-3);
+  border:var(--bw) solid var(--c-border);
+  border-radius:var(--r-control);
+  background:var(--c-surface);
+}
+.avatar-sm{
+  width:var(--sz-avatar-sm);height:var(--sz-avatar-sm);flex:none;
+  display:grid;place-items:center;
+  border-radius:var(--r-sm);
+  background:var(--c-primary-soft);color:var(--c-primary);
+  font-size:var(--fs-body);font-weight:var(--fw-700);
+}
+.account-chip__name{font-size:var(--fs-body);font-weight:var(--fw-600);line-height:1.3;}
+.account-chip__meta{font-size:var(--fs-cap);color:var(--c-ink-muted);line-height:1.3;}
+.account-chip .ic{margin-left:auto;color:var(--c-ink-subtle);}
+
+/* ---------- 主区 ---------- */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;}
+.header{
+  height:var(--sz-header);flex:none;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 var(--sp-8);
+}
+.page-title{display:flex;align-items:center;gap:var(--sp-2);margin:0;font-size:var(--fs-page);font-weight:var(--fw-700);line-height:1.3;}
+.page-title .ic{color:var(--c-primary);}
+.tools{display:flex;align-items:center;gap:var(--sp-1);}
+.icon-btn{
+  width:var(--sz-btn);height:var(--sz-btn);
+  display:grid;place-items:center;
+  border:0;border-radius:var(--r-pill);
+  background:transparent;color:var(--c-ink-muted);
+  cursor:pointer;transition:background var(--dur-fast) var(--ease);
+}
+.icon-btn:hover{background:var(--c-surface-soft);color:var(--c-ink);}
+
+.content{
+  display:grid;grid-template-columns:repeat(12,minmax(0,1fr));
+  gap:var(--sp-6) var(--sp-4);
+  padding:0 var(--sp-8) var(--sp-8);
+}
+.span-4{grid-column:span 4;}
+.span-5{grid-column:span 5;}
+.span-7{grid-column:span 7;}
+.span-8{grid-column:span 8;}
+.span-12{grid-column:span 12;}
+
+.card{
+  min-width:0;
+  padding:var(--sp-6);
+  border:var(--bw) solid var(--c-border);
+  border-radius:var(--r-card);
+  background:var(--c-surface);
+  box-shadow:var(--shadow-card);
+}
+.card-head{display:flex;align-items:baseline;gap:var(--sp-3);}
+.ledger-card{display:flex;flex-direction:column;justify-content:center;}
+.card-title{margin:0;font-size:var(--fs-card);font-weight:var(--fw-600);line-height:1.4;}
+.card-sub{margin-left:auto;font-size:var(--fs-cap);color:var(--c-ink-subtle);}
+.ic{width:var(--sz-icon-md);height:var(--sz-icon-md);flex:none;fill:currentColor;}
+.ic-14{width:var(--sz-icon-sm);height:var(--sz-icon-sm);}
+.ic-20{width:var(--sz-icon-lg);height:var(--sz-icon-lg);}
+
+/* 卡片一：账号 */
+.acct{display:flex;flex-direction:column;gap:var(--sp-4);}
+.acct-main{display:flex;align-items:center;gap:var(--sp-4);}
+.avatar{
+  position:relative;width:var(--sz-avatar);height:var(--sz-avatar);flex:none;
+  display:grid;place-items:center;
+  border-radius:var(--r-avatar);
+  background:var(--c-primary-soft);color:var(--c-primary);
+  font-size:var(--fs-metric);font-weight:var(--fw-700);
+}
+.avatar__dot{
+  position:absolute;right:0;bottom:0;
+  width:var(--sp-3);height:var(--sp-3);
+  border:var(--bw) solid var(--c-surface);
+  border-radius:var(--r-pill);
+  background:var(--c-online);
+}
+.acct-id{min-width:0;flex:1;display:flex;flex-direction:column;gap:var(--sp-1);}
+.acct-name-row{display:flex;align-items:center;gap:var(--sp-2);}
+.acct-name{font-size:var(--fs-metric);font-weight:var(--fw-700);line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.lv{
+  flex:none;height:var(--sz-badge);padding:0 var(--sp-2);
+  display:inline-flex;align-items:center;
+  border-radius:var(--r-pill);
+  background:var(--c-primary-soft);color:var(--c-primary-text);
+  font-size:var(--fs-cap);font-weight:var(--fw-700);font-variant-numeric:tabular-nums;
+}
+.acct-meta{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-cap);color:var(--c-ink-muted);}
+.presence{
+  display:inline-flex;align-items:center;gap:var(--sp-1);
+  height:var(--sz-badge);padding:0 var(--sp-2);
+  border-radius:var(--r-pill);
+  background:var(--c-primary-soft);color:var(--c-primary-text);
+  font-weight:var(--fw-600);
+}
+.presence::before{content:"";width:var(--sp-1);height:var(--sp-1);border-radius:var(--r-pill);background:currentColor;}
+.meta-sep{width:var(--bw);height:var(--sp-3);background:var(--c-border-strong);}
+.exp{display:flex;flex-direction:column;gap:var(--sp-2);}
+.exp-labels{display:flex;align-items:baseline;justify-content:space-between;font-size:var(--fs-cap);color:var(--c-ink-muted);font-variant-numeric:tabular-nums;}
+.exp-labels b{color:var(--c-ink);font-weight:var(--fw-700);margin-left:var(--sp-2);}
+.exp-track{height:var(--sz-bar);border-radius:var(--r-pill);background:var(--c-surface-soft);overflow:hidden;}
+.exp-bar{height:100%;border-radius:inherit;background:var(--c-primary);}
+.acct-foot{
+  display:flex;align-items:center;gap:var(--sp-4);
+  padding-top:var(--sp-3);
+  border-top:var(--bw) dashed var(--c-border-strong);
+  font-size:var(--fs-cap);color:var(--c-ink-muted);
+}
+.acct-foot b{color:var(--c-ink);font-weight:var(--fw-600);font-variant-numeric:tabular-nums;margin-left:var(--sp-1);}
+.acct-foot .icon-btn{width:auto;height:auto;padding:0;gap:var(--sp-1);display:inline-flex;align-items:center;font-size:var(--fs-cap);}
+
+/* 卡片二：资产 / 库存 */
+.ledger{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-6);}
+.ledger-group + .ledger-group{padding-left:var(--sp-6);border-left:var(--bw) solid var(--c-border);}
+.group-label{font-size:var(--fs-cap);color:var(--c-ink-subtle);font-weight:var(--fw-600);line-height:1.4;margin-bottom:var(--sp-2);}
+.ledger-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;}
+.ledger-list li{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);height:var(--sz-log-row);}
+.k{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-cap);color:var(--c-ink-muted);white-space:nowrap;}
+.k .ic{color:var(--c-ink-subtle);}
+.v{font-size:var(--fs-body);font-weight:var(--fw-600);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.delta{margin-left:var(--sp-1);font-size:var(--fs-delta);font-weight:var(--fw-500);color:var(--c-primary-text);font-variant-numeric:tabular-nums;}
+
+/* 卡片三：巡查 */
+.live{
+  display:inline-flex;align-items:center;gap:var(--sp-1);
+  height:var(--sz-tag);padding:0 var(--sp-2);margin-left:auto;
+  border-radius:var(--r-pill);background:var(--c-primary-soft);color:var(--c-primary-text);
+  font-size:var(--fs-cap);font-weight:var(--fw-600);
+}
+.live::before{content:"";width:var(--sp-1);height:var(--sp-1);border-radius:var(--r-pill);background:currentColor;}
+.countdowns{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-4);margin-top:var(--sp-4);}
+.cd{display:flex;flex-direction:column;gap:var(--sp-1);}
+.cd-label{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-cap);color:var(--c-ink-muted);}
+.cd-label .ic{color:var(--c-ink-subtle);}
+.cd-val{font-size:var(--fs-count);font-weight:var(--fw-700);line-height:1.3;letter-spacing:0.01em;font-variant-numeric:tabular-nums;}
+
+/* 卡片四：统计条 */
+.stat-strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));margin-top:var(--sp-4);}
+.stat{display:flex;flex-direction:column;gap:var(--sp-1);padding:0 var(--sp-3);border-left:var(--bw) solid var(--c-border);}
+.stat:first-child{border-left:0;padding-left:0;}
+.stat-top{display:flex;align-items:center;gap:var(--sp-2);color:var(--c-ink-subtle);}
+.stat-k{font-size:var(--fs-cap);color:var(--c-ink-muted);line-height:1.3;}
+.stat-v{font-size:var(--fs-metric);font-weight:var(--fw-700);line-height:1.3;font-variant-numeric:tabular-nums;}
+
+/* 卡片五：日志 */
+.log-card{display:flex;flex-direction:column;min-height:var(--sz-log-min);}
+.log-head{display:flex;align-items:center;gap:var(--sp-4);}
+.seg{display:flex;gap:var(--sp-1);padding:var(--sp-1);border-radius:var(--r-control);background:var(--c-surface-soft);margin-left:auto;}
+.seg button{
+  height:var(--sz-log-row);padding:0 var(--sp-3);
+  border:0;border-radius:var(--r-sm);background:transparent;
+  color:var(--c-ink-muted);font-family:inherit;font-size:var(--fs-cap);font-weight:var(--fw-500);cursor:pointer;
+}
+.seg button.is-active{background:var(--c-surface);color:var(--c-ink);font-weight:var(--fw-600);box-shadow:var(--shadow-card);}
+.switch{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-cap);color:var(--c-ink-muted);}
+.switch-track{width:var(--sz-switch-w);height:var(--sz-switch-h);border-radius:var(--r-pill);background:var(--c-primary);position:relative;flex:none;}
+.switch-track::after{content:"";position:absolute;top:var(--sp-1);right:var(--sp-1);width:var(--sp-3);height:var(--sp-3);border-radius:var(--r-pill);background:#fff;}
+.logs{list-style:none;margin:var(--sp-4) 0 0;padding:0;display:flex;flex-direction:column;}
+.log-row{display:grid;grid-template-columns:var(--sp-16) var(--sp-12) 1fr;align-items:center;gap:var(--sp-3);height:var(--sz-log-row);}
+.log-time{font-size:var(--fs-cap);color:var(--c-ink-subtle);font-variant-numeric:tabular-nums;}
+.log-tag{
+  height:var(--sz-tag);display:inline-flex;align-items:center;justify-content:center;
+  border-radius:var(--r-pill);background:var(--c-surface-soft);color:var(--c-ink-muted);
+  font-size:var(--fs-cap);font-weight:var(--fw-500);
+}
+.log-tag.is-friend{background:var(--c-blue-soft);color:var(--c-blue-text);}
+.log-tag.is-task{background:var(--c-warn-soft);color:var(--c-warn-text);}
+.log-text{font-size:var(--fs-body);color:var(--c-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true"><symbol id="ic-carbon-dashboard" viewBox="0 0 32 32"><path fill="currentColor" d="M24 21h2v5h-2zm-4-5h2v10h-2zm-9 10a5.006 5.006 0 0 1-5-5h2a3 3 0 1 0 3-3v-2a5 5 0 0 1 0 10"/><path fill="currentColor" d="M28 2H4a2 2 0 0 0-2 2v24a2 2 0 0 0 2 2h24a2.003 2.003 0 0 0 2-2V4a2 2 0 0 0-2-2m0 9H14V4h14ZM12 4v7H4V4ZM4 28V13h24l.002 15Z"/></symbol><symbol id="ic-carbon-book" viewBox="0 0 32 32"><path fill="currentColor" d="M19 10h7v2h-7zm0 5h7v2h-7zm0 5h7v2h-7zM6 10h7v2H6zm0 5h7v2H6zm0 5h7v2H6z"/><path fill="currentColor" d="M28 5H4a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h24a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2M4 7h11v18H4Zm13 18V7h11v18Z"/></symbol><symbol id="ic-carbon-events" viewBox="0 0 32 32"><path fill="currentColor" d="M26 14h-2v2h2a3.003 3.003 0 0 1 3 3v4h2v-4a5.006 5.006 0 0 0-5-5M24 4a3 3 0 1 1-3 3a3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5a5 5 0 0 0-5-5m-1 28h-2v-2a3.003 3.003 0 0 0-3-3h-4a3.003 3.003 0 0 0-3 3v2H9v-2a5.006 5.006 0 0 1 5-5h4a5.006 5.006 0 0 1 5 5Zm-7-17a3 3 0 1 1-3 3a3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5a5 5 0 0 0-5-5m-8 3H6a5.006 5.006 0 0 0-5 5v4h2v-4a3.003 3.003 0 0 1 3-3h2ZM8 4a3 3 0 1 1-3 3a3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5a5 5 0 0 0-5-5"/></symbol><symbol id="ic-carbon-user-multiple" viewBox="0 0 32 32"><path fill="currentColor" d="M30 30h-2v-5a5.006 5.006 0 0 0-5-5v-2a7.01 7.01 0 0 1 7 7Zm-8 0h-2v-5a5.006 5.006 0 0 0-5-5H9a5.006 5.006 0 0 0-5 5v5H2v-5a7.01 7.01 0 0 1 7-7h6a7.01 7.01 0 0 1 7 7ZM20 2v2a5 5 0 0 1 0 10v2a7 7 0 0 0 0-14m-8 2a5 5 0 1 1-5 5a5 5 0 0 1 5-5m0-2a7 7 0 1 0 7 7a7 7 0 0 0-7-7"/></symbol><symbol id="ic-carbon-chart-line" viewBox="0 0 32 32"><path fill="currentColor" d="m4.67 28l6.39-12l7.3 6.49a2 2 0 0 0 1.7.47a2 2 0 0 0 1.42-1.07L27 10.9l-1.82-.9l-5.49 11l-7.3-6.49a2 2 0 0 0-1.68-.51a2 2 0 0 0-1.42 1L4 25V2H2v26a2 2 0 0 0 2 2h26v-2Z"/></symbol><symbol id="ic-carbon-shopping-cart" viewBox="0 0 32 32"><circle cx="10" cy="28" r="2" fill="currentColor"/><circle cx="24" cy="28" r="2" fill="currentColor"/><path fill="currentColor" d="M28 7H5.82L5 2.8A1 1 0 0 0 4 2H0v2h3.18L7 23.2a1 1 0 0 0 1 .8h18v-2H8.82L8 18h18a1 1 0 0 0 1-.78l2-9A1 1 0 0 0 28 7m-2.8 9H7.62l-1.4-7h20.53Z"/></symbol><symbol id="ic-carbon-user-avatar" viewBox="0 0 32 32"><path fill="currentColor" d="M16 8a5 5 0 1 0 5 5a5 5 0 0 0-5-5m0 8a3 3 0 1 1 3-3a3.003 3.003 0 0 1-3 3"/><path fill="currentColor" d="M16 2a14 14 0 1 0 14 14A14.016 14.016 0 0 0 16 2m-6 24.377V25a3.003 3.003 0 0 1 3-3h6a3.003 3.003 0 0 1 3 3v1.377a11.9 11.9 0 0 1-12 0m13.993-1.451A5 5 0 0 0 19 20h-6a5 5 0 0 0-4.992 4.926a12 12 0 1 1 15.985 0"/></symbol><symbol id="ic-carbon-time" viewBox="0 0 32 32"><path fill="currentColor" d="M16 30a14 14 0 1 1 14-14a14 14 0 0 1-14 14m0-26a12 12 0 1 0 12 12A12 12 0 0 0 16 4"/><path fill="currentColor" d="M20.59 22L15 16.41V7h2v8.58l5 5.01z"/></symbol><symbol id="ic-carbon-sprout" viewBox="0 0 32 32"><path fill="currentColor" d="M25 2a11.01 11.01 0 0 0-10.245 7.024A7 7 0 0 0 9 6H6v3a7.01 7.01 0 0 0 7 7h1v9.05a9.92 9.92 0 0 0-6.071 2.879l1.414 1.414a8 8 0 0 1 12.309 1.213l1.661-1.113A9.98 9.98 0 0 0 16 25.062V16h1A11.013 11.013 0 0 0 28 5V2ZM13 14a5.006 5.006 0 0 1-5-5V8h1a5.005 5.005 0 0 1 5 5v1Zm13-9a9.01 9.01 0 0 1-9 9h-1v-1a9.01 9.01 0 0 1 9-9h1Z"/></symbol><symbol id="ic-carbon-collaborate" viewBox="0 0 32 32"><path fill="currentColor" d="M6 21v-1H4v1a7 7 0 0 0 7 7h3v-2h-3a5 5 0 0 1-5-5m18-10v1h2v-1a7 7 0 0 0-7-7h-3v2h3a5 5 0 0 1 5 5m-13 0H5a3 3 0 0 0-3 3v2h2v-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2h2v-2a3 3 0 0 0-3-3m-3-1a4 4 0 1 0-4-4a4 4 0 0 0 4 4m0-6a2 2 0 1 1-2 2a2 2 0 0 1 2-2m19 21h-6a3 3 0 0 0-3 3v2h2v-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2h2v-2a3 3 0 0 0-3-3m-7-5a4 4 0 1 0 4-4a4 4 0 0 0-4 4m6 0a2 2 0 1 1-2-2a2 2 0 0 1 2 2"/></symbol><symbol id="ic-carbon-renew" viewBox="0 0 32 32"><path fill="currentColor" d="M12 10H6.78A11 11 0 0 1 27 16h2A13 13 0 0 0 6 7.68V4H4v8h8Zm8 12h5.22A11 11 0 0 1 5 16H3a13 13 0 0 0 23 8.32V28h2v-8h-8Z"/></symbol><symbol id="ic-carbon-chart-column" viewBox="0 0 32 32"><path fill="currentColor" d="M27 28V6h-8v22h-4V14H7v14H4V2H2v26a2 2 0 0 0 2 2h26v-2Zm-14 0H9V16h4Zm12 0h-4V8h4Z"/></symbol><symbol id="ic-carbon-wheat" viewBox="0 0 32 32"><path fill="currentColor" d="M21 3v2.586l-4 4V1h-2v8.586l-4-4V3H9v16a7.004 7.004 0 0 0 6 6.92V30h2v-4.08A7.004 7.004 0 0 0 23 19V3Zm-6 20.899A5.01 5.01 0 0 1 11 19v-2.586l4 4Zm0-6.313l-4-4V8.414l4 4Zm2-5.172l4-4v5.172l-4 4Zm0 11.485v-3.485l4-4V19a5.01 5.01 0 0 1-4 4.899"/></symbol><symbol id="ic-carbon-agriculture-analytics" viewBox="0 0 32 32"><path fill="currentColor" d="m24.251 21.37l2.194 1.462A1 1 0 0 0 27.8 22.6l3-4l-1.6-1.2l-2.433 3.244l-2.212-1.476a1 1 0 0 0-1.369.25L20 23.879V16h-2v10a2 2 0 0 0 2 2h10v-2h-9.057ZM2 21h14v2H2zm0 5h14v2H2zm9-10v-5h1a4.005 4.005 0 0 0 4-4V4h-3a3.98 3.98 0 0 0-2.747 1.107A6 6 0 0 0 5 2H2v3a6.007 6.007 0 0 0 6 6h1v5H2v2h14v-2Zm2-10h1v1a2 2 0 0 1-2 2h-1V8a2 2 0 0 1 2-2M8 9a4.005 4.005 0 0 1-4-4V4h1a4.005 4.005 0 0 1 4 4v1Z"/></symbol><symbol id="ic-carbon-chemistry" viewBox="0 0 32 32"><path fill="currentColor" d="M27.231 23.618L20 13.675V4h2V2H10v2h2v9.675l-7.231 9.943A4.018 4.018 0 0 0 8.019 30H23.98a4.018 4.018 0 0 0 3.25-6.382M14 14.325V4h4v10.325L20.673 18h-9.346ZM23.981 28H8.02a2.02 2.02 0 0 1-1.633-3.206L9.873 20h12.254l3.487 4.794A2.02 2.02 0 0 1 23.981 28"/></symbol><symbol id="ic-carbon-run" viewBox="0 0 32 32"><path fill="currentColor" d="M21 16a6 6 0 1 1-6 6a6 6 0 0 1 6-6m0-2a8 8 0 1 0 8 8a8 8 0 0 0-8-8"/><path fill="currentColor" d="M26 4H6a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h4v-2H6V12h22V6a2 2 0 0 0-2-2M6 10V6h20v4Z"/><path fill="currentColor" d="M19 19v6l5-3z"/></symbol><symbol id="ic-carbon-task-complete" viewBox="0 0 32 32"><path fill="currentColor" d="m22 27.18l-2.59-2.59L18 26l4 4l8-8l-1.41-1.41z"/><path fill="currentColor" d="M25 5h-3V4a2.006 2.006 0 0 0-2-2h-8a2.006 2.006 0 0 0-2 2v1H7a2.006 2.006 0 0 0-2 2v21a2.006 2.006 0 0 0 2 2h9v-2H7V7h3v3h12V7h3v11h2V7a2.006 2.006 0 0 0-2-2m-5 3h-8V4h8Z"/></symbol><symbol id="ic-carbon-currency-dollar" viewBox="0 0 32 32"><path fill="currentColor" d="M23 20.515c0-4.615-3.78-5.141-6.817-5.563c-3.31-.46-5.183-.86-5.183-3.71C11 8.85 13.507 8 15.654 8a6.75 6.75 0 0 1 5.568 2.628l1.556-1.256A8.65 8.65 0 0 0 17 6.096V3h-2v3.022c-3.615.22-6 2.26-6 5.22c0 4.73 3.83 5.263 6.908 5.69c3.252.453 5.092.842 5.092 3.583C21 23.547 17.867 24 16 24c-3.43 0-4.878-.964-6.222-2.628l-1.556 1.256A8.44 8.44 0 0 0 15 25.965V29h2v-3.045c3.726-.304 6-2.327 6-5.44"/></symbol><symbol id="ic-carbon-connection-signal-off" viewBox="0 0 32 32"><path fill="currentColor" d="M26 13a8.9 8.9 0 0 1-2.525 6.234l1.413 1.413A10.98 10.98 0 0 0 23.601 4.2l-1.202 1.6A8.93 8.93 0 0 1 26 13"/><path fill="currentColor" d="M21 13a5 5 0 0 1-.902 2.856l1.427 1.428a6.983 6.983 0 0 0-.858-9.501l-1.334 1.49A5 5 0 0 1 21 13m9 15.586L3.414 2L2 3.414l3.71 3.71A10.98 10.98 0 0 0 8.4 21.801l1.2-1.6A8.97 8.97 0 0 1 7.172 8.585l2.197 2.197a6.97 6.97 0 0 0 1.964 7.435l1.334-1.49A5 5 0 0 1 11 13a5 5 0 0 1 .04-.546l3.96 3.96V30h2V18.414L28.586 30Z"/></symbol><symbol id="ic-carbon-notification" viewBox="0 0 32 32"><path fill="currentColor" d="M28.707 19.293L26 16.586V13a10.014 10.014 0 0 0-9-9.95V1h-2v2.05A10.014 10.014 0 0 0 6 13v3.586l-2.707 2.707A1 1 0 0 0 3 20v3a1 1 0 0 0 1 1h7v.777a5.15 5.15 0 0 0 4.5 5.199A5.006 5.006 0 0 0 21 25v-1h7a1 1 0 0 0 1-1v-3a1 1 0 0 0-.293-.707M19 25a3 3 0 0 1-6 0v-1h6Zm8-3H5v-1.586l2.707-2.707A1 1 0 0 0 8 17v-4a8 8 0 0 1 16 0v4a1 1 0 0 0 .293.707L27 20.414Z"/></symbol><symbol id="ic-carbon-settings" viewBox="0 0 32 32"><path fill="currentColor" d="M27 16.76v-1.53l1.92-1.68A2 2 0 0 0 29.3 11l-2.36-4a2 2 0 0 0-1.73-1a2 2 0 0 0-.64.1l-2.43.82a11 11 0 0 0-1.31-.75l-.51-2.52a2 2 0 0 0-2-1.61h-4.68a2 2 0 0 0-2 1.61l-.51 2.52a11.5 11.5 0 0 0-1.32.75l-2.38-.86A2 2 0 0 0 6.79 6a2 2 0 0 0-1.73 1L2.7 11a2 2 0 0 0 .41 2.51L5 15.24v1.53l-1.89 1.68A2 2 0 0 0 2.7 21l2.36 4a2 2 0 0 0 1.73 1a2 2 0 0 0 .64-.1l2.43-.82a11 11 0 0 0 1.31.75l.51 2.52a2 2 0 0 0 2 1.61h4.72a2 2 0 0 0 2-1.61l.51-2.52a11.5 11.5 0 0 0 1.32-.75l2.42.82a2 2 0 0 0 .64.1a2 2 0 0 0 1.73-1l2.28-4a2 2 0 0 0-.41-2.51ZM25.21 24l-3.43-1.16a8.9 8.9 0 0 1-2.71 1.57L18.36 28h-4.72l-.71-3.55a9.4 9.4 0 0 1-2.7-1.57L6.79 24l-2.36-4l2.72-2.4a8.9 8.9 0 0 1 0-3.13L4.43 12l2.36-4l3.43 1.16a8.9 8.9 0 0 1 2.71-1.57L13.64 4h4.72l.71 3.55a9.4 9.4 0 0 1 2.7 1.57L25.21 8l2.36 4l-2.72 2.4a8.9 8.9 0 0 1 0 3.13L27.57 20Z"/><path fill="currentColor" d="M16 22a6 6 0 1 1 6-6a5.94 5.94 0 0 1-6 6m0-10a3.91 3.91 0 0 0-4 4a3.91 3.91 0 0 0 4 4a3.91 3.91 0 0 0 4-4a3.91 3.91 0 0 0-4-4"/></symbol><symbol id="ic-carbon-side-panel-close" viewBox="0 0 32 32"><path fill="currentColor" d="M28 4H4c-1.1 0-2 .9-2 2v20c0 1.1.9 2 2 2h24c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2M10 26H4V6h6zm18-11H17.8l3.6-3.6L20 10l-6 6l6 6l1.4-1.4l-3.6-3.6H28v9H12V6h16z"/></symbol><symbol id="ic-carbon-asleep" viewBox="0 0 32 32"><path fill="currentColor" d="M13.503 5.414a15.076 15.076 0 0 0 11.593 18.194a11.1 11.1 0 0 1-7.975 3.39c-.138 0-.278.005-.418 0a11.094 11.094 0 0 1-3.2-21.584M14.98 3a1 1 0 0 0-.175.016a13.096 13.096 0 0 0 1.825 25.981c.164.006.328 0 .49 0a13.07 13.07 0 0 0 10.703-5.555a1.01 1.01 0 0 0-.783-1.565A13.08 13.08 0 0 1 15.89 4.38A1.015 1.015 0 0 0 14.98 3"/></symbol><symbol id="ic-carbon-store" viewBox="0 0 32 32"><path fill="currentColor" d="m30 10.68l-2-6A1 1 0 0 0 27 4H5a1 1 0 0 0-1 .68l-2 6A1.2 1.2 0 0 0 2 11v6a1 1 0 0 0 1 1h1v10h2V18h6v10h16V18h1a1 1 0 0 0 1-1v-6a1.2 1.2 0 0 0 0-.32M26 26H14v-8h12Zm2-10h-4v-4h-2v4h-5v-4h-2v4h-5v-4H8v4H4v-4.84L5.72 6h20.56L28 11.16Z"/></symbol><symbol id="ic-carbon-restaurant" viewBox="0 0 32 32"><path fill="currentColor" d="M9 2h2v10H9z"/><path fill="currentColor" d="M14 11a4 4 0 0 1-8 0V2H4v9a6 6 0 0 0 5 5.91V30h2V16.91A6 6 0 0 0 16 11V2h-2Zm8-9h-1v28h2V20h3a2 2 0 0 0 2-2V8a5.78 5.78 0 0 0-6-6m4 16h-3V4.09c2.88.56 3 3.54 3 3.91Z"/></symbol><symbol id="ic-carbon-gift" viewBox="0 0 32 32"><path fill="currentColor" d="M26 10h-2.762A4.487 4.487 0 0 0 16 4.707A4.487 4.487 0 0 0 8.762 10H6a2.003 2.003 0 0 0-2 2v4a2.003 2.003 0 0 0 2 2v10a2.003 2.003 0 0 0 2 2h16a2.003 2.003 0 0 0 2-2V18a2.003 2.003 0 0 0 2-2v-4a2.003 2.003 0 0 0-2-2m-9-2.5a2.5 2.5 0 1 1 2.5 2.5H17ZM12.5 5A2.503 2.503 0 0 1 15 7.5V10h-2.5a2.5 2.5 0 0 1 0-5M6 12h9v4H6Zm2 6h7v10H8Zm16.001 10H17V18h7ZM17 16v-4h9l.001 4Z"/></symbol><symbol id="ic-carbon-apps" viewBox="0 0 32 32"><path fill="currentColor" d="M8 4v4H4V4Zm2-2H2v8h8Zm8 2v4h-4V4Zm2-2h-8v8h8Zm8 2v4h-4V4Zm2-2h-8v8h8ZM8 14v4H4v-4Zm2-2H2v8h8Zm8 2v4h-4v-4Zm2-2h-8v8h8Zm8 2v4h-4v-4Zm2-2h-8v8h8ZM8 24v4H4v-4Zm2-2H2v8h8Zm8 2v4h-4v-4Zm2-2h-8v8h8Zm8 2v4h-4v-4Zm2-2h-8v8h8Z"/></symbol><symbol id="ic-carbon-filter" viewBox="0 0 32 32"><path fill="currentColor" d="M18 28h-4a2 2 0 0 1-2-2v-7.59L4.59 11A2 2 0 0 1 4 9.59V6a2 2 0 0 1 2-2h20a2 2 0 0 1 2 2v3.59a2 2 0 0 1-.59 1.41L20 18.41V26a2 2 0 0 1-2 2M6 6v3.59l8 8V26h4v-8.41l8-8V6Z"/></symbol><symbol id="ic-carbon-search" viewBox="0 0 32 32"><path fill="currentColor" d="m29 27.586l-7.552-7.552a11.018 11.018 0 1 0-1.414 1.414L27.586 29ZM4 13a9 9 0 1 1 9 9a9.01 9.01 0 0 1-9-9"/></symbol><symbol id="ic-carbon-settings-adjust" viewBox="0 0 32 32"><path fill="currentColor" d="M30 8h-4.1c-.5-2.3-2.5-4-4.9-4s-4.4 1.7-4.9 4H2v2h14.1c.5 2.3 2.5 4 4.9 4s4.4-1.7 4.9-4H30zm-9 4c-1.7 0-3-1.3-3-3s1.3-3 3-3s3 1.3 3 3s-1.3 3-3 3M2 24h4.1c.5 2.3 2.5 4 4.9 4s4.4-1.7 4.9-4H30v-2H15.9c-.5-2.3-2.5-4-4.9-4s-4.4 1.7-4.9 4H2zm9-4c1.7 0 3 1.3 3 3s-1.3 3-3 3s-3-1.3-3-3s1.3-3 3-3"/></symbol><symbol id="ic-carbon-chevron-right" viewBox="0 0 32 32"><path fill="currentColor" d="M22 16L12 26l-1.4-1.4l8.6-8.6l-8.6-8.6L12 6z"/></symbol><symbol id="ic-carbon-timer" viewBox="0 0 32 32"><path fill="currentColor" d="M15 11h2v9h-2zm-2-9h6v2h-6z"/><path fill="currentColor" d="m28 9l-1.42-1.41l-2.25 2.25a10.94 10.94 0 1 0 1.18 1.65ZM16 26a9 9 0 1 1 9-9a9 9 0 0 1-9 9"/></symbol><symbol id="ic-carbon-flash" viewBox="0 0 32 32"><path fill="currentColor" d="M11.61 29.92a1 1 0 0 1-.6-1.07L12.83 17H8a1 1 0 0 1-1-1.23l3-13A1 1 0 0 1 11 2h10a1 1 0 0 1 .78.37a1 1 0 0 1 .2.85L20.25 11H25a1 1 0 0 1 .9.56a1 1 0 0 1-.11 1l-13 17A1 1 0 0 1 12 30a1.1 1.1 0 0 1-.39-.08M17.75 13l2-9H11.8L9.26 15h5.91l-1.59 10.28L23 13Z"/></symbol><symbol id="ic-carbon-checkmark-filled" viewBox="0 0 32 32"><path fill="currentColor" d="M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2m-2 19.59l-5-5L10.59 15L14 18.41L21.41 11l1.596 1.586Z"/><path fill="none" d="m14 21.591l-5-5L10.591 15L14 18.409L21.41 11l1.595 1.585z"/></symbol><symbol id="ic-carbon-box" viewBox="0 0 32 32"><path fill="currentColor" d="M20 21h-8a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2m-8-4v2h8v-2Z"/><path fill="currentColor" d="M28 4H4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2v16a2 2 0 0 0 2 2h20a2 2 0 0 0 2-2V12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2m-2 24H6V12h20Zm2-18H4V6h24z"/></symbol><symbol id="ic-carbon-arrow-up" viewBox="0 0 32 32"><path fill="currentColor" d="M16 4L6 14l1.41 1.41L15 7.83V28h2V7.83l7.59 7.58L26 14z"/></symbol><symbol id="ic-carbon-arrow-down" viewBox="0 0 32 32"><path fill="currentColor" d="M24.59 16.59L17 24.17V4h-2v20.17l-7.59-7.58L6 18l10 10l10-10z"/></symbol><symbol id="ic-carbon-menu" viewBox="0 0 32 32"><path fill="currentColor" d="M4 6h24v2H4zm0 18h24v2H4zm0-12h24v2H4zm0 6h24v2H4z"/></symbol><symbol id="ic-carbon-list" viewBox="0 0 32 32"><path fill="currentColor" d="M10 6h18v2H10zm0 18h18v2H10zm0-9h18v2H10zm-6 0h2v2H4zm0-9h2v2H4zm0 18h2v2H4z"/></symbol><symbol id="ic-carbon-play-filled" viewBox="0 0 32 32"><path fill="none" d="M11 23a1 1 0 0 1-1-1V10a1 1 0 0 1 1.447-.894l12 6a1 1 0 0 1 0 1.788l-12 6A1 1 0 0 1 11 23"/><path fill="currentColor" d="M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2m7.447 14.895l-12 6A1 1 0 0 1 10 22V10a1 1 0 0 1 1.447-.894l12 6a1 1 0 0 1 0 1.788"/></symbol><symbol id="ic-carbon-pause" viewBox="0 0 32 32"><path fill="currentColor" d="M12 8v16H8V8zm0-2H8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2m12 2v16h-4V8zm0-2h-4a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2"/></symbol><symbol id="ic-carbon-sun" viewBox="0 0 32 32"><path fill="currentColor" d="M16 12.005a4 4 0 1 1-4 4a4.005 4.005 0 0 1 4-4m0-2a6 6 0 1 0 6 6a6 6 0 0 0-6-6M5.394 6.813L6.81 5.399l3.505 3.506L8.9 10.319zM2 15.005h5v2H2zm3.394 10.193L8.9 21.692l1.414 1.414l-3.505 3.506zM15 25.005h2v5h-2zm6.687-1.9l1.414-1.414l3.506 3.506l-1.414 1.414zm3.313-8.1h5v2h-5zm-3.313-6.101l3.506-3.506l1.414 1.414l-3.506 3.506zM15 2.005h2v5h-2z"/></symbol><symbol id="ic-carbon-moon" viewBox="0 0 32 32"><path fill="currentColor" d="M13.503 5.414a15.076 15.076 0 0 0 11.593 18.194a11.1 11.1 0 0 1-7.975 3.39c-.138 0-.278.005-.418 0a11.094 11.094 0 0 1-3.2-21.584M14.98 3a1 1 0 0 0-.175.016a13.096 13.096 0 0 0 1.825 25.981c.164.006.328 0 .49 0a13.07 13.07 0 0 0 10.703-5.555a1.01 1.01 0 0 0-.783-1.565A13.08 13.08 0 0 1 15.89 4.38A1.015 1.015 0 0 0 14.98 3"/></symbol><symbol id="ic-carbon-collapse-all" viewBox="0 0 32 32"><path fill="currentColor" d="M30 15h-2V7H13V5h15a2 2 0 0 1 2 2Z"/><path fill="currentColor" d="M25 20h-2v-8H8v-2h15a2 2 0 0 1 2 2Z"/><path fill="currentColor" d="M18 27H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2M4 17v8h14.001L18 17Z"/></symbol><symbol id="ic-carbon-expand-all" viewBox="0 0 32 32"><path fill="currentColor" d="M12 10h14a2.003 2.003 0 0 0 2-2V4a2.003 2.003 0 0 0-2-2H12a2.003 2.003 0 0 0-2 2v1H6V2H4v23a2.003 2.003 0 0 0 2 2h4v1a2.003 2.003 0 0 0 2 2h14a2.003 2.003 0 0 0 2-2v-4a2.003 2.003 0 0 0-2-2H12a2.003 2.003 0 0 0-2 2v1H6v-8h4v1a2.003 2.003 0 0 0 2 2h14a2.003 2.003 0 0 0 2-2v-4a2.003 2.003 0 0 0-2-2H12a2.003 2.003 0 0 0-2 2v1H6V7h4v1a2.003 2.003 0 0 0 2 2m0-6h14l.001 4H12Zm0 20h14l.001 4H12Zm0-10h14l.001 4H12Z"/></symbol><symbol id="ic-carbon-clean" viewBox="0 0 32 32"><path fill="currentColor" d="M26 20h-6v-2h6zm4 8h-6v-2h6zm-2-4h-6v-2h6z"/><path fill="currentColor" d="M17.003 20a4.9 4.9 0 0 0-2.404-4.173L22 3l-1.73-1l-7.577 13.126a5.7 5.7 0 0 0-5.243 1.503C3.706 20.24 3.996 28.682 4.01 29.04a1 1 0 0 0 1 .96h14.991a1 1 0 0 0 .6-1.8c-3.54-2.656-3.598-8.146-3.598-8.2m-5.073-3.003A3.11 3.11 0 0 1 15.004 20c0 .038.002.208.017.469l-5.9-2.624a3.8 3.8 0 0 1 2.809-.848M15.45 28A5.2 5.2 0 0 1 14 25h-2a6.5 6.5 0 0 0 .968 3h-2.223A16.6 16.6 0 0 1 10 24H8a17.3 17.3 0 0 0 .665 4H6c.031-1.836.29-5.892 1.803-8.553l7.533 3.35A13 13 0 0 0 17.596 28Z"/></symbol><symbol id="ic-carbon-trash-can" viewBox="0 0 32 32"><path fill="currentColor" d="M12 12h2v12h-2zm6 0h2v12h-2z"/><path fill="currentColor" d="M4 6v2h2v20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8h2V6Zm4 22V8h16v20Zm4-26h8v2h-8z"/></symbol><symbol id="ic-carbon-stop-filled-alt" viewBox="0 0 32 32"><path fill="currentColor" d="M24 6H8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2"/></symbol><symbol id="ic-fa-coins" viewBox="0 0 512 512"><path fill="currentColor" d="M0 405.3V448c0 35.3 86 64 192 64s192-28.7 192-64v-42.7C342.7 434.4 267.2 448 192 448S41.3 434.4 0 405.3M320 128c106 0 192-28.7 192-64S426 0 320 0S128 28.7 128 64s86 64 192 64M0 300.4V352c0 35.3 86 64 192 64s192-28.7 192-64v-51.6c-41.3 34-116.9 51.6-192 51.6S41.3 334.4 0 300.4m416 11c57.3-11.1 96-31.7 96-55.4v-42.7c-23.2 16.4-57.3 27.6-96 34.5zM192 160C86 160 0 195.8 0 240s86 80 192 80s192-35.8 192-80s-86-80-192-80m219.3 56.3c60-10.8 100.7-32 100.7-56.3v-42.7c-35.5 25.1-96.5 38.6-160.7 41.8c29.5 14.3 51.2 33.5 60 57.2"/></symbol><symbol id="ic-fa-ticket-alt" viewBox="0 0 512 512"><path fill="currentColor" d="M128 160h320v192H128zm400 96c0 26.51 21.49 48 48 48v96c0 26.51-21.49 48-48 48H48c-26.51 0-48-21.49-48-48v-96c26.51 0 48-21.49 48-48s-21.49-48-48-48v-96c0-26.51 21.49-48 48-48h480c26.51 0 48 21.49 48 48v96c-26.51 0-48 21.49-48 48m-48-104c0-13.255-10.745-24-24-24H120c-13.255 0-24 10.745-24 24v208c0 13.255 10.745 24 24 24h336c13.255 0 24-10.745 24-24z"/></symbol><symbol id="ic-fa-seedling" viewBox="0 0 512 512"><path fill="currentColor" d="M64 96H0c0 123.7 100.3 224 224 224v144c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V320C288 196.3 187.7 96 64 96m384-64c-84.2 0-157.4 46.5-195.7 115.2c27.7 30.2 48.2 66.9 59 107.6C424 243.1 512 147.9 512 32z"/></symbol><symbol id="ic-fa-gem" viewBox="0 0 512 512"><path fill="currentColor" d="M485.5 0L576 160H474.9L405.7 0zm-128 0l69.2 160H149.3L218.5 0zm-267 0h79.8l-69.2 160H0zM0 192h100.7l123 251.7c1.5 3.1-2.7 5.9-5 3.3zm148.2 0h279.6l-137 318.2c-1 2.4-4.5 2.4-5.5 0zm204.1 251.7l123-251.7H576L357.3 446.9c-2.3 2.7-6.5-.1-5-3.2"/></symbol><symbol id="ic-fa-flask" viewBox="0 0 512 512"><path fill="currentColor" d="M437.2 403.5L320 215V64h8c13.3 0 24-10.7 24-24V24c0-13.3-10.7-24-24-24H120c-13.3 0-24 10.7-24 24v16c0 13.3 10.7 24 24 24h8v151L10.8 403.5C-18.5 450.6 15.3 512 70.9 512h306.2c55.7 0 89.4-61.5 60.1-108.5M137.9 320l48.2-77.6c3.7-5.2 5.8-11.6 5.8-18.4V64h64v160c0 6.9 2.2 13.2 5.8 18.4l48.2 77.6z"/></symbol><symbol id="ic-fa-vial" viewBox="0 0 512 512"><path fill="currentColor" d="M477.7 186.1L309.5 18.3c-3.1-3.1-8.2-3.1-11.3 0l-34 33.9c-3.1 3.1-3.1 8.2 0 11.3l11.2 11.1L33 316.5c-38.8 38.7-45.1 102-9.4 143.5c20.6 24 49.5 36 78.4 35.9c26.4 0 52.8-10 72.9-30.1l246.3-245.7l11.2 11.1c3.1 3.1 8.2 3.1 11.3 0l34-33.9c3.1-3 3.1-8.1 0-11.2M318 256H161l148-147.7l78.5 78.3z"/></symbol><symbol id="ic-fa-bookmark" viewBox="0 0 512 512"><path fill="currentColor" d="M0 512V48C0 21.49 21.49 0 48 0h288c26.51 0 48 21.49 48 48v464L192 400z"/></symbol><symbol id="ic-fa-clock" viewBox="0 0 512 512"><path fill="currentColor" d="M256 8C119 8 8 119 8 256s111 248 248 248s248-111 248-248S393 8 256 8m92.49 313l-20 25a16 16 0 0 1-22.49 2.5l-67-49.72a40 40 0 0 1-15-31.23V112a16 16 0 0 1 16-16h32a16 16 0 0 1 16 16v144l58 42.5a16 16 0 0 1 2.49 22.5"/></symbol><symbol id="ic-fa-leaf" viewBox="0 0 512 512"><path fill="currentColor" d="M546.2 9.7c-5.6-12.5-21.6-13-28.3-1.2C486.9 62.4 431.4 96 368 96h-80C182 96 96 182 96 288c0 7 .8 13.7 1.5 20.5C161.3 262.8 253.4 224 384 224c8.8 0 16 7.2 16 16s-7.2 16-16 16C132.6 256 26 410.1 2.4 468c-6.6 16.3 1.2 34.9 17.5 41.6c16.4 6.8 35-1.1 41.8-17.3c1.5-3.6 20.9-47.9 71.9-90.6c32.4 43.9 94 85.8 174.9 77.2C465.5 467.5 576 326.7 576 154.3c0-50.2-10.8-102.2-29.8-144.6"/></symbol></svg>
+<div class="app">
+  <!-- 侧栏：沿用现有导航，不动结构 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo"><svg class="ic"><use href="#ic-carbon-sprout"></use></svg></div>
+      <div>
+        <div class="brand-name">农场智能助手</div>
+        <div class="brand-sub">多账号托管</div>
+      </div>
+    </div>
+
+    <div class="space-switch">
+      <button class="is-active">农场</button>
+      <button>牧场</button>
+      <button>餐厅</button>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-item is-active"><svg class="ic"><use href="#ic-carbon-dashboard"></use></svg>概览</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-sprout"></use></svg>个人</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-book"></use></svg>图鉴</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-events"></use></svg>活动</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-user-multiple"></use></svg>好友</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-chart-line"></use></svg>分析</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-calendar"></use></svg>节令日历</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-shopping-cart"></use></svg>游戏商城</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-settings"></use></svg>设置</div>
+    </nav>
+
+    <div class="side-foot">
+      <div class="account-chip">
+        <div class="avatar-sm">禾</div>
+        <div>
+          <div class="account-chip__name">青禾（主号）</div>
+          <div class="account-chip__meta">在线 · QQ 区</div>
+        </div>
+        <svg class="ic ic-14"><use href="#ic-carbon-chevron-right"></use></svg>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="header">
+      <h1 class="page-title"><svg class="ic ic-20"><use href="#ic-carbon-dashboard"></use></svg>概览</h1>
+      <div class="tools">
+        <button class="icon-btn" aria-label="通知"><svg class="ic"><use href="#ic-carbon-notification"></use></svg></button>
+        <button class="icon-btn" aria-label="收起侧栏"><svg class="ic"><use href="#ic-carbon-side-panel-close"></use></svg></button>
+        <button class="icon-btn" aria-label="切换主题"><svg class="ic"><use href="#ic-carbon-asleep"></use></svg></button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- 第一行：账号身份（7 列）+ 资产与库存（5 列） -->
+      <section class="card span-7 acct">
+        <div class="acct-main">
+          <div class="avatar">禾<i class="avatar__dot"></i></div>
+          <div class="acct-id">
+            <div class="acct-name-row">
+              <strong class="acct-name">青禾</strong>
+              <span class="lv">Lv.37</span>
+            </div>
+            <div class="acct-meta">
+              <span class="presence">在线</span>
+              <span>已运行 02:41:15</span>
+              <i class="meta-sep"></i>
+              <span>QQ 区</span>
+            </div>
+          </div>
+          <button class="icon-btn" aria-label="刷新预测数据" title="刷新预测数据"><svg class="ic"><use href="#ic-carbon-renew"></use></svg></button>
+        </div>
+
+        <div class="exp">
+          <div class="exp-labels">
+            <span>经验 128,460 / 210,000</span>
+            <span>距 38 级还差 81,540<b>61%</b></span>
+          </div>
+          <div class="exp-track"><div class="exp-bar" style="width:61%"></div></div>
+        </div>
+
+        <div class="acct-foot">
+          <span>本次经验/时<b>1,240</b></span>
+          <span>升级预测<b>明天 06:20</b></span>
+        </div>
+      </section>
+
+      <section class="card span-5 ledger-card">
+        <div class="ledger">
+          <div class="ledger-group">
+            <div class="group-label">资产</div>
+            <ul class="ledger-list">
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-coins"></use></svg>金币</span><span class="v">1,284,600<span class="delta">+3,200</span></span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-ticket-alt"></use></svg>点券</span><span class="v">960<span class="delta">+40</span></span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-seedling"></use></svg>金豆豆</span><span class="v">412,800</span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-gem"></use></svg>钻石</span><span class="v">320</span></li>
+            </ul>
+          </div>
+          <div class="ledger-group">
+            <div class="group-label">库存</div>
+            <ul class="ledger-list">
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-flask"></use></svg>普通化肥</span><span class="v">12.5h</span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-vial"></use></svg>有机化肥</span><span class="v">4.2h</span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-bookmark"></use></svg>普通收藏点</span><span class="v">128</span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-bookmark"></use></svg>典藏收藏点</span><span class="v">9</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 第二行：下一次什么时候动（4 列）+ 今天干了多少（8 列） -->
+      <section class="card span-4">
+        <div class="card-head">
+          <h2 class="card-title">下次巡查</h2>
+          <span class="live">自动运行中</span>
+        </div>
+        <div class="countdowns">
+          <div class="cd">
+            <div class="cd-label"><svg class="ic ic-14"><use href="#ic-carbon-sprout"></use></svg>农场</div>
+            <div class="cd-val">00:04:21</div>
+          </div>
+          <div class="cd">
+            <div class="cd-label"><svg class="ic ic-14"><use href="#ic-carbon-collaborate"></use></svg>好友任务</div>
+            <div class="cd-val">00:11:08</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card span-8">
+        <div class="card-head">
+          <h2 class="card-title">今日统计</h2>
+          <span class="card-sub">本次运行累计</span>
+        </div>
+        <div class="stat-strip">
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-wheat"></use></svg></div><div class="stat-v">248</div><div class="stat-k">收获</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-agriculture-analytics"></use></svg></div><div class="stat-v">36</div><div class="stat-k">务农</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-chemistry"></use></svg></div><div class="stat-v">24</div><div class="stat-k">施肥</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-sprout"></use></svg></div><div class="stat-v">42</div><div class="stat-k">种植</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-run"></use></svg></div><div class="stat-v">17</div><div class="stat-k">偷菜</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-collaborate"></use></svg></div><div class="stat-v">22</div><div class="stat-k">帮务农</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-task-complete"></use></svg></div><div class="stat-v">5</div><div class="stat-k">任务</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-currency-dollar"></use></svg></div><div class="stat-v">12</div><div class="stat-k">出售</div></div>
+        </div>
+      </section>
+
+      <!-- 第三行：运行日志，整行阅读区 -->
+      <section class="card span-12 log-card">
+        <div class="log-head">
+          <h2 class="card-title">运行日志</h2>
+          <span class="card-sub" style="margin-left:0">最近 200 条</span>
+          <div class="seg">
+            <button class="is-active">农场</button>
+            <button>好友</button>
+            <button>全部</button>
+          </div>
+          <label class="switch"><span class="switch-track"></span>自动滚动</label>
+        </div>
+
+        <ul class="logs">
+          <li class="log-row"><span class="log-time">14:31:02</span><span class="log-tag">农场</span><span class="log-text">巡查完成：12 块地，3 块可收，2 块缺水</span></li>
+          <li class="log-row"><span class="log-time">14:31:03</span><span class="log-tag">农场</span><span class="log-text">收获 白萝卜 ×24，经验 +168，金币 +432</span></li>
+          <li class="log-row"><span class="log-time">14:31:05</span><span class="log-tag">农场</span><span class="log-text">播种 白萝卜 ×24，消耗种子 24</span></li>
+          <li class="log-row"><span class="log-time">14:31:06</span><span class="log-tag">农场</span><span class="log-text">施肥 普通化肥 ×6，剩余 12.5h</span></li>
+          <li class="log-row"><span class="log-time">14:30:41</span><span class="log-tag is-friend">好友</span><span class="log-text">帮 阿禾 务农 6 块地，经验 +42</span></li>
+          <li class="log-row"><span class="log-time">14:30:38</span><span class="log-tag is-friend">好友</span><span class="log-text">偷菜 橘子汽水 家 草莓 ×8</span></li>
+          <li class="log-row"><span class="log-time">14:29:55</span><span class="log-tag is-task">任务</span><span class="log-text">领取「每日收获」奖励，金币 +200</span></li>
+          <li class="log-row"><span class="log-time">14:29:50</span><span class="log-tag">农场</span><span class="log-text">出售 白萝卜 ×48，金币 +1,152</span></li>
+          <li class="log-row"><span class="log-time">14:28:12</span><span class="log-tag is-friend">好友</span><span class="log-text">巡查 12 位好友，可互动 4 位</span></li>
+          <li class="log-row"><span class="log-time">14:27:30</span><span class="log-tag">农场</span><span class="log-text">本轮巡查开始，下次间隔 5 分钟</span></li>
+        </ul>
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>

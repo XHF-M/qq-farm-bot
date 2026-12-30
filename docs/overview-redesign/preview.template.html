@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>概览页设计优化 · 高保真效果图</title>
+<style>
+:root{
+  /* 颜色（沿用产品既有 --ui-* 绿灰体系） */
+  --c-bg:#f3f5ef;
+  --c-surface:#ffffff;
+  --c-surface-soft:#eef3ec;
+  --c-border:rgba(58,86,68,0.12);
+  --c-border-strong:rgba(58,86,68,0.22);
+  --c-ink:#243028;
+  --c-ink-muted:#5f6a61;
+  --c-ink-subtle:#68736b;
+  --c-primary:#438d63;
+  --c-primary-soft:#e4f1e7;
+  --c-online:#3fa765;
+  --c-warn:#c58b3f;
+  --c-warn-soft:#fbf2e3;
+  --c-blue:#5c8fa8;
+  --c-blue-soft:#eaf2f5;
+  --c-primary-text:#2c6b45;
+  --c-warn-text:#8a5a16;
+  --c-blue-text:#3f6b82;
+  --shadow-card:0 1px 2px rgba(45,66,52,0.04), 0 6px 20px rgba(45,66,52,0.05);
+
+  /* 圆角 */
+  --r-card:14px;
+  --r-control:10px;
+  --r-sm:8px;
+  --r-pill:999px;
+  --r-avatar:16px;
+
+  /* 间距（4px 基准） */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px;
+  --sp-6:24px; --sp-8:32px; --sp-10:40px; --sp-12:48px; --sp-16:64px;
+
+  /* 字号 / 字重 */
+  --fs-page:22px; --fs-card:15px; --fs-metric:20px; --fs-count:22px;
+  --fs-body:13px; --fs-cap:12px; --fs-delta:11px; --fs-nav:13px;
+  --fw-500:500; --fw-600:600; --fw-700:700;
+
+  /* 尺寸 */
+  --sz-sidebar:248px;
+  --sz-header:64px;
+  --sz-avatar:48px;
+  --sz-avatar-sm:32px;
+  --sz-icon-sm:14px;
+  --sz-icon-md:16px;
+  --sz-icon-lg:20px;
+  --sz-btn:32px;
+  --sz-nav:36px;
+  --sz-badge:20px;
+  --sz-bar:8px;
+  --sz-log-row:28px;
+  --sz-log-min:400px;
+  --sz-tag:20px;
+  --sz-switch-w:32px;
+  --sz-switch-h:18px;
+  --sz-logo:32px;
+
+  /* 描边 / 动效 */
+  --bw:1px;
+  --dur-fast:160ms;
+  --ease:cubic-bezier(0.4,0,0.2,1);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  width:1440px;
+  background:var(--c-bg);
+  color:var(--c-ink);
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  font-size:var(--fs-body);
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+.app{display:flex;width:1440px;min-height:900px;}
+
+/* ---------- 侧栏 ---------- */
+.sidebar{
+  width:var(--sz-sidebar);flex:none;
+  display:flex;flex-direction:column;gap:var(--sp-4);
+  padding:var(--sp-4) var(--sp-3);
+  border-right:var(--bw) solid var(--c-border);
+}
+.brand{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-1) var(--sp-2);}
+.logo{
+  width:var(--sz-logo);height:var(--sz-logo);flex:none;
+  display:grid;place-items:center;
+  border-radius:var(--r-control);
+  background:var(--c-primary);color:#fff;
+}
+.logo .ic{width:var(--sz-icon-md);height:var(--sz-icon-md);}
+.brand-name{font-size:var(--fs-card);font-weight:var(--fw-700);line-height:1.3;}
+.brand-sub{font-size:var(--fs-cap);color:var(--c-ink-muted);line-height:1.3;}
+
+.space-switch{
+  display:flex;gap:var(--sp-1);
+  padding:var(--sp-1);
+  border-radius:var(--r-control);
+  background:var(--c-surface-soft);
+}
+.space-switch button{
+  flex:1;height:var(--sz-nav);border:0;border-radius:var(--r-sm);
+  background:transparent;color:var(--c-ink-muted);
+  font-family:inherit;font-size:var(--fs-cap);font-weight:var(--fw-500);
+  cursor:pointer;
+}
+.space-switch button.is-active{
+  background:var(--c-surface);color:var(--c-ink);
+  font-weight:var(--fw-600);
+  box-shadow:var(--shadow-card);
+}
+
+.nav{display:flex;flex-direction:column;gap:var(--sp-1);}
+.nav-item{
+  display:flex;align-items:center;gap:var(--sp-3);
+  height:var(--sz-nav);padding:0 var(--sp-3);
+  border-radius:var(--r-control);
+  color:var(--c-ink-muted);
+  font-size:var(--fs-nav);font-weight:var(--fw-500);
+  cursor:pointer;transition:background var(--dur-fast) var(--ease);
+}
+.nav-item .ic{color:currentColor;}
+.nav-item:hover{background:var(--c-surface-soft);}
+.nav-item.is-active{background:var(--c-primary-soft);color:var(--c-ink);font-weight:var(--fw-600);}
+.nav-item.is-active .ic{color:var(--c-primary);}
+
+.side-foot{margin-top:auto;}
+.account-chip{
+  display:flex;align-items:center;gap:var(--sp-3);
+  padding:var(--sp-2) var(--sp-3);
+  border:var(--bw) solid var(--c-border);
+  border-radius:var(--r-control);
+  background:var(--c-surface);
+}
+.avatar-sm{
+  width:var(--sz-avatar-sm);height:var(--sz-avatar-sm);flex:none;
+  display:grid;place-items:center;
+  border-radius:var(--r-sm);
+  background:var(--c-primary-soft);color:var(--c-primary);
+  font-size:var(--fs-body);font-weight:var(--fw-700);
+}
+.account-chip__name{font-size:var(--fs-body);font-weight:var(--fw-600);line-height:1.3;}
+.account-chip__meta{font-size:var(--fs-cap);color:var(--c-ink-muted);line-height:1.3;}
+.account-chip .ic{margin-left:auto;color:var(--c-ink-subtle);}
+
+/* ---------- 主区 ---------- */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;}
+.header{
+  height:var(--sz-header);flex:none;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 var(--sp-8);
+}
+.page-title{display:flex;align-items:center;gap:var(--sp-2);margin:0;font-size:var(--fs-page);font-weight:var(--fw-700);line-height:1.3;}
+.page-title .ic{color:var(--c-primary);}
+.tools{display:flex;align-items:center;gap:var(--sp-1);}
+.icon-btn{
+  width:var(--sz-btn);height:var(--sz-btn);
+  display:grid;place-items:center;
+  border:0;border-radius:var(--r-pill);
+  background:transparent;color:var(--c-ink-muted);
+  cursor:pointer;transition:background var(--dur-fast) var(--ease);
+}
+.icon-btn:hover{background:var(--c-surface-soft);color:var(--c-ink);}
+
+.content{
+  display:grid;grid-template-columns:repeat(12,minmax(0,1fr));
+  gap:var(--sp-6) var(--sp-4);
+  padding:0 var(--sp-8) var(--sp-8);
+}
+.span-4{grid-column:span 4;}
+.span-5{grid-column:span 5;}
+.span-7{grid-column:span 7;}
+.span-8{grid-column:span 8;}
+.span-12{grid-column:span 12;}
+
+.card{
+  min-width:0;
+  padding:var(--sp-6);
+  border:var(--bw) solid var(--c-border);
+  border-radius:var(--r-card);
+  background:var(--c-surface);
+  box-shadow:var(--shadow-card);
+}
+.card-head{display:flex;align-items:baseline;gap:var(--sp-3);}
+.ledger-card{display:flex;flex-direction:column;justify-content:center;}
+.card-title{margin:0;font-size:var(--fs-card);font-weight:var(--fw-600);line-height:1.4;}
+.card-sub{margin-left:auto;font-size:var(--fs-cap);color:var(--c-ink-subtle);}
+.ic{width:var(--sz-icon-md);height:var(--sz-icon-md);flex:none;fill:currentColor;}
+.ic-14{width:var(--sz-icon-sm);height:var(--sz-icon-sm);}
+.ic-20{width:var(--sz-icon-lg);height:var(--sz-icon-lg);}
+
+/* 卡片一：账号 */
+.acct{display:flex;flex-direction:column;gap:var(--sp-4);}
+.acct-main{display:flex;align-items:center;gap:var(--sp-4);}
+.avatar{
+  position:relative;width:var(--sz-avatar);height:var(--sz-avatar);flex:none;
+  display:grid;place-items:center;
+  border-radius:var(--r-avatar);
+  background:var(--c-primary-soft);color:var(--c-primary);
+  font-size:var(--fs-metric);font-weight:var(--fw-700);
+}
+.avatar__dot{
+  position:absolute;right:0;bottom:0;
+  width:var(--sp-3);height:var(--sp-3);
+  border:var(--bw) solid var(--c-surface);
+  border-radius:var(--r-pill);
+  background:var(--c-online);
+}
+.acct-id{min-width:0;flex:1;display:flex;flex-direction:column;gap:var(--sp-1);}
+.acct-name-row{display:flex;align-items:center;gap:var(--sp-2);}
+.acct-name{font-size:var(--fs-metric);font-weight:var(--fw-700);line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.lv{
+  flex:none;height:var(--sz-badge);padding:0 var(--sp-2);
+  display:inline-flex;align-items:center;
+  border-radius:var(--r-pill);
+  background:var(--c-primary-soft);color:var(--c-primary-text);
+  font-size:var(--fs-cap);font-weight:var(--fw-700);font-variant-numeric:tabular-nums;
+}
+.acct-meta{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-cap);color:var(--c-ink-muted);}
+.presence{
+  display:inline-flex;align-items:center;gap:var(--sp-1);
+  height:var(--sz-badge);padding:0 var(--sp-2);
+  border-radius:var(--r-pill);
+  background:var(--c-primary-soft);color:var(--c-primary-text);
+  font-weight:var(--fw-600);
+}
+.presence::before{content:"";width:var(--sp-1);height:var(--sp-1);border-radius:var(--r-pill);background:currentColor;}
+.meta-sep{width:var(--bw);height:var(--sp-3);background:var(--c-border-strong);}
+.exp{display:flex;flex-direction:column;gap:var(--sp-2);}
+.exp-labels{display:flex;align-items:baseline;justify-content:space-between;font-size:var(--fs-cap);color:var(--c-ink-muted);font-variant-numeric:tabular-nums;}
+.exp-labels b{color:var(--c-ink);font-weight:var(--fw-700);margin-left:var(--sp-2);}
+.exp-track{height:var(--sz-bar);border-radius:var(--r-pill);background:var(--c-surface-soft);overflow:hidden;}
+.exp-bar{height:100%;border-radius:inherit;background:var(--c-primary);}
+.acct-foot{
+  display:flex;align-items:center;gap:var(--sp-4);
+  padding-top:var(--sp-3);
+  border-top:var(--bw) dashed var(--c-border-strong);
+  font-size:var(--fs-cap);color:var(--c-ink-muted);
+}
+.acct-foot b{color:var(--c-ink);font-weight:var(--fw-600);font-variant-numeric:tabular-nums;margin-left:var(--sp-1);}
+.acct-foot .icon-btn{width:auto;height:auto;padding:0;gap:var(--sp-1);display:inline-flex;align-items:center;font-size:var(--fs-cap);}
+
+/* 卡片二：资产 / 库存 */
+.ledger{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-6);}
+.ledger-group + .ledger-group{padding-left:var(--sp-6);border-left:var(--bw) solid var(--c-border);}
+.group-label{font-size:var(--fs-cap);color:var(--c-ink-subtle);font-weight:var(--fw-600);line-height:1.4;margin-bottom:var(--sp-2);}
+.ledger-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;}
+.ledger-list li{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);height:var(--sz-log-row);}
+.k{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-cap);color:var(--c-ink-muted);white-space:nowrap;}
+.k .ic{color:var(--c-ink-subtle);}
+.v{font-size:var(--fs-body);font-weight:var(--fw-600);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.delta{margin-left:var(--sp-1);font-size:var(--fs-delta);font-weight:var(--fw-500);color:var(--c-primary-text);font-variant-numeric:tabular-nums;}
+
+/* 卡片三：巡查 */
+.live{
+  display:inline-flex;align-items:center;gap:var(--sp-1);
+  height:var(--sz-tag);padding:0 var(--sp-2);margin-left:auto;
+  border-radius:var(--r-pill);background:var(--c-primary-soft);color:var(--c-primary-text);
+  font-size:var(--fs-cap);font-weight:var(--fw-600);
+}
+.live::before{content:"";width:var(--sp-1);height:var(--sp-1);border-radius:var(--r-pill);background:currentColor;}
+.countdowns{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-4);margin-top:var(--sp-4);}
+.cd{display:flex;flex-direction:column;gap:var(--sp-1);}
+.cd-label{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-cap);color:var(--c-ink-muted);}
+.cd-label .ic{color:var(--c-ink-subtle);}
+.cd-val{font-size:var(--fs-count);font-weight:var(--fw-700);line-height:1.3;letter-spacing:0.01em;font-variant-numeric:tabular-nums;}
+
+/* 卡片四：统计条 */
+.stat-strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));margin-top:var(--sp-4);}
+.stat{display:flex;flex-direction:column;gap:var(--sp-1);padding:0 var(--sp-3);border-left:var(--bw) solid var(--c-border);}
+.stat:first-child{border-left:0;padding-left:0;}
+.stat-top{display:flex;align-items:center;gap:var(--sp-2);color:var(--c-ink-subtle);}
+.stat-k{font-size:var(--fs-cap);color:var(--c-ink-muted);line-height:1.3;}
+.stat-v{font-size:var(--fs-metric);font-weight:var(--fw-700);line-height:1.3;font-variant-numeric:tabular-nums;}
+
+/* 卡片五：日志 */
+.log-card{display:flex;flex-direction:column;min-height:var(--sz-log-min);}
+.log-head{display:flex;align-items:center;gap:var(--sp-4);}
+.seg{display:flex;gap:var(--sp-1);padding:var(--sp-1);border-radius:var(--r-control);background:var(--c-surface-soft);margin-left:auto;}
+.seg button{
+  height:var(--sz-log-row);padding:0 var(--sp-3);
+  border:0;border-radius:var(--r-sm);background:transparent;
+  color:var(--c-ink-muted);font-family:inherit;font-size:var(--fs-cap);font-weight:var(--fw-500);cursor:pointer;
+}
+.seg button.is-active{background:var(--c-surface);color:var(--c-ink);font-weight:var(--fw-600);box-shadow:var(--shadow-card);}
+.switch{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-cap);color:var(--c-ink-muted);}
+.switch-track{width:var(--sz-switch-w);height:var(--sz-switch-h);border-radius:var(--r-pill);background:var(--c-primary);position:relative;flex:none;}
+.switch-track::after{content:"";position:absolute;top:var(--sp-1);right:var(--sp-1);width:var(--sp-3);height:var(--sp-3);border-radius:var(--r-pill);background:#fff;}
+.logs{list-style:none;margin:var(--sp-4) 0 0;padding:0;display:flex;flex-direction:column;}
+.log-row{display:grid;grid-template-columns:var(--sp-16) var(--sp-12) 1fr;align-items:center;gap:var(--sp-3);height:var(--sz-log-row);}
+.log-time{font-size:var(--fs-cap);color:var(--c-ink-subtle);font-variant-numeric:tabular-nums;}
+.log-tag{
+  height:var(--sz-tag);display:inline-flex;align-items:center;justify-content:center;
+  border-radius:var(--r-pill);background:var(--c-surface-soft);color:var(--c-ink-muted);
+  font-size:var(--fs-cap);font-weight:var(--fw-500);
+}
+.log-tag.is-friend{background:var(--c-blue-soft);color:var(--c-blue-text);}
+.log-tag.is-task{background:var(--c-warn-soft);color:var(--c-warn-text);}
+.log-text{font-size:var(--fs-body);color:var(--c-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;}
+</style>
+</head>
+<body>
+<!--SPRITE-->
+<div class="app">
+  <!-- 侧栏：沿用现有导航，不动结构 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo"><svg class="ic"><use href="#ic-carbon-sprout"></use></svg></div>
+      <div>
+        <div class="brand-name">农场智能助手</div>
+        <div class="brand-sub">多账号托管</div>
+      </div>
+    </div>
+
+    <div class="space-switch">
+      <button class="is-active">农场</button>
+      <button>牧场</button>
+      <button>餐厅</button>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-item is-active"><svg class="ic"><use href="#ic-carbon-dashboard"></use></svg>概览</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-sprout"></use></svg>个人</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-book"></use></svg>图鉴</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-events"></use></svg>活动</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-user-multiple"></use></svg>好友</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-chart-line"></use></svg>分析</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-calendar"></use></svg>节令日历</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-shopping-cart"></use></svg>游戏商城</div>
+      <div class="nav-item"><svg class="ic"><use href="#ic-carbon-settings"></use></svg>设置</div>
+    </nav>
+
+    <div class="side-foot">
+      <div class="account-chip">
+        <div class="avatar-sm">禾</div>
+        <div>
+          <div class="account-chip__name">青禾（主号）</div>
+          <div class="account-chip__meta">在线 · QQ 区</div>
+        </div>
+        <svg class="ic ic-14"><use href="#ic-carbon-chevron-right"></use></svg>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="header">
+      <h1 class="page-title"><svg class="ic ic-20"><use href="#ic-carbon-dashboard"></use></svg>概览</h1>
+      <div class="tools">
+        <button class="icon-btn" aria-label="通知"><svg class="ic"><use href="#ic-carbon-notification"></use></svg></button>
+        <button class="icon-btn" aria-label="收起侧栏"><svg class="ic"><use href="#ic-carbon-side-panel-close"></use></svg></button>
+        <button class="icon-btn" aria-label="切换主题"><svg class="ic"><use href="#ic-carbon-asleep"></use></svg></button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- 第一行：账号身份（7 列）+ 资产与库存（5 列） -->
+      <section class="card span-7 acct">
+        <div class="acct-main">
+          <div class="avatar">禾<i class="avatar__dot"></i></div>
+          <div class="acct-id">
+            <div class="acct-name-row">
+              <strong class="acct-name">青禾</strong>
+              <span class="lv">Lv.37</span>
+            </div>
+            <div class="acct-meta">
+              <span class="presence">在线</span>
+              <span>已运行 02:41:15</span>
+              <i class="meta-sep"></i>
+              <span>QQ 区</span>
+            </div>
+          </div>
+          <button class="icon-btn" aria-label="刷新预测数据" title="刷新预测数据"><svg class="ic"><use href="#ic-carbon-renew"></use></svg></button>
+        </div>
+
+        <div class="exp">
+          <div class="exp-labels">
+            <span>经验 128,460 / 210,000</span>
+            <span>距 38 级还差 81,540<b>61%</b></span>
+          </div>
+          <div class="exp-track"><div class="exp-bar" style="width:61%"></div></div>
+        </div>
+
+        <div class="acct-foot">
+          <span>本次经验/时<b>1,240</b></span>
+          <span>升级预测<b>明天 06:20</b></span>
+        </div>
+      </section>
+
+      <section class="card span-5 ledger-card">
+        <div class="ledger">
+          <div class="ledger-group">
+            <div class="group-label">资产</div>
+            <ul class="ledger-list">
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-coins"></use></svg>金币</span><span class="v">1,284,600<span class="delta">+3,200</span></span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-ticket-alt"></use></svg>点券</span><span class="v">960<span class="delta">+40</span></span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-seedling"></use></svg>金豆豆</span><span class="v">412,800</span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-gem"></use></svg>钻石</span><span class="v">320</span></li>
+            </ul>
+          </div>
+          <div class="ledger-group">
+            <div class="group-label">库存</div>
+            <ul class="ledger-list">
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-flask"></use></svg>普通化肥</span><span class="v">12.5h</span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-vial"></use></svg>有机化肥</span><span class="v">4.2h</span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-bookmark"></use></svg>普通收藏点</span><span class="v">128</span></li>
+              <li><span class="k"><svg class="ic ic-14"><use href="#ic-fa-bookmark"></use></svg>典藏收藏点</span><span class="v">9</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 第二行：下一次什么时候动（4 列）+ 今天干了多少（8 列） -->
+      <section class="card span-4">
+        <div class="card-head">
+          <h2 class="card-title">下次巡查</h2>
+          <span class="live">自动运行中</span>
+        </div>
+        <div class="countdowns">
+          <div class="cd">
+            <div class="cd-label"><svg class="ic ic-14"><use href="#ic-carbon-sprout"></use></svg>农场</div>
+            <div class="cd-val">00:04:21</div>
+          </div>
+          <div class="cd">
+            <div class="cd-label"><svg class="ic ic-14"><use href="#ic-carbon-collaborate"></use></svg>好友任务</div>
+            <div class="cd-val">00:11:08</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card span-8">
+        <div class="card-head">
+          <h2 class="card-title">今日统计</h2>
+          <span class="card-sub">本次运行累计</span>
+        </div>
+        <div class="stat-strip">
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-wheat"></use></svg></div><div class="stat-v">248</div><div class="stat-k">收获</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-agriculture-analytics"></use></svg></div><div class="stat-v">36</div><div class="stat-k">务农</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-chemistry"></use></svg></div><div class="stat-v">24</div><div class="stat-k">施肥</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-sprout"></use></svg></div><div class="stat-v">42</div><div class="stat-k">种植</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-run"></use></svg></div><div class="stat-v">17</div><div class="stat-k">偷菜</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-collaborate"></use></svg></div><div class="stat-v">22</div><div class="stat-k">帮务农</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-task-complete"></use></svg></div><div class="stat-v">5</div><div class="stat-k">任务</div></div>
+          <div class="stat"><div class="stat-top"><svg class="ic"><use href="#ic-carbon-currency-dollar"></use></svg></div><div class="stat-v">12</div><div class="stat-k">出售</div></div>
+        </div>
+      </section>
+
+      <!-- 第三行：运行日志，整行阅读区 -->
+      <section class="card span-12 log-card">
+        <div class="log-head">
+          <h2 class="card-title">运行日志</h2>
+          <span class="card-sub" style="margin-left:0">最近 200 条</span>
+          <div class="seg">
+            <button class="is-active">农场</button>
+            <button>好友</button>
+            <button>全部</button>
+          </div>
+          <label class="switch"><span class="switch-track"></span>自动滚动</label>
+        </div>
+
+        <ul class="logs">
+          <li class="log-row"><span class="log-time">14:31:02</span><span class="log-tag">农场</span><span class="log-text">巡查完成：12 块地，3 块可收，2 块缺水</span></li>
+          <li class="log-row"><span class="log-time">14:31:03</span><span class="log-tag">农场</span><span class="log-text">收获 白萝卜 ×24，经验 +168，金币 +432</span></li>
+          <li class="log-row"><span class="log-time">14:31:05</span><span class="log-tag">农场</span><span class="log-text">播种 白萝卜 ×24，消耗种子 24</span></li>
+          <li class="log-row"><span class="log-time">14:31:06</span><span class="log-tag">农场</span><span class="log-text">施肥 普通化肥 ×6，剩余 12.5h</span></li>
+          <li class="log-row"><span class="log-time">14:30:41</span><span class="log-tag is-friend">好友</span><span class="log-text">帮 阿禾 务农 6 块地，经验 +42</span></li>
+          <li class="log-row"><span class="log-time">14:30:38</span><span class="log-tag is-friend">好友</span><span class="log-text">偷菜 橘子汽水 家 草莓 ×8</span></li>
+          <li class="log-row"><span class="log-time">14:29:55</span><span class="log-tag is-task">任务</span><span class="log-text">领取「每日收获」奖励，金币 +200</span></li>
+          <li class="log-row"><span class="log-time">14:29:50</span><span class="log-tag">农场</span><span class="log-text">出售 白萝卜 ×48，金币 +1,152</span></li>
+          <li class="log-row"><span class="log-time">14:28:12</span><span class="log-tag is-friend">好友</span><span class="log-text">巡查 12 位好友，可互动 4 位</span></li>
+          <li class="log-row"><span class="log-time">14:27:30</span><span class="log-tag">农场</span><span class="log-text">本轮巡查开始，下次间隔 5 分钟</span></li>
+        </ul>
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>
