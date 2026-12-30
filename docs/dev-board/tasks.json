@@ -80,10 +80,10 @@
         "core/src/models/**",
         "core/src/types/**"
       ],
-      "status": "blocked",
+      "status": "done",
       "owner": "面板后端",
       "dependsOn": [],
-      "note": "00b38202（含这 11 个文件）被 reset 丢弃，文件回到未提交状态；并入 F-05 重新提交",
+      "note": "11 个文件已随 f0edb9c0 入库（面板后端路径限定重提），typecheck/test 绿。",
       "doneAt": "2026-12-30"
     },
     {
@@ -248,7 +248,7 @@
       "status": "done",
       "owner": "面板后端",
       "dependsOn": [],
-      "note": "第2步收口：researchable flag 透传(?study=1/?research=1，非法值 400)、AutomationConfig 补 growth_task/restaurant_auto_seat_customers/restaurant_auto_task_growth/restaurant_auto_task_daily 4 键、/api/automation 加路由级 authRequired。提交 ec67a32b(test: 假 ctx 补鉴权建模) + 68228e50(chore(wip) checkpoint，含我 4 个 src 文件的第2步改动，消息非约定格式，内容已核对仅这 4 文件)。验证：typecheck 绿；core test 876/864/12 且 12 条 not ok 与 baseline 同名同号(44/93/101/117/239/242/275/305/306/381/382/383)；4 文件 eslint 干净；researchable 正反例实测见回执。",
+      "note": "三条提交：f0edb9c0（11 文件 WIP 重提）、68228e50（第2步 4 文件：farm-routes/restaurant-routes/data-provider/config.ts）、ec67a32b（qa 假 ctx 鉴权建模）。68228e50 是主控按用户「分批提交」要求打的 checkpoint 顺手带进去的，内容=面板后端第2步 4 文件，无串味。researchable/research flag 已透传：study/research 认 1/true/yes/on 与 0/false/no/off，其它值 400 {\"ok\":false,\"error\":\"<name> 取值无效：<value>（可用 1/0）\"}；/automation/researchable 的 research 恒 true、study 可叠。POST /api/automation 已加路由级 authRequired，无 token 401。验证：typecheck 绿、test 876/864/12 与 baseline 同名同号、4 文件 eslint exit 0。qa 用例为支持链式中间件把假 app 改成按序跑 handlers（1 文件 3 处）。",
       "doneAt": "2026-12-30"
     },
     {
