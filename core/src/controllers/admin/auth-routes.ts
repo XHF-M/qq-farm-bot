@@ -15,6 +15,7 @@ const {
     createAuthRequired,
     getAccId,
     handleApiError,
+    sendApiErrorCode,
 } = require('./middleware');
 
 const adminLogger = createModuleLogger('admin');
@@ -25,17 +26,22 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/login', (req: Request, res: Response) => {
         const { username, password } = req.body || {};
         if (!username || !password) {
-            return res.status(401).json({ ok: false, error: '请输入用户名和密码' });
+            return sendApiErrorCode(res, 401, 'LOGIN_MISSING_FIELDS', '请输入用户名和密码');
         }
 
         const clientIp = getClientIp(req);
         const result = adminStore.validateAdmin(String(username), String(password), clientIp);
         if (result?.error) {
             const statusCode = result.error === 'rate_limit' ? 429 : result.error === 'locked' ? 423 : 401;
+            // errorType / remainingMs 是登录页自己用的（倒计时、提示语），保留不动，只补稳定 code。
+            const code = result.error === 'rate_limit'
+                ? 'LOGIN_RATE_LIMITED'
+                : result.error === 'locked' ? 'LOGIN_LOCKED' : 'LOGIN_INVALID_CREDENTIALS';
             adminLogger.warn('登录失败', { username, error: result.error, ip: clientIp });
             return res.status(statusCode).json({
                 ok: false,
                 error: result.message,
+                code,
                 errorType: result.error,
                 remainingMs: result.remainingMs,
             });
@@ -58,7 +64,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/user/change-password', authRequired, (req: Request, res: Response) => {
         const { oldPassword, newPassword } = req.body || {};
         if (!oldPassword || !newPassword) {
-            return res.status(400).json({ ok: false, error: '请提供原密码和新密码' });
+            return sendApiErrorCode(res, 400, 'PASSWORD_CHANGE_MISSING_FIELDS', '请提供原密码和新密码');
         }
         const result = adminStore.changePassword(String(oldPassword), String(newPassword));
         if (result.ok) {
