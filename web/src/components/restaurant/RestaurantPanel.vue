@@ -55,6 +55,7 @@ import {
   RESTOCK_THRESHOLD_MIN,
   restockThresholdSaved,
 } from '@/utils/restaurant-restock.mjs'
+import { shouldRunRestaurantLoad } from '@/utils/restaurant-reload.mjs'
 // 面板样式已搬到 restaurant-panel.css（选择器统一 .rest 前缀，等效原 scoped），
 // 这样后续拆到 partitions/*.vue 的子组件内部 DOM 才能吃到样式。
 import './restaurant-panel.css'
@@ -178,6 +179,9 @@ function current(id: string, version: number) {
 
 const accountId = computed(() => String(accountStore.currentAccountId || accountStore.currentAccount?.id || ''))
 const busy = computed(() => Boolean(pendingAction.value))
+// 动作收尾重读的放行标记：runAction/operateAction 在 pendingAction 清空之前就要重读，
+// 否则 load() 的 busy 闸门会把这次重读挡掉，界面只弹 toast 不更新（F-62）。
+let afterActionReload = false
 
 /**
  * 餐厅定时巡查倒计时（概览展示）。
@@ -1369,7 +1373,9 @@ async function load(force = false) {
     force = true
   }
   // 同一账号的重复读取合并，避免多次切场景排队；在途操作期间也不抢队列。
-  if (busy.value || loading.value) return
+  // 但动作收尾后的重读要放行 —— 那时 pendingAction 还在，挡掉就等于「只弹 toast 不刷新」（F-62）。
+  if (!shouldRunRestaurantLoad({ busy: busy.value, loading: loading.value, afterAction: afterActionReload }))
+    return
   const version = ++loadSequence
   loading.value = true
   error.value = ''
@@ -1399,6 +1405,17 @@ async function load(force = false) {
   }
   finally {
     if (ownsRequest(id, version)) loading.value = false
+  }
+}
+
+/** 动作收尾后的重读：此刻 pendingAction 还没清，得让 load() 放行（F-62）。 */
+async function reloadAfterAction() {
+  afterActionReload = true
+  try {
+    await load(true)
+  }
+  finally {
+    afterActionReload = false
   }
 }
 
@@ -1653,7 +1670,8 @@ async function runAction(path: string, body: Record<string, any> = {}, successTe
   try {
     const data: any = await request<any>(path, { method: 'post', body })
     const notice = describeResult(path, data) || successText
-    await load(true)
+    // 动作成功必须重读：不然只剩一条 toast，营业/员工/工资各页的数字都不动（F-62）
+    await reloadAfterAction()
     // toast 是全局的，不会像原先的常驻 banner 那样被随后的 load(true) 覆盖掉
     toast.success(notice)
   }
@@ -1662,13 +1680,13 @@ async function runAction(path: string, body: Record<string, any> = {}, successTe
     // 服务端终极裁决：1054321 = 无待领工资（未结算/已领取/辞职），转友好提示并刷新状态
     if (path.endsWith('/wage/claim') && /1054321|无待领工资/.test(msg)) {
       toast.info('当前没有待领工资')
-      await load(true)
+      await reloadAfterAction()
     }
     // 排队超时不等于没执行：动作可能还在后台队列里跑完，重读一次状态再告诉用户，
     // 免得他对着过期快照再点一次（那才是真正的重复提交）。
     else if (shouldReloadAfterError(cause)) {
       toast.warning(`${msg}，已重新读取餐厅状态`)
-      await load(true)
+      await reloadAfterAction()
     }
     else {
       toast.error(msg)
@@ -1980,7 +1998,8 @@ async function operateAction(
       toast.success(fallbackNotice)
     if (reload) {
       if (activeTab.value === 'tasks') restaurantTasks.value = null
-      await load(true)
+      // 同 runAction：pendingAction 还没清就要重读，得走放行版（F-62）
+      await reloadAfterAction()
     }
     return data
   }
