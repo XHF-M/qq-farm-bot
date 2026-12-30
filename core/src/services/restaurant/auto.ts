@@ -82,7 +82,10 @@ function createRestaurantAutomation(deps: {
     let running = false;
 
     function todayKey(): string {
-        return new Date().toISOString().slice(0, 10);
+        // 用本地日期：toISOString() 是 UTC，「一天只记一次」会在北京时间 08:00 提前翻页。
+        const now = new Date();
+        const pad = (value: number) => String(value).padStart(2, '0');
+        return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     }
 
     function skip(action: string, text: string): void {
@@ -214,6 +217,8 @@ function createRestaurantAutomation(deps: {
                     const hasWage = unclaimed === undefined || unclaimed === null || Number(unclaimed) > 0;
                     if (hasWage) {
                         if (await step('领工资', claimWage)) done('领工资', '完成');
+                        // 领工资也是真 RPC，要占一格限速位；否则紧接的研发/加速会贴着它连发。
+                        await sleep(RESTAURANT_STEP_SPACER_MS);
                     } else {
                         skip('领工资', '没有可领工资');
                     }

@@ -1525,8 +1525,17 @@ function createRestaurantService(deps: any) {
     /** 回收菜品换金币：RecycleDish（slot_id + dish_id + count）。 */
     async function recycleRestaurantDish(slotId: unknown, dishId: unknown, count: unknown = 1) {
         return serializeMutation(async () => {
+            const slot = str(slotId);
+            const dish = str(dishId);
+            if (slotId == null || dishId == null || !slot || slot === '0' || !dish || dish === '0') {
+                fail('回收菜品需要 slotId 与 dishId', 'RESTAURANT_BAD_REQUEST');
+            }
+            const amount = Number(count);
+            if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount < 1) {
+                fail('回收数量必须是正整数', 'RESTAURANT_BAD_REQUEST');
+            }
             const reply = await rpc(RECIPE_SERVICE, 'recycleDish', 'RecycleDishRequest', 'RecycleDishReply', {
-                slot_id: str(slotId), dish_id: str(dishId), count: str(count),
+                slot_id: slot, dish_id: dish, count: String(amount),
             });
             return { slot: reply?.slot || null, coin: str(reply?.coin), rewards: (reply?.rewards || []).map(itemDto) };
         });
@@ -1781,6 +1790,10 @@ function createRestaurantService(deps: any) {
     /** 领工资：ClaimWage（employment_ids 为空表示领全部可领）。 */
     async function claimRestaurantWage(employmentIds?: unknown) {
         return serializeMutation(async () => {
+            // 只有「不传/传 null」才表示领全部；传错类型时不能静默降级成领全部工资。
+            if (employmentIds !== undefined && employmentIds !== null && !Array.isArray(employmentIds)) {
+                fail('employmentIds 必须是数组', 'RESTAURANT_BAD_REQUEST');
+            }
             const ids = Array.isArray(employmentIds) ? employmentIds.map(str) : [];
             const reply = await rpc(STAFF_SERVICE, 'claimWage', 'ClaimWageRequest', 'ClaimWageResponse', {
                 employment_ids: ids,
@@ -1991,12 +2004,14 @@ function createRestaurantService(deps: any) {
 
     /** 可学目标：看某个 host 的菜（hostType 默认 0，服务端按好友判定）。 */
     async function getRestaurantStudyCandidates(hostGid: unknown, hostType: unknown = 0) {
-        const reply = await withVisit(hostGid, hostType, () => rpc(
+        const host = str(hostGid);
+        if (!host || host === '0') fail('查看可学菜需要 hostGid', 'RESTAURANT_BAD_REQUEST');
+        const reply = await withVisit(host, hostType, () => rpc(
             STUDY_SERVICE, 'getStudyCandidates', 'GetStudyCandidatesRequest', 'GetStudyCandidatesReply',
-            { host_gid: str(hostGid), host_type: num(hostType) },
+            { host_gid: host, host_type: num(hostType) },
         ));
         return {
-            hostGid: str(hostGid),
+            hostGid: host,
             hostType: num(hostType),
             candidates: (Array.isArray(reply?.candidates) ? reply.candidates : []).map((raw: any) => {
                 const dishId = str(raw.dish_id);
@@ -2327,7 +2342,7 @@ function createRestaurantService(deps: any) {
         }
         const reason = tried > 0
             ? (lastReason || (locked ? '好友的菜都学不了（偷师未开放或无可学空间）' : '没有可派学的好友菜'))
-            : '可学的好友都在冷却中';
+            : (hosts.length ? '可学的好友都在冷却中' : '没有可派学的好友（先同步好友列表）');
         return { dispatched: false, tried, reason, ...(locked ? { locked } : {}) };
     }
 
