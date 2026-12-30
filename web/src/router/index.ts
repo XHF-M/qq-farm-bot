@@ -108,8 +108,59 @@ router.beforeEach(async (to, _from) => {
   return true
 })
 
-router.afterEach(() => {
+const routeChunkRetryKey = 'route-chunk-retried'
+const routeChunkLoadError = /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed/i
+
+router.afterEach((_to, _from, failure) => {
   NProgress.done()
+  if (!failure) {
+    try {
+      window.sessionStorage.removeItem(routeChunkRetryKey)
+    }
+    catch {
+      // 禁用会话存储时不会触发自动重载。
+    }
+  }
 })
+
+/** 发版后旧页面引用的分包已不存在时重载一次；返回是否已安排重载。 */
+function reloadForStaleChunk(error: unknown, retryKey: string, targetPath?: string): boolean {
+  if (!navigator.onLine || !routeChunkLoadError.test((error as any)?.message || ''))
+    return false
+
+  // 跨重载记录是否已重试；模块持续不可用时不循环刷新。
+  try {
+    if (window.sessionStorage.getItem(retryKey))
+      return false
+    window.sessionStorage.setItem(retryKey, '1')
+  }
+  catch {
+    return false
+  }
+
+  const href = targetPath ? router.resolve(targetPath).href : ''
+  const { pathname, search, hash } = window.location
+  if (!href || href === `${pathname}${search}${hash}`)
+    window.location.reload()
+  else
+    window.location.replace(href)
+  return true
+}
+
+router.onError((error, to) => {
+  NProgress.done()
+  console.error(error)
+  reloadForStaleChunk(error, routeChunkRetryKey, to.fullPath)
+})
+
+// 非路由懒加载的异步分包不经过 router.onError，这里由 Vite 的预加载失败事件兜底。
+// 这类加载发生在导航成功之后，afterEach 会清掉路由重试标记，所以单独记一个本会话不清除的标记，避免循环重载。
+const asyncChunkRetryKey = 'async-chunk-retried'
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event: any) => {
+    if (reloadForStaleChunk(event?.payload, asyncChunkRetryKey))
+      event.preventDefault()
+  })
+}
 
 export default router

@@ -10,6 +10,8 @@ export interface Account {
   uin?: number
   avatar?: string
   platform?: string
+  /** 登录账号自己的 gid：来自 worker 运行时状态，读不到时为空（后端仍按登录态处理）。 */
+  gid?: number | string
   running?: boolean
   autoStart?: boolean
   // Add other fields as discovered

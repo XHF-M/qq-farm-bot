@@ -1,17 +1,28 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { getSpaceMenu } from '@/router/menu'
+import type { GameSpaceKey } from '@/router/menu'
+import { getSpaceMenu, resolveSpace } from '@/router/menu'
 
 const route = useRoute()
 
 // 与侧栏使用同一份名称和图标，只在底栏放最常用的五项。
-const MOBILE_ITEMS: Array<[string, string?]> = [['dashboard'], ['personal'], ['activity-center'], ['game-mall', '商城'], ['Settings']]
-const items = computed(() => MOBILE_ITEMS.flatMap(([name, shortLabel]) => {
-  const inRanch = route.meta.gameSpace === 'ranch'
-  const item = getSpaceMenu(inRanch).find(item => item.name === `${inRanch ? 'ranch-' : ''}${name}`)
-  return item ? [{ path: `/${item.path}`, label: shortLabel || item.label, icon: item.icon }] : []
-}))
+// 农场和牧场菜单同构（前缀 + 同名），餐厅是另一套分区，单独列。
+const ITEM_NAMES: Record<GameSpaceKey, Array<[string, string?]>> = {
+  farm: [['dashboard'], ['personal'], ['activity-center'], ['game-mall', '商城'], ['Settings']],
+  ranch: [['dashboard'], ['personal'], ['activity-center'], ['game-mall', '商城'], ['Settings']],
+  restaurant: [['restaurant', '概览'], ['restaurant-recipes', '菜谱'], ['restaurant-staff', '雇员'], ['restaurant-build', '装修'], ['restaurant-auto', '自动化']],
+}
+
+const items = computed(() => {
+  const space = resolveSpace(route.meta)
+  const prefix = space === 'ranch' ? 'ranch-' : ''
+  const menu = getSpaceMenu(space)
+  return ITEM_NAMES[space].flatMap(([name, shortLabel]) => {
+    const item = menu.find(entry => entry.name === `${prefix}${name}`)
+    return item ? [{ path: `/${item.path}`, label: shortLabel || item.label, icon: item.icon }] : []
+  })
+})
 </script>
 
 <template>

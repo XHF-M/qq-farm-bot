@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>餐厅 v2 · 概览与营业（真实组件渲染）</title>
+  <style>
+    html, body { margin: 0; padding: 0; }
+    body { background: #f3f5ef; }
+    /* 对齐线上内容列宽（视口 1440 − 侧栏 − 内边距），截图才和真机一致 */
+    .preview-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px 20px 48px;
+    }
+    html.dark body { background: #111418; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/preview-restaurant-v2.ts"></script>
+</body>
+</html>

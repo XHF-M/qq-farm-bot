@@ -98,12 +98,21 @@ function formatTaskProgress(task: any) {
           <span class="i-carbon-growth" />
           <span>成长任务</span>
         </h3>
-        <span
-          v-if="growth"
-          class="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs text-blue-600 font-bold dark:bg-blue-900/20 dark:text-blue-400"
-        >
-          {{ growthCurrentTask ? `${growthCurrentTask.progress}/${growthCurrentTask.totalProgress}` : '暂无任务' }}
-        </span>
+        <div class="flex shrink-0 items-center gap-2">
+          <span
+            v-if="growth && growth.enabled === false"
+            class="rounded-lg bg-gray-100 px-2.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+            title="设置 → 自动化 → 日常农场 → 自动领主线任务"
+          >
+            自动化已关闭
+          </span>
+          <span
+            v-if="growth"
+            class="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs text-blue-600 font-bold dark:bg-blue-900/20 dark:text-blue-400"
+          >
+            {{ growthCurrentTask ? `${growthCurrentTask.progress}/${growthCurrentTask.totalProgress}` : '暂无任务' }}
+          </span>
+        </div>
       </div>
       <div class="personal-panel__scroll custom-scrollbar" role="region" aria-label="成长任务列表" tabindex="0">
         <div

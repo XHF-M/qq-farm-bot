@@ -67,6 +67,8 @@ export interface AutomationConfig {
   friend?: boolean
   friend_auto_accept?: boolean
   task?: boolean
+  /** 主线/成长任务链自动领取（含客户端上报类任务补齐），与每日任务分开控制。 */
+  growth_task?: boolean
   sell?: boolean
   fertilizer?: string
   fertilizer_multi_season?: boolean
@@ -118,6 +120,12 @@ export interface AutomationConfig {
   travel_auto_claim_settle?: boolean
   travel_auto_claim_pass?: boolean
   travel_auto_start_trip?: boolean
+  /** 宠物旅行自动出行宠物犬优先顺序（dog_id 数组；空数组=按旅行加点降序） */
+  travel_auto_dog_priority?: string[]
+  /** 自动出发每次携带的食物份数（1~9，默认 1） */
+  travel_auto_food_count?: number
+  /** 自动出发每次携带的玩具份数（0~9，默认 1；0 表示不带玩具） */
+  travel_auto_toy_count?: number
   travel_auto_buy_food?: boolean
   travel_auto_buy_allow_gold?: boolean
   travel_auto_buy_allow_coupon?: boolean
@@ -135,6 +143,10 @@ export interface AutomationConfig {
   travel_auto_accept_uids?: string[]
   /** 巡田自动务农时跳过清理已放置的互动道具（烟花桶等），留给农场主手动点燃；默认关闭。 */
   skip_auto_social_cleanup?: boolean
+  /** 独立定时清理自家农场普通互动道具（不含烟花）。 */
+  farm_auto_clean_interaction_items?: boolean
+  /** 独立定时点燃自家农场烟花（6001/6002）。 */
+  farm_auto_ignite_fireworks?: boolean
   show_manual_fertilizer?: boolean
   travel_auto_claim_collection_score?: boolean
   pet_auto_feed?: boolean
@@ -152,6 +164,32 @@ export interface AutomationConfig {
   snow_wish_auto_share_reward?: boolean
   /** 雪乡围炉：攒够 10 张券自动单抽（真实消耗券，默认关闭） */
   snow_wish_auto_wish?: boolean
+  /** 餐厅：自动领离线收益 */
+  restaurant_auto_claim_offline?: boolean
+  /** 餐厅：自动结算到点订单 */
+  restaurant_auto_process_orders?: boolean
+  /** 餐厅：自动全部补货 */
+  restaurant_auto_restock?: boolean
+  /** 餐厅：自动清垃圾 */
+  restaurant_auto_clean_trash?: boolean
+  /** 餐厅：自动领工资 */
+  restaurant_auto_claim_wage?: boolean
+  /** 餐厅：自动研发新菜（每轮最多开一道，按配方扣美食金币） */
+  restaurant_auto_research?: boolean
+  /** 餐厅：自动上架新菜（已学会未上架的菜补空槽位或替换更弱的同类型菜） */
+  restaurant_auto_list_dish?: boolean
+  /** 餐厅偷学：自动召回（到点结算学分） */
+  restaurant_auto_study_recall?: boolean
+  /** 餐厅偷学：自动交学费（落账 pending 学分） */
+  restaurant_auto_study_tuition?: boolean
+  /** 餐厅偷学：自动曝光偷学者 */
+  restaurant_auto_study_expose?: boolean
+  /** 餐厅偷学：自动派学（挑已知好友的菜去学，会花学费） */
+  restaurant_auto_study_dispatch?: boolean
+  /** 餐厅：巡查间隔下限（分钟，1–60），与上限组成每轮随机区间 */
+  restaurant_check_minutes?: number
+  /** 餐厅：巡查间隔上限（分钟，1–60）；等于下限即固定间隔 */
+  restaurant_check_max_minutes?: number
 }
 
 export interface IntervalsConfig {

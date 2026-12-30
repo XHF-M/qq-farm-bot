@@ -89,6 +89,7 @@ test('自动化开关在类型、默认配置、设置页三处口径一致', ()
   const keys = [
     'travel_auto_enabled', 'travel_auto_claim_letter', 'travel_auto_claim_settle',
     'travel_auto_claim_pass', 'travel_auto_claim_initial', 'travel_auto_claim_card',
+    'travel_auto_start_trip',
     'travel_auto_invite', 'travel_auto_accept_invite', 'travel_auto_buy_food',
     'travel_auto_buy_allow_gold', 'travel_auto_buy_allow_coupon',
     'travel_auto_buy_allow_diamond', 'travel_auto_guard_swap',
@@ -110,6 +111,28 @@ test('自动化开关在类型、默认配置、设置页三处口径一致', ()
     assert.ok(settings.includes(key), `设置页缺少 ${key}`)
   }
   assert.match(types, /travel_auto_start_trip: boolean/)
+  // 旅行自定义携带份数是数值项：类型、默认配置（默认各 1 份）、前端 store 与设置页都要有。
+  for (const key of ['travel_auto_food_count', 'travel_auto_toy_count']) {
+    assert.match(types, new RegExp(`${key}: number`), `配置类型缺少 ${key}`)
+    assert.match(defaults, new RegExp(`${key}: 1`), `默认配置 ${key} 应为 1`)
+    assert.ok(settings.includes(`settings.automation.${key}`), `设置页缺少 ${key}`)
+  }
+  assert.match(source('web/src/stores/setting.ts'), /travel_auto_food_count\?: number/)
+  assert.match(source('web/src/stores/setting.ts'), /travel_auto_toy_count\?: number/)
+  assert.match(source('web/src/stores/setting.ts'), /travel_auto_dog_priority\?: string\[\]/)
+  assert.ok(existsSync(resolve(repo, 'core/src/config/travel-carry.ts')), '缺少携带份数归一化模块')
+  // 自动出发开关（默认开）：关闭后不主动自己出游，只接受白名单同游邀请。
+  assert.match(settings, /label="自动出发（自己带行囊出游）"/)
+  assert.match(settings, /关闭后不主动自己出游，只接受下面白名单里好友的同游邀请/)
+  // 宠物犬出行优先顺序组件：设置页内嵌，列表与官方 TravelPetDog 配置逐一对齐
+  const dogPriority = source('web/src/components/settings/TravelDogPriority.vue')
+  for (const id of ['90001', '90002', '90003', '90011', '90021', '90031'])
+    assert.ok(dogPriority.includes(`id: '${id}'`), `缺少宠物犬 ${id}`)
+  assert.match(dogPriority, /travel_auto_dog_priority/)
+  assert.match(dogPriority, /@click="move\(dog\.id, index - 1\)"/)
+  assert.match(dogPriority, /@click="move\(dog\.id, index \+ 1\)"/)
+  assert.match(settings, /import TravelDogPriority from '\.\/TravelDogPriority\.vue'/)
+  assert.match(settings, /<TravelDogPriority v-model="settings\.automation" \/>/)
   assert.match(source('core/src/services/travel-auto.ts'), /TRAVEL_ACTIVITY_END_SEC/)
   assert.match(defaults, /normalizeTravelSwitches/)
   assert.match(source('core/src/config/travel-activity-window.ts'), /TRAVEL_UID_LIST_KEYS/)
@@ -212,6 +235,71 @@ test('出发页交互：看护条件、收回确认、邀请待响应与降级�
   assert.match(store, /next\.invites\?\.degraded/)
   assert.match(store, /result\?\.autoSettled/)
   assert.match(store, /pending: boolean/)
+})
+
+test('出发页行囊规则：玩具可带多份且不超过食物份数；被邀请方同游不选食物玩具', () => {
+  const trip = source('web/src/components/activity/gameplays/chuanshu/ChuanshuTripTab.vue')
+  // 玩具份数上限 = min(库存, 食物份数)，并提供步进器
+  assert.match(trip, /const maxToyCount = computed\(\(\) => \{[\s\S]*?Math\.min\(Number\(toy\.count\) \|\| 0, foodCount\.value\)/)
+  assert.match(trip, /function setToyCount\(next: number\)/)
+  assert.match(trip, /:disabled="toyCount >= maxToyCount"/)
+  assert.match(trip, /setToyCount\(toyCount \+ 1\)/)
+  assert.match(trip, /可带多份，数量不能超过食物份数/)
+  assert.match(trip, /toyCount: isGuest\.value \? 0 : \(toyId\.value \? toyCount\.value : 0\)/)
+  // 被邀请方同游（有 companion）：食物、玩具两栏隐藏，只留宠物犬；提交不要求 foodId
+  assert.match(trip, /const isGuest = computed\(\(\) => !!props\.companion\)/)
+  assert.match(trip, /v-if="!isGuest" class="field"[\s\S]*?食物<em>必选<\/em>/)
+  assert.match(trip, /foodId: isGuest\.value \? '' : foodId\.value/)
+  assert.match(trip, /if \(\(!isGuest\.value && !foodId\.value\) \|\| !dogId\.value/)
+  assert.match(trip, /接受邀请并出发/)
+  const store = source('web/src/stores/travel.ts')
+  assert.match(store, /toyCount\?: number/)
+  assert.match(store, /const isGuest = !!input\.companionUid/)
+  // 拒绝邀请已随协议修正下线：本地不存在 /invite/accept 接口与 replyInvite
+  assert.doesNotMatch(store, /invite\/accept/)
+  assert.doesNotMatch(store, /replyInvite/)
+})
+
+test('同游白名单：计数只算当前好友且非自己，失效条目单独提示并可清理，好友列表按账号隔离', () => {
+  const settings = source('web/src/components/settings/AutomationSettingsForm.vue')
+  // 纯逻辑工具（web/src/utils/travel-whitelist.mjs）被设置页引用
+  assert.match(settings, /from '@\/utils\/travel-whitelist\.mjs'/)
+  assert.ok(existsSync(resolve(repo, 'web/src/utils/travel-whitelist.mjs')))
+  assert.ok(existsSync(resolve(repo, 'web/src/utils/travel-whitelist.d.mts')))
+  // 计数用审计后的有效条目，不再直接数数组长度
+  assert.match(settings, /生效条目：邀请 \{\{ travelInviteAudit\.valid\.length \}\} · 接受 \{\{ travelAcceptAudit\.valid\.length \}\}/)
+  assert.doesNotMatch(settings, /whitelist\('invite'\)\.length/)
+  // 失效条目提示与一键清理
+  assert.match(settings, /白名单里另有 \{\{ travelInvalidCount \}\} 条不会生效/)
+  assert.match(settings, /@click="cleanInvalidTravelWhitelist"/)
+  assert.match(settings, /function cleanInvalidTravelWhitelist\(\)/)
+  // 只认属于当前账号的好友列表：friendStore 是全局单例，切号后旧列表不能拿来审计新账号
+  assert.match(settings, /friendStore\.friendsAccountId === travelFriendAccountId\.value/)
+  assert.match(settings, /const travelSelfGid = computed\(\(\) => String\(accountStore\.currentAccount\?\.gid \?\? ''\)\.trim\(\)\)/)
+  assert.match(settings, /auditTravelWhitelist\(settings\.value\.automation\.travel_auto_invite_uids, travelFriendUids\.value, travelSelfGid\.value, travelFriendListReady\.value\)/)
+  // 清理写入前先规范化，不会把非法值写回配置
+  assert.match(settings, /cleanedTravelWhitelist\(current, travelFriendUids\.value, self\)/)
+  assert.match(settings, /normalizeTravelWhitelist\(current\)\.filter\(\(uid: string\) =>/)
+
+  const friendStore = source('web/src/stores/friend.ts')
+  assert.match(friendStore, /const friendsAccountId = ref\(''\)/)
+  assert.match(friendStore, /friendsAccountId\.value = accountId/)
+  assert.match(friendStore, /friendsAccountId\.value = ''/)
+  assert.match(friendStore, /\n    friendsAccountId,\n/)
+
+  // 自身 gid 来自登录态：worker getStats 透出 status.gid，provider 再挂到账号列表上
+  const stats = source('core/src/services/stats.ts')
+  assert.match(stats, /gid: Number\(userObj\.gid \?\? statusObj\.gid\) \|\| 0/)
+  const provider = source('core/src/runtime/data-provider.ts')
+  assert.match(provider, /a\.gid = worker\.status\.status\.gid/)
+
+  // 后端白名单同样剔除自己：travelWhiteList / pickCompanionInvite 接受 selfGid，worker 注入登录态 gid
+  const auto = source('core/src/services/travel-auto.ts')
+  assert.match(auto, /export function travelWhiteList\(value: any, selfGid\?: any\): string\[\]/)
+  assert.match(auto, /const self = selfGid == null \? '' : String\(selfGid\)\.trim\(\)/)
+  assert.match(auto, /travelWhiteList\(automation\.travel_auto_invite_uids, selfGid\)/)
+  assert.match(auto, /travelWhiteList\(automation\.travel_auto_accept_uids, selfGid\)/)
+  assert.match(auto, /getSelfGid: \(\) => require\('\.\.\/utils\/network'\)\.getUserState\(\)\.gid/)
 })
 
 test('明信片碎片文案说清「通用碎片」与解锁成本', () => {

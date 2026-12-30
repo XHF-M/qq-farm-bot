@@ -42,6 +42,7 @@ interface DailyGiftsResponse {
 export const useStatusStore = defineStore('status', () => {
   const accountStore = useAccountStore()
   const status = ref<any>(null)
+  const statusReceivedAtMono = ref(0)
   const logs = ref<any[]>([])
   // 后端聚合的真实筛选选项分布，用于动态补齐静态下拉表
   const logFacets = ref<{ modules: any[], events: any[], levels: any[] }>({ modules: [], events: [], levels: [] })
@@ -103,6 +104,7 @@ export const useStatusStore = defineStore('status', () => {
       statusRequestSequence++
       loading.value = false
       status.value = normalizeStatusPayload(body.status)
+      statusReceivedAtMono.value = monotonicNow()
       error.value = ''
     }
   }
@@ -121,6 +123,10 @@ export const useStatusStore = defineStore('status', () => {
     const body = (payload && typeof payload === 'object') ? payload : {}
     const list = Array.isArray(body.logs) ? body.logs : []
     logs.value = list.map((item: any) => normalizeLogEntry(item))
+  }
+
+  function monotonicNow() {
+    return typeof performance !== 'undefined' ? performance.now() : Date.now()
   }
 
   function clearReconnectDelayTimer() {
@@ -212,6 +218,7 @@ export const useStatusStore = defineStore('status', () => {
     if (accountChanged) {
       statusRequestSequence++
       status.value = null
+      statusReceivedAtMono.value = 0
       loading.value = false
       error.value = ''
     }
@@ -267,6 +274,7 @@ export const useStatusStore = defineStore('status', () => {
         return
       if (data.ok) {
         status.value = normalizeStatusPayload(data.data)
+        statusReceivedAtMono.value = monotonicNow()
         error.value = ''
       }
       else {
@@ -373,6 +381,7 @@ export const useStatusStore = defineStore('status', () => {
 
   return {
     status,
+    statusReceivedAtMono,
     logs,
     logFacets,
     dailyGifts,

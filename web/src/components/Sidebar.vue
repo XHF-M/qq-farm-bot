@@ -11,7 +11,7 @@ import RemarkModal from '@/components/RemarkModal.vue'
 import BrandMark from '@/components/ui/BrandMark.vue'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
-import { getSpaceMenu } from '@/router/menu'
+import { SPACE_LABELS, getSpaceMenu, resolveSpace } from '@/router/menu'
 import { getPlatformClass, getPlatformLabel, useAccountStore } from '@/stores/account'
 import { useAppStore } from '@/stores/app'
 import { useAppUpdateStore } from '@/stores/app-update'
@@ -105,6 +105,32 @@ async function handleAccountSaved() {
   await refreshStatusFallback()
   showAccountModal.value = false
   showRemarkModal.value = false
+  // 扫码/换码保存后，后台还要重新握手几秒才真连上。这里补一段轮询：
+  // 连上后列表里的「运行中」和账号昵称才会正确，不然用户看到的还是「未运行」。
+  void waitAccountOnline().then((online) => {
+    if (online) void accountStore.fetchAccounts()
+  })
+}
+
+/**
+ * 保存账号后等它真的连上（扫码 → 保存 → 后台启动是异步的）。
+ * 顺带每次轮询都刷新一次 status，让页头连接状态跟着变。
+ */
+async function waitAccountOnline(timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    const accountRef = currentAccount.value?.id || currentAccount.value?.uin
+    if (!accountRef) continue
+    try {
+      await statusStore.fetchStatus(String(accountRef))
+    }
+    catch {
+      // 握手期间接口抖动很正常，继续等下一轮
+    }
+    if (status.value?.connection?.connected) return true
+  }
+  return false
 }
 
 function openRemarkModal(acc: any) {
@@ -302,8 +328,11 @@ const connectionStatus = computed(() => {
   }
 })
 
+const currentSpace = computed(() => resolveSpace(route.meta))
+const spaceLabel = computed(() => SPACE_LABELS[currentSpace.value])
+
 const navItems = computed(() => {
-  return getSpaceMenu(route.meta.gameSpace === 'ranch')
+  return getSpaceMenu(currentSpace.value)
     .map(item => ({
       path: item.path ? `/${item.path}` : '/',
       label: item.label,
@@ -365,11 +394,11 @@ async function copyToken() {
           <div class="sidebar-brand__identity min-w-0 flex items-center gap-2.5">
             <BrandMark class="brand-mark" :size="28" />
             <span v-show="!isSidebarCollapsed" class="min-w-0 truncate text-sm font-display font-semibold">
-              QQ{{ route.meta.gameSpace === 'ranch' ? '牧场' : '农场' }}智能助手
+              QQ{{ spaceLabel }}智能助手
             </span>
           </div>
         </template>
-        QQ{{ route.meta.gameSpace === 'ranch' ? '牧场' : '农场' }}智能助手
+        QQ{{ spaceLabel }}智能助手
       </NTooltip>
       <!-- Mobile Close Button -->
       <NButton

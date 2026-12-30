@@ -10,6 +10,15 @@ import { getPlatformLabel, useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { useFarmStore } from '@/stores/farm'
 import { useStatusStore } from '@/stores/status'
+import {
+  createCountdownSlot,
+  createUptimeAnchor,
+  resetCountdownSlot,
+  resolveUptimeSec,
+  syncCountdownSlot,
+  syncUptimeAnchor,
+  tickCountdownSlot,
+} from '@/utils/dashboard-countdown'
 
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
@@ -17,6 +26,7 @@ const bagStore = useBagStore()
 const farmStore = useFarmStore()
 const {
   status,
+  statusReceivedAtMono,
   diamondBalance,
   realtimeConnected,
 } = storeToRefs(statusStore)
@@ -62,6 +72,12 @@ const displayName = computed(() => {
   return '未命名'
 })
 
+// 头像首字：没有头像图时用昵称 / 备注 / 账号名的第一个字，避免出现通用人形图标
+const avatarInitial = computed(() => {
+  const raw = String(status.value?.status?.name || currentAccount.value?.nick || currentAccount.value?.name || '').trim()
+  return raw ? Array.from(raw)[0] : ''
+})
+
 // Exp Rate & Time to Level
 const expRate = computed(() => {
   const gain = status.value?.sessionExpGained || 0
@@ -71,6 +87,15 @@ const expRate = computed(() => {
   const hours = uptime / 3600
   const rate = hours > 0 ? (gain / hours) : 0
   return `${Math.floor(rate)}/时`
+})
+
+// 经验条右侧的「距下一级还差」
+const expRemain = computed(() => {
+  const p = status.value?.levelProgress
+  if (!p || !p.needed)
+    return ''
+  const remain = Math.max(0, Number(p.needed) - Number(p.current || 0))
+  return `距下一级还差 ${formatPlainNumber(remain)}`
 })
 
 // Fertilizer & Collection
@@ -92,67 +117,115 @@ function formatBucketTime(item: any) {
 const nextFarmCheck = ref('--:--:--')
 const nextFriendCheck = ref('--:--:--')
 const localUptime = ref(0)
-let localNextFarmRemainSec = 0
-let localNextFriendRemainSec = 0
+const farmCountdown = createCountdownSlot()
+const friendCountdown = createCountdownSlot()
+const uptimeAnchor = createUptimeAnchor()
 let farmQuiet = false
 let friendQuiet = false
+// 偷菜、帮助全部关闭后好友班次仍在为放虫放草 / 密友互动运行，
+// 但「好友任务」倒计时不该继续走——后端下发 -1，这里显示「已关闭」。
+let helpDisabled = false
+let stealDisabled = false
+let friendAllDisabled = false
 
-function updateCountdowns() {
-  // Update uptime
+function monotonicNow() {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now()
+}
+
+function applyCountdownDisplay() {
   if (!status.value?.connection?.connected) {
     nextFarmCheck.value = '账号未登录'
     nextFriendCheck.value = '账号未登录'
+    return
   }
-  else {
-    localUptime.value++
-    if (farmQuiet) {
-      nextFarmCheck.value = '静默中'
-    }
-    else if (localNextFarmRemainSec > 0) {
-      localNextFarmRemainSec--
-      nextFarmCheck.value = formatDuration(localNextFarmRemainSec)
-    }
-    else {
-      nextFarmCheck.value = '巡查中...'
-    }
+  if (farmQuiet)
+    nextFarmCheck.value = '静默中'
+  else if (!farmCountdown.initialized)
+    nextFarmCheck.value = '--:--:--'
+  else
+    nextFarmCheck.value = farmCountdown.remainSec > 0 ? formatDuration(farmCountdown.remainSec) : '巡查中...'
 
-    if (friendQuiet) {
-      nextFriendCheck.value = '静默中'
-    }
-    else if (localNextFriendRemainSec > 0) {
-      localNextFriendRemainSec--
-      nextFriendCheck.value = formatDuration(localNextFriendRemainSec)
-    }
-    else {
-      nextFriendCheck.value = '巡查中...'
-    }
-  }
+  if (friendQuiet)
+    nextFriendCheck.value = '静默中'
+  else if (friendAllDisabled)
+    nextFriendCheck.value = '已关闭'
+  else if (!friendCountdown.initialized)
+    nextFriendCheck.value = '--:--:--'
+  else
+    nextFriendCheck.value = friendCountdown.remainSec > 0 ? formatDuration(friendCountdown.remainSec) : '巡查中...'
 }
 
-watch(() => status.value?.nextChecks, (nextChecks) => {
-  if (nextChecks) {
-    // Only update local counters if they are significantly different or 0
-    // Actually, we should sync from server periodically.
-    // Here we just take server value when it comes.
-    localNextFarmRemainSec = nextChecks.farmRemainSec || 0
-    // 统一好友任务倒计时；兼容旧 Worker 返回的帮助/偷菜字段。
-    localNextFriendRemainSec = nextChecks.friendRemainSec
-      ?? nextChecks.helpRemainSec
-      ?? nextChecks.stealRemainSec
-      ?? 0
-    farmQuiet = !!nextChecks.farmQuiet
-    friendQuiet = nextChecks.friendQuiet
-      ?? nextChecks.helpQuiet
-      ?? nextChecks.stealQuiet
-      ?? false
-    updateCountdowns() // Update immediately
+function updateCountdowns() {
+  if (!status.value?.connection?.connected) {
+    applyCountdownDisplay()
+    return
   }
-}, { immediate: true })
+  const now = monotonicNow()
+  localUptime.value = resolveUptimeSec(uptimeAnchor, now)
+  tickCountdownSlot(farmCountdown, now)
+  tickCountdownSlot(friendCountdown, now)
+  applyCountdownDisplay()
+}
 
-watch(() => status.value?.uptime, (uptime) => {
-  if (uptime !== undefined)
-    localUptime.value = uptime
-}, { immediate: true })
+watch(status, (newVal) => {
+  const now = monotonicNow()
+  const receivedAt = statusReceivedAtMono.value > 0 ? statusReceivedAtMono.value : now
+  const connected = !!newVal?.connection?.connected
+  if (!connected) {
+    resetCountdownSlot(farmCountdown)
+    resetCountdownSlot(friendCountdown)
+    uptimeAnchor.baseSec = 0
+    uptimeAnchor.syncedAtMonoMs = null
+    localUptime.value = 0
+    farmQuiet = false
+    friendQuiet = false
+    helpDisabled = false
+    stealDisabled = false
+    friendAllDisabled = false
+    applyCountdownDisplay()
+    return
+  }
+
+  if (newVal?.uptime !== undefined)
+    localUptime.value = syncUptimeAnchor(uptimeAnchor, newVal.uptime, connected, receivedAt, now)
+
+  const nextChecks = newVal?.nextChecks
+  if (nextChecks) {
+    farmQuiet = !!nextChecks.farmQuiet
+    // 关闭态后端下发 -1；旧版后端没有这两个字段时按「开着」处理，不会误报已关闭。
+    const helpRemainRaw = Number(nextChecks.helpRemainSec)
+    const stealRemainRaw = Number(nextChecks.stealRemainSec)
+    helpDisabled = nextChecks.helpDisabled === true || helpRemainRaw < 0
+    stealDisabled = nextChecks.stealDisabled === true || stealRemainRaw < 0
+    friendAllDisabled = helpDisabled && stealDisabled
+    friendQuiet = friendAllDisabled
+      ? false
+      : (nextChecks.friendQuiet
+        ?? nextChecks.helpQuiet
+        ?? nextChecks.stealQuiet
+        ?? false)
+    const friendRemainSec = friendAllDisabled
+      ? 0
+      : (helpDisabled
+          ? (nextChecks.stealRemainSec ?? 0)
+          : (stealDisabled ? (nextChecks.helpRemainSec ?? 0) : (nextChecks.friendRemainSec ?? nextChecks.helpRemainSec ?? 0)))
+    syncCountdownSlot(farmCountdown, {
+      remainSec: nextChecks.farmRemainSec || 0,
+      remainMs: nextChecks.farmRemainMs,
+      totalSec: nextChecks.farmTotalSec,
+      totalMs: nextChecks.farmTotalMs,
+      cycleKey: nextChecks.farmNextRunAt,
+    }, receivedAt, now)
+    syncCountdownSlot(friendCountdown, {
+      remainSec: friendRemainSec,
+      remainMs: nextChecks.friendRemainMs ?? nextChecks.helpRemainMs ?? nextChecks.stealRemainMs,
+      totalSec: nextChecks.friendTotalSec ?? nextChecks.helpTotalSec ?? nextChecks.stealTotalSec,
+      totalMs: nextChecks.friendTotalMs ?? nextChecks.helpTotalMs ?? nextChecks.stealTotalMs,
+      cycleKey: nextChecks.friendNextRunAt,
+    }, receivedAt, now)
+    applyCountdownDisplay()
+  }
+}, { immediate: true, deep: true })
 
 function formatDuration(seconds: number) {
   if (seconds <= 0)
@@ -169,35 +242,25 @@ function formatDuration(seconds: number) {
   return `${pad(h)}:${pad(m)}:${pad(s)}`
 }
 
-const OP_META: Record<string, { label: string, icon: string, color: string }> = {
-  harvest: { label: '收获', icon: 'i-carbon-wheat', color: 'text-green-500' },
-  farming: { label: '一键务农', icon: 'i-carbon-agriculture-analytics', color: 'text-yellow-500' },
-  fertilize: { label: '施肥', icon: 'i-carbon-chemistry', color: 'text-emerald-500' },
-  plant: { label: '种植', icon: 'i-carbon-sprout', color: 'text-lime-500' },
-  steal: { label: '偷菜', icon: 'i-carbon-run', color: 'text-orange-500' },
-  helpFarming: { label: '帮务农', icon: 'i-carbon-collaborate', color: 'text-yellow-400' },
-  taskClaim: { label: '任务', icon: 'i-carbon-task-complete', color: 'text-indigo-500' },
-  sell: { label: '出售', icon: 'i-carbon-currency-dollar', color: 'text-pink-500' },
-}
+// 今日统计固定 8 项、固定顺序（与后端 operations 的 key 对齐，upgrade / levelUp 不在概览展示）
+const STAT_ITEMS = [
+  { key: 'harvest', label: '收获', icon: 'i-carbon-wheat' },
+  { key: 'farming', label: '务农', icon: 'i-carbon-agriculture-analytics' },
+  { key: 'fertilize', label: '施肥', icon: 'i-carbon-chemistry' },
+  { key: 'plant', label: '种植', icon: 'i-carbon-sprout' },
+  { key: 'steal', label: '偷菜', icon: 'i-carbon-run' },
+  { key: 'helpFarming', label: '帮务农', icon: 'i-carbon-collaborate' },
+  { key: 'taskClaim', label: '任务', icon: 'i-carbon-task-complete' },
+  { key: 'sell', label: '出售', icon: 'i-carbon-currency-dollar' },
+] as const
 
-const filteredOperations = computed(() => {
+const statItems = computed(() => {
   const ops = status.value?.operations || {}
-  const result: Record<string, number> = {}
-  for (const key of Object.keys(ops)) {
-    if (key !== 'upgrade' && key !== 'levelUp') {
-      result[key] = ops[key]
-    }
-  }
-  return result
+  return STAT_ITEMS.map(item => ({
+    ...item,
+    value: Number(ops[item.key]) || 0,
+  }))
 })
-
-function getOpName(key: string | number) {
-  return OP_META[String(key)]?.label || String(key)
-}
-
-function getOpIcon(key: string | number) {
-  return OP_META[String(key)]?.icon
-}
 
 const platformLabel = computed(() => getPlatformLabel(accountStore.currentAccount?.platform))
 const accountAvatar = computed(() => {
@@ -233,6 +296,12 @@ function getExpPercent(p: any) {
 function formatAssetAmount(value: unknown) {
   const amount = Number(value)
   return Number.isFinite(amount) ? Math.max(0, Math.trunc(amount)).toLocaleString('zh-CN') : '0'
+}
+
+function formatSignedDelta(value: unknown) {
+  const num = Number(value) || 0
+  const abs = Math.abs(num).toLocaleString('zh-CN')
+  return `${num > 0 ? '+' : '-'}${abs}`
 }
 
 async function refreshBag(force = false) {
@@ -356,218 +425,175 @@ useIntervalFn(updateCountdowns, 1000)
 </script>
 
 <template>
-  <div class="page-stack flex flex-col gap-5">
-    <!-- Overview -->
-    <div class="overview-grid">
-      <!-- 账号：身份、在线状态与等级进度 -->
-      <section class="ov-card ov-account">
-        <div class="ov-account__head">
-          <div class="ov-avatar" :class="{ 'is-online': isOnline }">
-            <img v-if="accountAvatar && accountAvatar !== failedAccountAvatar" :key="accountAvatar" :src="accountAvatar" alt="" @error="handleAccountAvatarError">
-            <span v-else class="i-carbon-user-avatar" />
-            <i class="ov-avatar__dot" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="ov-account__name-row">
-              <strong class="ov-account__name" :title="displayName">{{ displayName }}</strong>
-              <span class="ov-level">Lv.{{ status?.status?.level || 0 }}</span>
-            </div>
-            <div class="ov-presence">
-              <span class="ov-presence__state" :class="isOnline ? 'is-online' : 'is-offline'">{{ isOnline ? '在线' : '离线' }}</span>
-              <span v-if="isOnline" class="ov-presence__item"><span class="i-carbon-time" />已运行 {{ formatDuration(localUptime) }}</span>
-              <span v-if="platformLabel" class="ov-presence__item">{{ platformLabel }}</span>
-            </div>
-          </div>
-          <NButton
-            circle
-            quaternary
-            :loading="forecastRefreshing"
-            :disabled="!isOnline || forecastRefreshing"
-            title="刷新预测数据"
-            aria-label="刷新预测数据"
-            @click="refreshForecast"
-          >
-            <template #icon>
-              <span class="i-carbon-renew" />
-            </template>
-          </NButton>
+  <div class="page-stack ov-page flex flex-col gap-4">
+    <!-- 第一行：账号身份（7 列）+ 资产与库存台账（5 列） -->
+    <section class="ov-card ov-account">
+      <div class="ov-account__head">
+        <div class="ov-avatar" :class="{ 'is-online': isOnline }">
+          <img v-if="accountAvatar && accountAvatar !== failedAccountAvatar" :key="accountAvatar" :src="accountAvatar" alt="" @error="handleAccountAvatarError">
+          <span v-else-if="avatarInitial" class="ov-avatar__initial" aria-hidden="true">{{ avatarInitial }}</span>
+          <span v-else class="i-carbon-user-avatar" />
+          <i class="ov-avatar__dot" />
         </div>
-
-        <div class="ov-exp">
-          <div class="ov-exp__labels">
-            <span>经验</span>
-            <span class="ov-exp__value">
-              {{ formatPlainNumber(status?.levelProgress?.current) }} / {{ status?.levelProgress?.needed ? formatPlainNumber(status.levelProgress.needed) : '?' }}
-              <b>{{ Math.floor(getExpPercent(status?.levelProgress)) }}%</b>
-            </span>
+        <div class="min-w-0 flex-1">
+          <div class="ov-account__name-row">
+            <strong class="ov-account__name" :title="displayName">{{ displayName }}</strong>
+            <span class="ov-level">Lv.{{ status?.status?.level || 0 }}</span>
           </div>
-          <div class="ov-exp__track">
-            <div class="ov-exp__bar" :style="{ width: `${getExpPercent(status?.levelProgress)}%` }" />
+          <div class="ov-presence">
+            <span class="ov-presence__state" :class="isOnline ? 'is-online' : 'is-offline'">{{ isOnline ? '在线' : '离线' }}</span>
+            <span v-if="isOnline" class="ov-presence__item"><span class="i-carbon-time" />已运行 {{ formatDuration(localUptime) }}</span>
+            <span v-if="platformLabel" class="ov-presence__item">{{ platformLabel }}</span>
           </div>
         </div>
+        <NButton
+          circle
+          quaternary
+          :loading="forecastRefreshing"
+          :disabled="!isOnline || forecastRefreshing"
+          title="刷新预测数据"
+          aria-label="刷新预测数据"
+          @click="refreshForecast"
+        >
+          <template #icon>
+            <span class="i-carbon-renew" />
+          </template>
+        </NButton>
+      </div>
 
-        <div class="ov-account__foot">
-          <span>本次经验/时 <b>{{ expRate }}</b></span>
-          <LevelForecast v-if="isOnline" class="ov-forecast" :forecast="status?.levelForecast" />
+      <div class="ov-exp">
+        <div class="ov-exp__labels">
+          <span>经验 {{ formatPlainNumber(status?.levelProgress?.current) }} / {{ status?.levelProgress?.needed ? formatPlainNumber(status.levelProgress.needed) : '?' }}</span>
+          <span class="ov-exp__value">
+            {{ expRemain }}
+            <b>{{ Math.floor(getExpPercent(status?.levelProgress)) }}%</b>
+          </span>
         </div>
-      </section>
+        <div class="ov-exp__track">
+          <div class="ov-exp__bar" :style="{ width: `${getExpPercent(status?.levelProgress)}%` }" />
+        </div>
+      </div>
 
-      <!-- 资产 -->
-      <section class="ov-card">
-        <h3 class="ov-card__title">
+      <div class="ov-account__foot">
+        <span>本次经验/时<b>{{ expRate }}</b></span>
+        <LevelForecast v-if="isOnline" class="ov-forecast" :forecast="status?.levelForecast" />
+      </div>
+    </section>
+
+    <!-- 资产与库存：一张台账，左右两组，中间一条竖分隔线 -->
+    <section class="ov-card ov-ledger">
+      <div class="ov-ledger__group">
+        <h3 class="ov-ledger__label">
           资产
         </h3>
-        <div class="ov-tiles">
-          <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-coins text-yellow-500" />金币</span>
-            <strong class="ov-tile__value">{{ formatAssetAmount(status?.status?.gold) }}</strong>
-            <small v-if="(status?.sessionGoldGained || 0) !== 0" class="ov-tile__delta" :class="(status?.sessionGoldGained || 0) > 0 ? 'is-up' : 'is-down'">
-              本次 {{ (status?.sessionGoldGained || 0) > 0 ? '+' : '' }}{{ formatPlainNumber(status?.sessionGoldGained) }}
-            </small>
-          </div>
-          <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-ticket-alt text-emerald-500" />点券</span>
-            <strong class="ov-tile__value">{{ formatAssetAmount(status?.status?.coupon) }}</strong>
-            <small v-if="(status?.sessionCouponGained || 0) !== 0" class="ov-tile__delta" :class="(status?.sessionCouponGained || 0) > 0 ? 'is-up' : 'is-down'">
-              本次 {{ (status?.sessionCouponGained || 0) > 0 ? '+' : '' }}{{ formatPlainNumber(status?.sessionCouponGained) }}
-            </small>
-          </div>
-          <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-seedling text-amber-500" />金豆豆</span>
-            <strong class="ov-tile__value">{{ formatAssetAmount(status?.status?.goldBean) }}</strong>
-          </div>
-          <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-gem text-cyan-500" />钻石</span>
-            <strong class="ov-tile__value">{{ formatAssetAmount(diamondBalance) }}</strong>
-          </div>
-        </div>
-      </section>
+        <ul class="ov-ledger__list">
+          <li class="ov-ledger__row">
+            <span class="ov-ledger__key"><span class="i-fas-coins ov-ledger__icon" />金币</span>
+            <span class="ov-ledger__val">
+              {{ formatAssetAmount(status?.status?.gold) }}
+              <small v-if="(status?.sessionGoldGained || 0) !== 0" class="ov-delta">{{ formatSignedDelta(status?.sessionGoldGained) }}</small>
+            </span>
+          </li>
+          <li class="ov-ledger__row">
+            <span class="ov-ledger__key"><span class="i-fas-ticket-alt ov-ledger__icon" />点券</span>
+            <span class="ov-ledger__val">
+              {{ formatAssetAmount(status?.status?.coupon) }}
+              <small v-if="(status?.sessionCouponGained || 0) !== 0" class="ov-delta">{{ formatSignedDelta(status?.sessionCouponGained) }}</small>
+            </span>
+          </li>
+          <li class="ov-ledger__row">
+            <span class="ov-ledger__key"><span class="i-fas-seedling ov-ledger__icon" />金豆豆</span>
+            <span class="ov-ledger__val">{{ formatAssetAmount(status?.status?.goldBean) }}</span>
+          </li>
+          <li class="ov-ledger__row">
+            <span class="ov-ledger__key"><span class="i-fas-gem ov-ledger__icon" />钻石</span>
+            <span class="ov-ledger__val">{{ formatAssetAmount(diamondBalance) }}</span>
+          </li>
+        </ul>
+      </div>
 
-      <!-- 库存：化肥容器与收藏点 -->
-      <section class="ov-card">
-        <h3 class="ov-card__title">
+      <div class="ov-ledger__group">
+        <h3 class="ov-ledger__label">
           库存
         </h3>
-        <div class="ov-tiles">
-          <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-flask text-emerald-500" />普通化肥</span>
-            <strong class="ov-tile__value">{{ formatBucketTime(fertilizerNormal) }}</strong>
-          </div>
-          <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-vial text-emerald-500" />有机化肥</span>
-            <strong class="ov-tile__value">{{ formatBucketTime(fertilizerOrganic) }}</strong>
-          </div>
-          <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-bookmark text-violet-400" />普通收藏点</span>
-            <strong class="ov-tile__value">{{ formatPlainNumber(collectionNormal?.count) }}</strong>
-          </div>
-          <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-gem text-violet-400" />典藏收藏点</span>
-            <strong class="ov-tile__value">{{ formatPlainNumber(collectionRare?.count) }}</strong>
-          </div>
-        </div>
-      </section>
-    </div>
+        <ul class="ov-ledger__list">
+          <li class="ov-ledger__row">
+            <span class="ov-ledger__key"><span class="i-fas-flask ov-ledger__icon" />普通化肥</span>
+            <span class="ov-ledger__val">{{ formatBucketTime(fertilizerNormal) }}</span>
+          </li>
+          <li class="ov-ledger__row">
+            <span class="ov-ledger__key"><span class="i-fas-vial ov-ledger__icon" />有机化肥</span>
+            <span class="ov-ledger__val">{{ formatBucketTime(fertilizerOrganic) }}</span>
+          </li>
+          <li class="ov-ledger__row">
+            <span class="ov-ledger__key"><span class="i-fas-bookmark ov-ledger__icon" />普通收藏点</span>
+            <span class="ov-ledger__val">{{ formatPlainNumber(collectionNormal?.count) }}</span>
+          </li>
+          <li class="ov-ledger__row">
+            <span class="ov-ledger__key"><span class="i-fas-bookmark ov-ledger__icon" />典藏收藏点</span>
+            <span class="ov-ledger__val">{{ formatPlainNumber(collectionRare?.count) }}</span>
+          </li>
+        </ul>
+      </div>
+    </section>
 
-    <!-- Main Content Flex -->
-    <div class="flex flex-1 flex-col items-stretch gap-6 md:flex-row">
-      <!-- Logs (Left Column) -->
-      <div class="flex flex-1 flex-col gap-6 md:w-3/4">
-        <!-- Logs -->
-        <div class="flex flex-1 flex-col farm-card rounded-2xl bg-white p-5 shadow-md md:overflow-hidden dark:bg-gray-800">
-          <RunLogPanel default-module="farm" :max-logs="200" list-class="max-h-[50vh] min-h-0 flex-1" />
+    <!-- 第二行：下次巡查（4 列）+ 今日统计（8 列单行仪表条） -->
+    <section class="ov-card ov-next">
+      <div class="ov-next__head">
+        <h3 class="ov-card__title">
+          下次巡查
+        </h3>
+        <span v-if="isOnline" class="ov-next__live">自动运行中</span>
+      </div>
+      <div class="ov-next__grid">
+        <div class="ov-next__item">
+          <span class="ov-next__label"><span class="i-carbon-sprout ov-next__icon" />农场</span>
+          <strong class="ov-next__val">{{ nextFarmCheck }}</strong>
+        </div>
+        <div class="ov-next__item">
+          <span class="ov-next__label"><span class="i-carbon-collaborate ov-next__icon" />好友任务</span>
+          <strong class="ov-next__val">{{ nextFriendCheck }}</strong>
         </div>
       </div>
+    </section>
 
-      <!-- Right Column Stack -->
-      <div class="min-w-0 flex flex-col gap-6 md:w-1/4 md:self-start">
-        <!-- Next Checks -->
-        <div class="flex flex-col farm-card rounded-2xl bg-white p-6 shadow-md dark:bg-gray-800">
-          <h3 class="mb-4 flex items-center gap-2 text-lg font-display font-medium">
-            <span class="i-carbon-time" /> <span>下次巡查倒计时</span>
-          </h3>
-          <div class="flex flex-col justify-center gap-4">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2 text-gray-700 dark:text-gray-300">
-                <span class="i-carbon-sprout text-lg text-green-500" />
-                <span>农场</span>
-              </div>
-              <div class="text-lg tabular-nums font-bold">
-                {{ nextFarmCheck }}
-              </div>
-            </div>
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2 text-gray-700 dark:text-gray-300">
-                <span class="i-carbon-collaborate text-lg text-blue-500" />
-                <span>好友任务</span>
-              </div>
-              <div class="text-lg tabular-nums font-bold">
-                {{ nextFriendCheck }}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Operations Grid -->
-        <div class="farm-card rounded-2xl bg-white p-5 shadow-md dark:bg-gray-800">
-          <h3 class="mb-3 flex items-center gap-2 text-lg font-display font-medium">
-            <span class="i-carbon-chart-column" /> <span>今日统计</span>
-          </h3>
-          <EmptyState
-            v-if="!status?.connection?.connected"
-            bare
-            title="账号未登录"
-            description="启动账号后显示今日收获与互动统计"
-            icon="i-carbon-connection-signal-off"
-          />
-          <div v-else class="grid grid-cols-2 gap-2 2xl:gap-3">
-            <div
-              v-for="(val, key) in filteredOperations"
-              :key="key"
-              class="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 dark:bg-gray-700/30"
-            >
-              <div class="flex items-center gap-2">
-                <span class="select-none text-base 2xl:text-lg" :class="getOpIcon(key)" />
-                <div class="text-xs text-gray-500 2xl:text-sm">
-                  {{ getOpName(key) }}
-                </div>
-              </div>
-              <div class="text-sm font-bold 2xl:text-base">
-                {{ val }}
-              </div>
-            </div>
-          </div>
+    <section class="ov-card ov-stats">
+      <div class="ov-stats__head">
+        <h3 class="ov-card__title">
+          今日统计
+        </h3>
+        <span class="ov-stats__hint">本次运行累计</span>
+      </div>
+      <EmptyState
+        v-if="!status?.connection?.connected"
+        bare
+        title="账号未登录"
+        description="启动账号后显示今日收获与互动统计"
+        icon="i-carbon-connection-signal-off"
+      />
+      <div v-else class="ov-stats__strip">
+        <div v-for="item in statItems" :key="item.key" class="ov-stat">
+          <span class="ov-stat__icon" :class="item.icon" aria-hidden="true" />
+          <strong class="ov-stat__val">{{ item.value }}</strong>
+          <span class="ov-stat__label">{{ item.label }}</span>
         </div>
       </div>
-    </div>
+    </section>
+
+    <!-- 第三行：运行日志，整行阅读区 -->
+    <section class="ov-card ov-logs">
+      <RunLogPanel default-module="farm" :max-logs="200" list-class="ov-logs__list" />
+    </section>
   </div>
 </template>
 
 <style scoped>
-.overview-grid {
+/* 概览页三行错列栅格：7+5 / 4+8 / 12，断点重排见 docs/overview-redesign/DESIGN-SPEC.md §7 */
+.ov-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-
-@media (min-width: 768px) {
-  .overview-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .ov-account {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (min-width: 1280px) {
-  .overview-grid {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .ov-account {
-    grid-column: auto;
-  }
+  gap: 24px 16px;
+  align-items: stretch;
 }
 
 .ov-card {
@@ -575,7 +601,7 @@ useIntervalFn(updateCountdowns, 1000)
   min-width: 0;
   flex-direction: column;
   gap: 14px;
-  padding: 20px;
+  padding: 24px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface);
@@ -586,30 +612,31 @@ useIntervalFn(updateCountdowns, 1000)
 
 .ov-card__title {
   margin: 0;
-  color: var(--ui-muted);
-  font-size: 13px;
+  color: var(--ui-ink);
+  font-size: 15px;
   font-weight: var(--fw-600);
   line-height: 1.4;
 }
 
-/* 账号 */
+/* 账号：身份、在线状态与等级进度 */
 .ov-account__head {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
 }
 
 .ov-avatar {
   position: relative;
-  width: 52px;
-  height: 52px;
+  width: 48px;
+  height: 48px;
   display: grid;
   flex: none;
   place-items: center;
   border-radius: 16px;
-  color: var(--ui-subtle);
-  background: var(--ui-surface-soft);
-  font-size: 26px;
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+  font-size: 20px;
+  font-weight: var(--fw-700);
 }
 
 .ov-avatar img {
@@ -621,11 +648,11 @@ useIntervalFn(updateCountdowns, 1000)
 
 .ov-avatar__dot {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 14px;
-  height: 14px;
-  border: 3px solid var(--ui-surface-strong);
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--ui-surface-strong);
   border-radius: 999px;
   background: var(--ui-subtle);
 }
@@ -645,19 +672,22 @@ useIntervalFn(updateCountdowns, 1000)
   min-width: 0;
   overflow: hidden;
   color: var(--ui-ink);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: var(--fw-700);
-  line-height: 1.35;
+  line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ov-level {
   flex: none;
-  padding: 1px 8px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
   border-radius: 999px;
-  color: var(--ui-blue);
-  background: var(--ui-blue-soft);
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
   font-size: 12px;
   font-weight: var(--fw-700);
   line-height: 20px;
@@ -668,8 +698,8 @@ useIntervalFn(updateCountdowns, 1000)
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
-  margin-top: 5px;
+  gap: 4px 8px;
+  margin-top: 4px;
   color: var(--ui-muted);
   font-size: 12px;
 }
@@ -677,16 +707,17 @@ useIntervalFn(updateCountdowns, 1000)
 .ov-presence__state {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 1px 9px 1px 7px;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
   border-radius: 999px;
   font-weight: var(--fw-600);
   line-height: 20px;
 }
 
 .ov-presence__state::before {
-  width: 6px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
   border-radius: 999px;
   background: currentColor;
   content: '';
@@ -715,9 +746,10 @@ useIntervalFn(updateCountdowns, 1000)
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 7px;
+  margin-bottom: 8px;
   color: var(--ui-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .ov-exp__value {
@@ -725,7 +757,7 @@ useIntervalFn(updateCountdowns, 1000)
 }
 
 .ov-exp__value b {
-  margin-left: 6px;
+  margin-left: 8px;
   color: var(--ui-ink);
   font-weight: var(--fw-700);
 }
@@ -740,13 +772,15 @@ useIntervalFn(updateCountdowns, 1000)
 .ov-exp__bar {
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #5c9fd0, #4b86c5);
+  background: var(--ui-primary);
   transition: width 0.5s ease;
 }
 
 .ov-account__foot {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 24px;
   margin-top: auto;
   padding-top: 12px;
   border-top: 1px dashed var(--ui-border-strong);
@@ -755,6 +789,7 @@ useIntervalFn(updateCountdowns, 1000)
 }
 
 .ov-account__foot b {
+  margin-left: 4px;
   color: var(--ui-ink);
   font-weight: var(--fw-600);
   font-variant-numeric: tabular-nums;
@@ -764,75 +799,312 @@ useIntervalFn(updateCountdowns, 1000)
   margin-top: 0 !important;
 }
 
-/* 资产 / 库存数据格 */
-.ov-tiles {
-  display: grid;
+/* 资产与库存台账 */
+.ov-ledger {
+  flex-direction: row;
+  justify-content: center;
+  gap: 0;
+}
+
+.ov-ledger__group {
   flex: 1;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.ov-tile {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--ui-surface-soft);
 }
 
-.ov-tile__label {
+.ov-ledger__group + .ov-ledger__group {
+  padding-left: 24px;
+  border-left: 1px solid var(--ui-border);
+}
+
+.ov-ledger__label {
+  margin: 0 0 8px;
+  color: var(--ui-subtle);
+  font-size: 12px;
+  font-weight: var(--fw-600);
+  line-height: 1.4;
+}
+
+.ov-ledger__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ov-ledger__row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  overflow: hidden;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+}
+
+.ov-ledger__key {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--ui-muted);
   font-size: 12px;
   white-space: nowrap;
 }
 
-.ov-tile__label > span {
+.ov-ledger__icon {
   flex: none;
-  font-size: 13px;
+  color: var(--ui-subtle);
+  font-size: 14px;
 }
 
-.ov-tile__value {
-  overflow: hidden;
+.ov-ledger__val {
   color: var(--ui-ink);
-  font-size: 20px;
-  font-weight: var(--fw-700);
-  line-height: 1.25;
+  font-size: 13px;
+  font-weight: var(--fw-600);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
+}
+
+.ov-delta {
+  margin-left: 4px;
+  color: var(--ui-primary);
+  font-size: 11px;
+  font-weight: var(--fw-500);
+}
+
+/* 下次巡查 */
+.ov-next {
+  justify-content: flex-start;
+}
+
+.ov-next__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ov-next__live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  margin-left: auto;
+  border-radius: 999px;
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+  font-size: 12px;
+  font-weight: var(--fw-600);
+  line-height: 20px;
+}
+
+.ov-next__live::before {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  content: '';
+}
+
+.ov-next__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ov-next__item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-next__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-muted);
+  font-size: 12px;
   white-space: nowrap;
 }
 
-.ov-tile__delta {
-  font-size: 11px;
+.ov-next__icon {
+  flex: none;
+  color: var(--ui-subtle);
+  font-size: 14px;
+}
+
+.ov-next__val {
+  color: var(--ui-ink);
+  font-size: 22px;
+  font-weight: var(--fw-700);
+  line-height: 1.3;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.ov-tile__delta.is-up {
-  color: var(--ui-primary);
+/* 今日统计：横向仪表条 */
+.ov-stats__head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
 }
 
-.ov-tile__delta.is-down {
-  color: var(--ui-danger);
+.ov-stats__hint {
+  color: var(--ui-subtle);
+  font-size: 12px;
 }
 
-@media (max-width: 520px) {
+.ov-stats__strip {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.ov-stat {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 12px;
+  border-left: 1px solid var(--ui-border);
+}
+
+.ov-stat:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.ov-stat__icon {
+  color: var(--ui-subtle);
+  font-size: 16px;
+}
+
+.ov-stat__val {
+  color: var(--ui-ink);
+  font-size: 20px;
+  font-weight: var(--fw-700);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-stat__label {
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* 运行日志：整行阅读区 */
+.ov-logs {
+  min-height: 400px;
+}
+
+.ov-logs :deep(.ov-logs__list) {
+  height: 268px;
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .ov-page {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .ov-account {
+    grid-column: span 6;
+  }
+
+  .ov-ledger {
+    grid-column: span 6;
+  }
+
+  .ov-next {
+    grid-column: span 2;
+  }
+
+  /* 2/6 列在 1024~1279 时只有 ~170px，倒计时改上下排，避免 22px 数字溢出 */
+  .ov-next__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .ov-stats {
+    grid-column: span 4;
+  }
+
+  .ov-logs {
+    grid-column: span 6;
+  }
+
+  .ov-stats__strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px 0;
+  }
+
+  .ov-stat:nth-child(5) {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+@media (min-width: 1280px) {
+  .ov-page {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .ov-account {
+    grid-column: span 7;
+  }
+
+  .ov-ledger {
+    grid-column: span 5;
+  }
+
+  .ov-next {
+    grid-column: span 4;
+  }
+
+  .ov-stats {
+    grid-column: span 8;
+  }
+
+  .ov-logs {
+    grid-column: span 12;
+  }
+}
+
+@media (max-width: 767px) {
   .ov-card {
     padding: 16px;
   }
 
-  .ov-tile {
-    padding: 10px 12px;
+  .ov-ledger {
+    flex-direction: column;
+    gap: 16px;
   }
 
-  .ov-tile__value {
-    font-size: clamp(15px, 4.5vw, 18px);
+  .ov-ledger__group + .ov-ledger__group {
+    padding-top: 16px;
+    padding-left: 0;
+    border-top: 1px solid var(--ui-border);
+    border-left: 0;
+  }
+
+  .ov-next__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .ov-stats__strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px 0;
+  }
+
+  .ov-stat:nth-child(5) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .ov-logs {
+    min-height: 320px;
+  }
+
+  .ov-logs :deep(.ov-logs__list) {
+    height: 188px;
   }
 }
 </style>

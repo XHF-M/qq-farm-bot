@@ -1925,7 +1925,7 @@ onBeforeUnmount(() => {
                       :model-value="!!acc.autoStart"
                       :disabled="autoStartSaving.has(String(acc.id))"
                       label="自启"
-                      @update:model-value="(v: boolean) => toggleAutoStart(acc, v)"
+                      @update:model-value="(v: boolean | undefined) => toggleAutoStart(acc, !!v)"
                     />
                   </div>
                   <BaseButton

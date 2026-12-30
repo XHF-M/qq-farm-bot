@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 
-export type GameSpace = 'farm' | 'ranch'
+/** 与 router/menu.ts 的 GameSpaceKey 保持一致：农场 / 牧场 / 餐厅三个并列空间。 */
+export type GameSpace = 'farm' | 'ranch' | 'restaurant'
 
 export interface SpaceTransitionState {
   target: GameSpace

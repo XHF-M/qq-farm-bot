@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import type { GameSpace } from '@/components/space-transition'
 import { computed } from 'vue'
 import { SPACE_TRANSITION_STYLE, spaceTransition } from '@/components/space-transition'
 
-const inRanch = computed(() => spaceTransition.value?.target === 'ranch')
+const ICONS: Record<GameSpace, { icon: string, label: string }> = {
+  farm: { icon: 'i-fa-solid-seedling', label: '农场' },
+  ranch: { icon: 'i-fa-solid-paw', label: '牧场' },
+  restaurant: { icon: 'i-carbon-restaurant', label: '餐厅' },
+}
+const current = computed(() => ICONS[spaceTransition.value?.target ?? 'farm'])
 </script>
 
 <template>
@@ -15,8 +21,8 @@ const inRanch = computed(() => spaceTransition.value?.target === 'ranch')
       :style="SPACE_TRANSITION_STYLE"
     >
       <div class="space-transition__destination" role="status" aria-live="polite">
-        <span class="space-transition__icon" :class="inRanch ? 'i-fa-solid-paw' : 'i-fa-solid-seedling'" aria-hidden="true" />
-        <span>{{ inRanch ? '牧场' : '农场' }}</span>
+        <span class="space-transition__icon" :class="current.icon" aria-hidden="true" />
+        <span>{{ current.label }}</span>
       </div>
     </div>
   </Teleport>
@@ -38,6 +44,10 @@ const inRanch = computed(() => spaceTransition.value?.target === 'ranch')
 
 .space-transition[data-target='ranch'] {
   --space-accent: var(--ui-warning);
+}
+
+.space-transition[data-target='restaurant'] {
+  --space-accent: var(--ui-danger, var(--ui-warning));
 }
 
 .space-transition[data-phase='hold'] {

@@ -8,9 +8,13 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import HourInput from '@/components/ui/HourInput.vue'
+import { useAccountStore } from '@/stores/account'
 import { useFriendStore } from '@/stores/friend'
 import { ranchFeedWindowSummary } from '@/utils/ranch'
+import { auditTravelWhitelist, cleanedTravelWhitelist, normalizeTravelWhitelist } from '@/utils/travel-whitelist.mjs'
 import RanchCubPriority from './RanchCubPriority.vue'
+import RestaurantAutomationCard from './RestaurantAutomationCard.vue'
+import TravelDogPriority from './TravelDogPriority.vue'
 
 export type AutomationSettingsFormModel = Pick<
   SettingsState,
@@ -95,6 +99,50 @@ const FRIEND_PLACEMENT_ITEMS: Array<{ label: string, value: number }> = [
   { label: '烟花·花好月圆（6002）', value: 6002 },
 ]
 const friendItemItemOptions = computed(() => FRIEND_PLACEMENT_ITEMS)
+
+// ==================== 同游白名单审计（宠物旅行） ====================
+// 白名单存的是好友 uid（与密友自动化同一套 id），是持久化数组，不会随好友列表变化自动清理：
+// 界面上可能残留自己或早已不是好友的 uid。计数只报当前好友里真正会生效的条目，
+// 失效条目单独提示并可一键清理（后端 travelWhiteList 也会剔除自己）。
+const accountStore = useAccountStore()
+/** 当前账号自己的 gid（来自 /api/accounts 的运行时状态；读不到时为空，后端仍会按登录态剔除自己）。 */
+const travelSelfGid = computed(() => String(accountStore.currentAccount?.gid ?? '').trim())
+const travelFriendAccountId = computed(() => String(props.accountId || ''))
+/** 只认属于当前账号的好友列表：friendStore 是全局单例，切号后旧账号的列表不能拿来审计新账号。 */
+const travelFriendListReady = computed(() => !!travelFriendAccountId.value
+  && friendStore.friendsAccountId === travelFriendAccountId.value
+  && Array.isArray(friendStore.friends)
+  && friendStore.friends.length > 0)
+const travelFriendUids = computed(() => (travelFriendListReady.value ? friendStore.friends : [])
+  .map((friend: any) => String(friend?.gid ?? '').trim())
+  .filter(Boolean))
+const travelInviteAudit = computed(() => auditTravelWhitelist(settings.value.automation.travel_auto_invite_uids, travelFriendUids.value, travelSelfGid.value, travelFriendListReady.value))
+const travelAcceptAudit = computed(() => auditTravelWhitelist(settings.value.automation.travel_auto_accept_uids, travelFriendUids.value, travelSelfGid.value, travelFriendListReady.value))
+const travelInvalidCount = computed(() => travelInviteAudit.value.invalidCount + travelAcceptAudit.value.invalidCount)
+/** 失效条目的来源说明：自己的 gid（不能邀请/接受自己）与已不在当前好友列表的 uid。 */
+const travelStaleHint = computed(() => {
+  const parts: string[] = []
+  const selfCount = travelInviteAudit.value.self.length + travelAcceptAudit.value.self.length
+  const nonFriendCount = travelInviteAudit.value.nonFriends.length + travelAcceptAudit.value.nonFriends.length
+  if (selfCount)
+    parts.push(`自己的 ID${travelSelfGid.value ? `（${travelSelfGid.value}）` : ''} ${selfCount} 处`)
+  if (nonFriendCount)
+    parts.push(`已不在当前好友列表的 uid ${nonFriendCount} 条`)
+  return parts.join('、')
+})
+/** 清理失效条目：去掉自己与已不在好友列表里的 uid。好友列表没读到时不按「非好友」清理，只剔自己。 */
+function cleanInvalidTravelWhitelist() {
+  const self = travelSelfGid.value
+  for (const key of ['travel_auto_invite_uids', 'travel_auto_accept_uids'] as const) {
+    const raw = settings.value.automation[key]
+    const current = Array.isArray(raw) ? raw : []
+    const next = travelFriendListReady.value
+      ? cleanedTravelWhitelist(current, travelFriendUids.value, self)
+      : normalizeTravelWhitelist(current).filter((uid: string) => !(self && self !== '0' && uid === self))
+    if (next.length !== current.length || next.some((uid: string, index: number) => uid !== current[index]))
+      settings.value.automation[key] = next
+  }
+}
 
 function toNumber(value: unknown): number {
   const n = Number(value)
@@ -472,6 +520,15 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               <BaseSwitch v-model="settings.automation.skip_auto_social_cleanup" class="automation-setting-item" label="巡田时保留农场放置道具" />
             </div>
             <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.farm_auto_clean_interaction_items" class="automation-setting-item" label="自动清理自家农场互动道具" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.farm_auto_ignite_fireworks" class="automation-setting-item" label="自动点燃自家农场烟花" />
+            </div>
+            <p class="text-xs text-gray-500 col-span-full leading-5 dark:text-gray-400">
+              自动清理与自动点燃烟花各自独立控制，按约 10 分钟周期巡检自家农场；静默时段不运行，不消耗背包库存。烟花（6001/6002）仅受「自动点燃自家农场烟花」控制。
+            </p>
+            <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.land_upgrade" class="automation-setting-item" label="自动升级土地" />
             </div>
             <div class="automation-setting-item">
@@ -790,8 +847,20 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                 <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" label="领旅行初始道具" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出游" />
+                <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出发（自己带行囊出游）" />
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  关闭后不主动自己出游，只接受下面白名单里好友的同游邀请；需同时开启「接受同游邀请」并填写好友 uid。关闭期间不会自动买食物，领取类动作照常执行。
+                </p>
               </div>
+              <div class="automation-setting-item">
+                <BaseInput v-model.number="settings.automation.travel_auto_food_count" label="每次携带食物份数（1~9）" type="number" min="1" max="9" class="w-36" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseInput v-model.number="settings.automation.travel_auto_toy_count" label="每次携带玩具份数（0~9）" type="number" min="0" max="9" class="w-36" />
+              </div>
+              <p class="text-xs text-gray-500 col-span-full dark:text-gray-400">
+                食物默认 1 份、玩具默认 1 份（0 = 不带玩具）；实际份数不超过所选食物的可携带上限，玩具份数不超过食物份数，库存不足且允许自动买食物时按差额补买。
+              </p>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.travel_auto_buy_food" label="自动买食物" />
               </div>
@@ -834,6 +903,15 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
               <div class="automation-setting-item col-span-full">
                 <BaseInput v-model="travelAcceptUidsText" class="w-full" label="接受白名单（好友 uid，逗号分隔）" placeholder="留空=不接受任何人" />
               </div>
+              <div class="text-xs text-gray-500 col-span-full dark:text-gray-400">
+                <span title="只统计当前好友列表里、且不是自己的条目；失效条目不计入">生效条目：邀请 {{ travelInviteAudit.valid.length }} · 接受 {{ travelAcceptAudit.valid.length }}</span>
+                <template v-if="travelInvalidCount > 0">
+                  <span>；白名单里另有 {{ travelInvalidCount }} 条不会生效：{{ travelStaleHint }}</span>
+                  <button type="button" class="ml-1 text-teal-600 underline dark:text-teal-400" @click="cleanInvalidTravelWhitelist">
+                    清理无效条目
+                  </button>
+                </template>
+              </div>
               <div class="automation-setting-item col-span-full">
                 <span class="text-xs text-gray-600 dark:text-gray-300">买食物可用货币</span>
               </div>
@@ -847,8 +925,11 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
                 <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" label="钻石" />
               </div>
             </div>
+            <div class="mt-3 rounded-lg bg-white/70 p-3 dark:bg-gray-900/30">
+              <TravelDogPriority v-model="settings.automation" />
+            </div>
             <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-              活动窗口外所有旅行写动作自动停摆；同游白名单留空表示一个都不邀请 / 不接受。
+              活动窗口外所有旅行写动作自动停摆；同游白名单留空表示一个都不邀请 / 不接受，只有当前好友列表里、且不是自己的条目会生效；接受邀请 = 带着邀请人的邀请码出发与好友结伴（游戏没有单独的「接受」接口）。
             </p>
           </div>
         </section>
@@ -886,6 +967,11 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
             特惠商城礼包：点券礼包每份 60 点券（每日限购 1 次）、钻石礼包每份 60 钻石（永久限购 6 次），每份含黑布林种子 ×12。两项都消耗付费货币，默认关闭；失败当天不再重试。
           </p>
         </section>
+
+        <RestaurantAutomationCard
+          :model-value="settings.automation"
+          @update:model-value="(next: Record<string, any>) => Object.assign(settings.automation, next)"
+        />
 
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">

@@ -9,8 +9,10 @@ import Sidebar from '@/components/Sidebar.vue'
 import { SPACE_TRANSITION_STYLE, spaceTransition } from '@/components/space-transition'
 import SpaceTransition from '@/components/SpaceTransition.vue'
 import { useAppStore } from '@/stores/app'
+import { useStatusStore } from '@/stores/status'
 
 const appStore = useAppStore()
+const statusStore = useStatusStore()
 const route = useRoute()
 const { sidebarOpen, activityDetailOpen } = storeToRefs(appStore)
 // 页头固定在滚动区之外；活动详情自带标题栏，打开时隐藏通用页头。
@@ -40,6 +42,29 @@ watch(() => route.fullPath, async () => {
   measureScrollbar()
 }, { immediate: true })
 useResizeObserver(scrollEl, measureScrollbar)
+
+/**
+ * 账号「刚上线」时重建当前页面。
+ *
+ * 场景：扫码 / 换号 / 掉线重连成功后，服务端数据全变了，但页面组件里的数据是挂载时
+ * 拉的那一份。原来只能靠用户手动刷新浏览器才看得到新数据 —— 这里在 connected 由
+ * false 变 true 的瞬间给 RouterView 换 key，让当前页重新挂载、重跑各自的拉取逻辑。
+ * 首屏第一次拿到 status 不触发（那不是「刚上线」，只是状态刚到）。
+ */
+const onlineEpoch = ref(0)
+let lastOnline = false
+let statusSeen = false
+watch(() => statusStore.status?.connection?.connected === true, (online) => {
+  if (!statusSeen) {
+    statusSeen = true
+    lastOnline = online
+    return
+  }
+  if (online && !lastOnline)
+    onlineEpoch.value += 1
+  lastOnline = online
+}, { immediate: true })
+
 </script>
 
 <template>
@@ -75,7 +100,7 @@ useResizeObserver(scrollEl, measureScrollbar)
           @scroll.passive="onPageScroll"
         >
           <RouterView v-slot="{ Component, route: currentRoute }">
-            <div :key="currentRoute.path" class="page-view min-h-0 min-w-0 w-full flex flex-1 flex-col">
+            <div :key="`${currentRoute.path}#${onlineEpoch}`" class="page-view min-h-0 min-w-0 w-full flex flex-1 flex-col">
               <component :is="Component" />
             </div>
           </RouterView>

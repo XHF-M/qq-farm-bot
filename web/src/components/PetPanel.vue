@@ -38,7 +38,6 @@ const {
   giftError,
   error,
   petShop,
-  petShopLoading,
   petShopError,
   buyingDogId,
 } = storeToRefs(petStore)
