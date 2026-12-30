@@ -25,6 +25,63 @@ export const RESTAURANT_RESTOCK_THRESHOLD_MIN = 0;
 export const RESTAURANT_RESTOCK_THRESHOLD_MAX = 99;
 
 /**
+ * 指定好友送花（F-24）的配置口径。
+ *
+ * `restaurant_decor_gift_gids` 只认显式配置的好友 gid（最多 100 个），
+ * 空数组 = 一个人都不送，绝不退化成“送给全部好友”。
+ * 三个道具是餐厅装饰花：6021 大麦 / 6022 满堂红 / 6023 彩蝶迎宾，
+ * 作用在好友餐厅场景时必须带各自的 use_config_id（602106 / 602206 / 602306）。
+ */
+export const RESTAURANT_DECOR_GIFT_GIDS_KEY = 'restaurant_decor_gift_gids';
+export const MAX_DECOR_GIFT_GIDS = 100;
+export const MAX_DECOR_GIFTS_PER_ROUND = 3;
+
+export interface RestaurantDecorGiftItem {
+    name: string;
+    useConfigId: number;
+}
+
+export const RESTAURANT_DECOR_GIFT_ITEMS: Record<number, RestaurantDecorGiftItem> = {
+    6021: { name: '大麦', useConfigId: 602106 },
+    6022: { name: '满堂红', useConfigId: 602206 },
+    6023: { name: '彩蝶迎宾', useConfigId: 602306 },
+};
+
+export const RESTAURANT_DECOR_GIFT_ITEM_NAMES = Object.keys(RESTAURANT_DECOR_GIFT_ITEMS)
+    .map((id) => Number(id))
+    .sort((a, b) => a - b)
+    .map((id) => RESTAURANT_DECOR_GIFT_ITEMS[id].name);
+
+const GIFT_GID_PATTERN = /^[1-9]\d{0,18}$/;
+
+/**
+ * 归一化送花好友列表：接受数组或逗号/空白分隔的字符串，
+ * 丢掉非法 gid（非数字、0、超过 19 位）与重复项，最多保留 MAX_DECOR_GIFT_GIDS 个。
+ * 归一化只做“能送谁”的筛选，不关心这些人是否真是好友——那是调用方的事。
+ */
+export function restaurantDecorGiftGids(value: unknown): string[] {
+    const raw: unknown[] = Array.isArray(value)
+        ? value
+        : typeof value === 'string'
+            ? value.split(/[\s,，;；]+/)
+            : [];
+    const gids: string[] = [];
+    for (const item of raw) {
+        if (gids.length >= MAX_DECOR_GIFT_GIDS) break;
+        const gid = String(item === undefined || item === null ? '' : item).trim();
+        if (!GIFT_GID_PATTERN.test(gid)) continue;
+        if (gids.includes(gid)) continue;
+        gids.push(gid);
+    }
+    return gids;
+}
+
+/** 该道具是不是送花用的三个餐厅装饰之一。 */
+export function isRestaurantDecorGiftItem(itemId: unknown): boolean {
+    return Object.prototype.hasOwnProperty.call(RESTAURANT_DECOR_GIFT_ITEMS, Number(itemId));
+}
+
+/**
  * 归一化补货阈值：缺省/非法值一律落回 0（不满就补），
  * 不能因为配置键缺失或写坏就变成「永远不补货」。
  */
@@ -66,7 +123,11 @@ function clampMinutes(value: unknown, fallback: number): number {
     return Math.min(RESTAURANT_CHECK_MINUTES_MAX, Math.max(RESTAURANT_CHECK_MINUTES_MIN, number));
 }
 
-export function normalizeRestaurantSetting(key: string, value: unknown): boolean | number {
+export function normalizeRestaurantSetting(key: string, value: unknown): boolean | number | string[] {
+    if (key === RESTAURANT_DECOR_GIFT_GIDS_KEY) {
+        // 好友列表：只保留合法 gid，非法项静默丢弃（保存面板表单时不该因为一个错 gid 整单失败）。
+        return restaurantDecorGiftGids(value);
+    }
     if (key === 'restaurant_check_minutes' || key === 'restaurant_check_max_minutes') {
         // 布尔值不能被 Number() 悄悄转成 0/1，直接判非法。
         const number = typeof value === 'boolean' || value === null || value === '' ? Number.NaN : Number(value);
