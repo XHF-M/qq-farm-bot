@@ -185,6 +185,9 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
             } else if (k === 'restaurant_decor_gift_gids') {
                 // 送花好友白名单是数组，落布尔兜底会被写成 true。
                 (next.automation as any)[k] = normalizeRestaurantSetting(k, v);
+            } else if (k === 'restaurant_hire_roles' || k === 'restaurant_hire_hours' || k === 'restaurant_hire_limit') {
+                // 自动雇佣：岗位是数组、时长/工资上限是数值，落布尔兜底会被写成 true。
+                (next.automation as any)[k] = normalizeRestaurantSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
             } else if (k === 'close_friend_auto_interval_minutes') {

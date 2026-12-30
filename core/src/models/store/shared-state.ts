@@ -9,7 +9,7 @@ const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
-const { normalizeRestaurantSetting, restaurantDecorGiftGids } = require('../../config/restaurant-automation');
+const { normalizeRestaurantSetting, restaurantDecorGiftGids, restaurantHireRoles, restaurantHireHours, restaurantHireLimit } = require('../../config/restaurant-automation');
 const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
 const { normalizeTravelDogPriority } = require('../../config/travel-dog-priority');
 const { normalizeTravelFoodCount, normalizeTravelToyCount } = require('../../config/travel-carry');
@@ -196,6 +196,16 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_auto_study_dispatch: false,
         /** 餐厅：偷学 — 极速偷师（跨好友择优 + 学完准点唤醒，默认关） */
         restaurant_auto_study_fast: false,
+        /** 餐厅：自动雇佣（按特长品阶与岗位对口挑最优候选人，默认关） */
+        restaurant_auto_hire: false,
+        /** 餐厅：自动雇佣要招的岗位（1=厨师 2=服务员 3=保安，默认三岗全招） */
+        restaurant_hire_roles: [1, 2, 3] as number[],
+        /** 餐厅：自动雇佣的雇佣时长档（6 / 12 / 24 小时，默认 6） */
+        restaurant_hire_hours: 6,
+        /** 餐厅：自动雇佣的单次工资上限（美食金币，0 = 不限） */
+        restaurant_hire_limit: 0,
+        /** 餐厅：自动雇佣是否允许雇好友（source=2，默认关） */
+        restaurant_hire_friend: false,
         /** 餐厅：自动领餐厅成长任务（500001+ 那条链，只碰餐厅 id 段，默认开） */
         restaurant_auto_task_growth: true,
         /** 餐厅：自动领餐厅每日任务（600001–600003 三条，默认开） */
@@ -436,6 +446,20 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = restaurantDecorGiftGids(srcAutomation[key]);
             continue;
         }
+        // 自动雇佣配置（F-23）：岗位是数组，必须走专用归一化并复制，避免各账号共享同一个引用；
+        // 时长/工资上限是数值，同样不能被布尔兜底吃掉。
+        if (key === 'restaurant_hire_roles') {
+            automation[key] = restaurantHireRoles(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'restaurant_hire_hours') {
+            automation[key] = restaurantHireHours(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'restaurant_hire_limit') {
+            automation[key] = restaurantHireLimit(srcAutomation[key]);
+            continue;
+        }
         // 宠物犬出行顺序是数组，必须走专用归一化并复制，避免各账号共享同一个引用。
         if (key === 'travel_auto_dog_priority') {
             automation[key] = normalizeTravelDogPriority((srcAutomation as any)[key]);
@@ -542,6 +566,11 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
             } else if (k === 'restaurant_decor_gift_gids') {
                 // 送花好友白名单是数组，落布尔兜底会被写成 true。
                 (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
+            } else if (k === 'restaurant_hire_roles' || k === 'restaurant_hire_hours' || k === 'restaurant_hire_limit') {
+                // 自动雇佣：岗位是数组、时长/工资上限是数值，落布尔兜底会被写成 true。
+                try {
+                    (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
+                } catch { /* 回退默认值 */ }
             } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
                 // 同游白名单是 uid 数组，不能被布尔归一化吃掉。
                 (cfg.automation as any)[k] = Array.isArray(v)
