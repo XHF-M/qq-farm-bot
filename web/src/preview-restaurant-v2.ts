@@ -307,6 +307,13 @@ const BUILD = {
       { furnitureId: '18090001', name: '青瓷花瓶', furnitureType: '摆件', score: 18, count: 5, skins: [{ skinId: '180900010001', count: 2 }, { skinId: '180900010002', count: 2 }, { skinId: '180900010003', count: 1 }] },
     ],
     totalCount: 58,
+    instances: [
+      { instanceId: '9001', furnitureId: '18010001', skinId: '180100010001', level: 1, placed: true },
+      { instanceId: '9002', furnitureId: '18010001', skinId: '180100010002', level: 1, placed: true },
+      { instanceId: '9003', furnitureId: '18020001', skinId: '180200010001', level: 1, placed: true },
+      { instanceId: '9004', furnitureId: '18090001', skinId: '180900010001', level: 1, placed: false },
+      { instanceId: '9005', furnitureId: '18110001', skinId: '181100010001', level: 1, placed: false },
+    ],
     ownedByType,
     limitByType,
     skinIds: ['180100010001', '180100010002', '180200010001', '180900010001', '180900010002', '180900010003'],
@@ -324,6 +331,86 @@ const BUILD = {
       { id: '18020001', furnitureType: '灶台', score: 44, skins: ['1', '2', '3', '4'].map(n => ({ skinId: `18020001000${n}`, score: 44, disabled: false })) },
       { id: '18090001', furnitureType: '摆件', score: 18, skins: ['1', '2', '3', '4', '5', '6', '7', '8'].map(n => ({ skinId: `18090001000${n}`, score: 18, disabled: false })) },
     ],
+  },
+}
+
+// 房间几何（GET /api/restaurant/levels，F-51 DTO）：字段对齐 core/src/controllers/admin/restaurant-levels.ts。
+// 7 条 zone 全覆盖，家具只放 4 件够画预览；18010001 桌椅 1×2（dir 2/4 互换）、18110001 招牌 defaultDirectionAllowed=false。
+const ROOM_LEVELS = {
+  floor: { id: '1', name: '1 层', cols: 14, rows: 14, editable: true },
+  grid: {
+    stageWidth: 1000,
+    stageHeight: 700,
+    minFloorCoord: 3,
+    tileWidthMax: 32,
+    spanScale: 860,
+    wallScale: 580,
+    wallSliceRatio: 3.1875,
+    initialCells: 12,
+    defaultCols: 14,
+    defaultRows: 14,
+    maxCols: 26,
+    maxRows: 26,
+    cols: 14,
+    rows: 14,
+    tileWidth: 32,
+    tileHeight: 16,
+    wallHeight: 102,
+    mid: 17,
+    centerX: 500,
+    centerY: 409,
+    projectHint: 'x = centerX + (x - y) * tileWidth; y = centerY + (x + y - mid) * tileHeight',
+  },
+  directions: [
+    { code: 1, name: '右上', arrow: '↗', label: '右上 ↗' },
+    { code: 2, name: '右下', arrow: '↘', label: '右下 ↘' },
+    { code: 3, name: '左下', arrow: '↙', label: '左下 ↙' },
+    { code: 4, name: '左上', arrow: '↖', label: '左上 ↖' },
+  ],
+  zones: [
+    { id: '101', name: '厨房', allowedFurnitureTypes: [2, 4, 8, 9], dirMask: 15, allowedDirections: [1, 2, 3, 4], editable: true, boundsRule: { xMin: 3, xMax: 5, yMin: 5, yMax: 'rows' }, bounds: { xMin: 3, xMax: 5, yMin: 5, yMax: 14 } },
+    { id: '102', name: '大厅', allowedFurnitureTypes: [1, 4, 8, 9], dirMask: 15, allowedDirections: [1, 2, 3, 4], editable: true, boundsRule: { xMin: 7, xMax: 'cols', yMin: 3, yMax: 'rows' }, bounds: { xMin: 7, xMax: 14, yMin: 3, yMax: 14 } },
+    { id: '103', name: '出餐区', allowedFurnitureTypes: [3, 4], dirMask: 15, allowedDirections: [1, 2, 3, 4], editable: true, boundsRule: { xMin: 6, xMax: 6, yMin: 3, yMax: 'rows' }, bounds: { xMin: 6, xMax: 6, yMin: 3, yMax: 14 } },
+    { id: '104', name: '街区', allowedFurnitureTypes: [], dirMask: 15, allowedDirections: [1, 2, 3, 4], editable: false, boundsRule: null, bounds: null },
+    { id: '105', name: '东北墙', allowedFurnitureTypes: [5, 6, 10, 11], dirMask: 5, allowedDirections: [1, 3], editable: true, boundsRule: { xMin: 3, xMax: 'cols', yMin: 2, yMax: 2 }, bounds: { xMin: 3, xMax: 14, yMin: 2, yMax: 2 } },
+    { id: '106', name: '西北墙', allowedFurnitureTypes: [5, 10, 11], dirMask: 10, allowedDirections: [2, 4], editable: true, boundsRule: { xMin: 2, xMax: 2, yMin: 3, yMax: 'rows' }, bounds: { xMin: 2, xMax: 2, yMin: 3, yMax: 14 } },
+    { id: '107', name: '学艺区', allowedFurnitureTypes: [4, 7, 8], dirMask: 15, allowedDirections: [1, 2, 3, 4], editable: true, boundsRule: { xMin: 3, xMax: 5, yMin: 3, yMax: 4 }, bounds: { xMin: 3, xMax: 5, yMin: 3, yMax: 4 } },
+  ],
+  furniture: [
+    {
+      id: '18010001',
+      furnitureType: '桌椅',
+      score: 56,
+      defaultSkins: ['180100010001', '180100010002'],
+      geometry: { gridWidth: 1, gridHeight: 2, defaultDirection: 2, defaultDirectionName: '右下', defaultDirectionAllowed: true, directionMask: 15, allowedDirections: [1, 2, 3, 4], canDrag: true, placeLayer: 1, source: 'config', gridSizeByDirection: { 1: { width: 1, height: 2 }, 2: { width: 2, height: 1 }, 3: { width: 1, height: 2 }, 4: { width: 2, height: 1 } } },
+    },
+    {
+      id: '18020001',
+      furnitureType: '灶台',
+      score: 44,
+      defaultSkins: ['180200010001'],
+      geometry: { gridWidth: 2, gridHeight: 1, defaultDirection: 1, defaultDirectionName: '右上', defaultDirectionAllowed: true, directionMask: 15, allowedDirections: [1, 2, 3, 4], canDrag: true, placeLayer: 1, source: 'config', gridSizeByDirection: { 1: { width: 2, height: 1 }, 2: { width: 1, height: 2 }, 3: { width: 2, height: 1 }, 4: { width: 1, height: 2 } } },
+    },
+    {
+      id: '18090001',
+      furnitureType: '摆件',
+      score: 18,
+      defaultSkins: ['180900010001'],
+      geometry: { gridWidth: 1, gridHeight: 1, defaultDirection: 1, defaultDirectionName: '右上', defaultDirectionAllowed: true, directionMask: 15, allowedDirections: [1, 2, 3, 4], canDrag: true, placeLayer: 1, source: 'config', gridSizeByDirection: { 1: { width: 1, height: 1 }, 2: { width: 1, height: 1 }, 3: { width: 1, height: 1 }, 4: { width: 1, height: 1 } } },
+    },
+    {
+      id: '18110001',
+      furnitureType: '招牌',
+      score: 2,
+      defaultSkins: ['181100010001'],
+      geometry: { gridWidth: 2, gridHeight: 1, defaultDirection: 1, defaultDirectionName: '右上', defaultDirectionAllowed: false, directionMask: 6, allowedDirections: [2, 3], canDrag: true, placeLayer: 3, source: 'config', gridSizeByDirection: { 1: { width: 2, height: 1 }, 2: { width: 1, height: 2 }, 3: { width: 2, height: 1 }, 4: { width: 1, height: 2 } } },
+    },
+  ],
+  sources: {
+    zoneRules: 'RestaurantDecorRoom.vue:100-131',
+    zoneBounds: 'RestaurantDecorRoom.vue:578-596',
+    grid: 'RestaurantDecorRoom.vue:283-334,514-520',
+    directions: 'RestaurantDecorRoom.vue:133-144',
   },
 }
 
@@ -490,6 +577,7 @@ api.defaults.adapter = async (config: any) => {
   else if (url.includes('/api/restaurant/friends')) data = { friends: FRIENDS, fetchedAt: now - 840000 }
   else if (url.includes('/api/restaurant/recipes')) data = RECIPES
   else if (url.includes('/api/restaurant/staff')) data = STAFF
+  else if (url.includes('/api/restaurant/levels')) data = ROOM_LEVELS
   else if (url.includes('/api/restaurant/build')) data = BUILD
   else if (url.includes('/api/restaurant/mall')) data = MALL
   else if (url.includes('/api/restaurant/tasks/claim')) data = { growth: 0, daily: 2, skipped: false }

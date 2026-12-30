@@ -2,9 +2,13 @@
 /**
  * build 分区（原 RestaurantPanel.vue 里 `<template v-if|v-else-if="activeTab === 'build'">` 整段搬出）。
  *
- * 纯搬移：模板一字未改，状态与动作全部来自父组件 provide 的 RestaurantPanelContext。
+ * 状态与动作来自父组件 provide 的 RestaurantPanelContext。
+ * F-46：加「房间预览」等距图（数据 GET /api/restaurant/levels，F-51），朝向列改成 1..4 下拉 + 合法性提示。
  */
-import { inject } from 'vue'
+import type { LayoutDraftRow, RestaurantLevelsDto } from '../types'
+import { computed, inject, onMounted, ref } from 'vue'
+import api, { getApiErrorMessage } from '@/api'
+import { buildRoomView, isDirectionAllowed, ROOM_DIRECTIONS, roomViewBox } from '@/utils/restaurant-room.mjs'
 import { RESTAURANT_PANEL_KEY } from '../panel-context'
 
 const {
@@ -24,6 +28,57 @@ const {
   saveLayoutDraft,
   tabLoading,
 } = inject(RESTAURANT_PANEL_KEY)!
+
+// ---- 房间几何（F-51 接口；失败时只隐藏预览，不影响下面的库存/布局编辑） ----
+const levels = ref<RestaurantLevelsDto | null>(null)
+const levelsError = ref('')
+const pickedInstanceId = ref('')
+
+onMounted(async () => {
+  try {
+    const res = await api.get('/api/restaurant/levels')
+    const body = res.data
+    if (body?.ok === false)
+      throw new Error(body?.error || '读取房间数据失败')
+    levels.value = body?.data || null
+  }
+  catch (cause) {
+    levelsError.value = getApiErrorMessage(cause, '读取房间数据失败')
+  }
+})
+
+const roomView = computed(() => (levels.value ? buildRoomView(levels.value, layoutDraft.value) : null))
+const roomViewBoxAttr = computed(() => (roomView.value ? roomViewBox(roomView.value) : '0 0 1000 700'))
+const roomFurnitureById = computed(() => new Map((levels.value?.furniture || []).map(item => [String(item.id), item])))
+const roomZoneById = computed(() => new Map((levels.value?.zones || []).map(zone => [String(zone.id), zone])))
+const roomIssues = computed(() => (roomView.value?.placements || [])
+  .filter(item => item.issues.length)
+  .map(item => ({ instanceId: item.instanceId, label: item.label, issues: item.issues })))
+
+function rowGeometry(row: LayoutDraftRow) {
+  return roomFurnitureById.value.get(String(row.furnitureId))?.geometry || null
+}
+
+function rowZone(row: LayoutDraftRow) {
+  return roomZoneById.value.get(String(row.zoneId))
+}
+
+function rowDirectionAllowed(row: LayoutDraftRow, code: number) {
+  return isDirectionAllowed(rowGeometry(row), rowZone(row), code)
+}
+
+function rowDirectionIssue(row: LayoutDraftRow) {
+  const dir = Number(row.direction)
+  if (!(dir >= 1 && dir <= 4))
+    return '朝向只能是 1–4（右上/右下/左下/左上）'
+  if (!rowDirectionAllowed(row, dir))
+    return `当前朝向 ${dir} 不被这件家具或这个区域允许`
+  return ''
+}
+
+function rowHasDirection(row: LayoutDraftRow) {
+  return ROOM_DIRECTIONS.some(item => item.code === Number(row.direction))
+}
 </script>
 
 <template>
@@ -131,6 +186,84 @@ const {
       </div>
     </div>
 
+    <!-- 房间预览（F-46）：等距 2:1 投影，画区域矩形 + 布局草稿里已勾选的家具 -->
+    <section class="rest-panel rest-room">
+      <div class="rest-panel__head">
+        <div>
+          <h2>房间预览</h2>
+          <p class="rest-panel__sub">
+            等距 2:1 投影（格宽 {{ roomView?.grid.tileWidth ?? '--' }}px），位置/朝向直接读下面的布局草稿，只画已勾选的家具。
+          </p>
+        </div>
+        <div class="rs-pills">
+          <span v-if="roomView" class="rs-pill is-line">{{ roomView.cols }}×{{ roomView.rows }} 格</span>
+          <span v-if="roomView" class="rs-pill is-brand">已摆 {{ roomView.placements.length }} 件</span>
+          <span v-if="roomView?.issueCount" class="rs-pill is-warn">{{ roomView.issueCount }} 处待修正</span>
+        </div>
+      </div>
+
+      <p v-if="levelsError" class="rest-empty">房间数据读取失败：{{ levelsError }}（库存与布局保存不受影响）</p>
+      <p v-else-if="!roomView" class="rest-empty">读取房间数据…</p>
+      <div v-else class="rest-room__body">
+        <svg
+          class="rest-room__svg"
+          :viewBox="roomViewBoxAttr"
+          role="img"
+          aria-label="餐厅房间等距预览"
+        >
+          <polygon class="rest-room__floor" :points="roomView.floorPolygon" />
+          <polygon
+            v-for="zone in roomView.zones"
+            :key="zone.id"
+            :points="zone.polygon"
+            class="rest-room__zone"
+            :class="[`is-tone-${zone.tone}`, { 'is-locked': !zone.editable }]"
+          >
+            <title>{{ zone.id }} {{ zone.name }}{{ zone.editable ? '' : '（不可摆放）' }}</title>
+          </polygon>
+          <g
+            v-for="item in roomView.placements"
+            :key="item.key"
+            class="rest-room__item"
+            :class="{ 'is-bad': item.issues.length, 'is-picked': item.instanceId === pickedInstanceId }"
+            @click="pickedInstanceId = pickedInstanceId === item.instanceId ? '' : item.instanceId"
+          >
+            <polygon :points="item.polygon" />
+            <text :x="item.center.x" :y="item.center.y" class="rest-room__label" text-anchor="middle">
+              {{ item.arrow }} {{ item.label }}
+            </text>
+            <title>
+              #{{ item.instanceId }} {{ item.label }} · 区域 {{ item.zoneId }}（{{ item.zoneName }}） · ({{ item.x }},{{ item.y }}) · {{ item.directionName }} {{ item.arrow }} · 占 {{ item.width }}×{{ item.height }}{{ item.issues.length ? `\n${item.issues.join('\n')}` : '' }}
+            </title>
+          </g>
+        </svg>
+
+        <div class="rest-room__side">
+          <div class="rest-room__legend">
+            <div v-for="zone in roomView.zones" :key="zone.id" class="rest-room__legend-row">
+              <span class="rest-room__swatch" :class="`is-tone-${zone.tone}`" aria-hidden="true" />
+              <span class="rest-room__legend-name">{{ zone.id }} {{ zone.name }}</span>
+              <span class="rest-room__legend-meta">
+                <template v-if="zone.bounds">x{{ zone.bounds.xMin }}–{{ zone.bounds.xMax }} · y{{ zone.bounds.yMin }}–{{ zone.bounds.yMax }}</template>
+                <template v-else>不可摆放</template>
+                <template v-if="zone.allowedDirections.length && zone.allowedDirections.length < 4"> · 朝向 {{ zone.allowedDirections.join('/') }}</template>
+              </span>
+            </div>
+          </div>
+          <p class="rest-room__note">
+            朝向只有 1–4：1 ↗右上 · 2 ↘右下 · 3 ↙左下 · 4 ↖左上（占格按 2/4 宽高互换，旋转是水平镜像不是转角）。
+            区域编号用 101–107。
+          </p>
+          <ul v-if="roomIssues.length" class="rest-room__issues">
+            <li v-for="row in roomIssues" :key="row.instanceId">
+              <strong>#{{ row.instanceId }} {{ row.label }}</strong>：{{ row.issues.join('；') }}
+            </li>
+          </ul>
+          <p v-else-if="!roomView.placements.length" class="rest-empty">还没有勾选要摆放的家具，先在下面表格里勾选。</p>
+        </div>
+      </div>
+    </section>
+
     <!-- 布局保存：勾选家具 + 坐标 → 预览评分 / 保存 -->
     <section v-if="layoutDraft.length" class="rest-panel">
       <div class="rest-panel__head">
@@ -157,17 +290,43 @@ const {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in layoutDraft" :key="row.instanceId">
+            <tr v-for="row in layoutDraft" :key="row.instanceId" :class="{ 'is-picked': row.instanceId === pickedInstanceId }">
               <td><input v-model="row.selected" type="checkbox" :aria-label="`摆放 ${row.instanceId}`"></td>
               <td>#{{ row.instanceId }} · 家具 {{ row.furnitureId }}</td>
-              <td class="is-num"><input v-model.number="row.zoneId" type="number" min="1" max="99" class="rest-num"></td>
+              <td class="is-num">
+                <input
+                  v-model.number="row.zoneId"
+                  type="number"
+                  min="1"
+                  max="999"
+                  class="rest-num rest-room__zone-input"
+                  :list="roomView ? 'rest-room-zone-ids' : undefined"
+                  :title="rowZone(row) ? `${rowZone(row)!.id} ${rowZone(row)!.name}` : '区域编号 101–107（见房间预览图例）'"
+                >
+              </td>
               <td class="is-num"><input v-model.number="row.x" type="number" min="0" max="99" class="rest-num"></td>
               <td class="is-num"><input v-model.number="row.y" type="number" min="0" max="99" class="rest-num"></td>
-              <td class="is-num"><input v-model.number="row.direction" type="number" min="0" max="9" class="rest-num"></td>
+              <td class="is-num">
+                <select v-model.number="row.direction" class="rest-num rest-room__dir" :aria-label="`摆放 ${row.instanceId} 朝向`">
+                  <option v-if="!rowHasDirection(row)" :value="row.direction">朝向 {{ row.direction }}（无效）</option>
+                  <option
+                    v-for="dir in ROOM_DIRECTIONS"
+                    :key="dir.code"
+                    :value="dir.code"
+                    :disabled="!rowDirectionAllowed(row, dir.code)"
+                  >
+                    {{ dir.code }} {{ dir.arrow }} {{ dir.name }}
+                  </option>
+                </select>
+                <span v-if="rowDirectionIssue(row)" class="rest-room__warn" :title="rowDirectionIssue(row)">!</span>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
+      <datalist v-if="roomView" id="rest-room-zone-ids">
+        <option v-for="zone in roomView.zones" :key="zone.id" :value="zone.id">{{ zone.name }}</option>
+      </datalist>
     </section>
 
     <section v-if="catalogFurnitureWithSkins.length" class="rest-panel">

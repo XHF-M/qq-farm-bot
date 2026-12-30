@@ -483,3 +483,85 @@ export interface AutoSwitchGroup {
   note?: string
   items: Array<{ key: string, label: string, hint: string }>
 }
+
+/** 房间格坐标闭区间；xMax/yMax 可能是 'cols'/'rows'，网格变大时按当前尺寸重算。 */
+export interface RoomBoundsRule {
+  xMin: number
+  xMax: number | 'cols'
+  yMin: number
+  yMax: number | 'rows'
+}
+
+export interface RoomBounds {
+  xMin: number
+  xMax: number
+  yMin: number
+  yMax: number
+}
+
+/** GET /api/restaurant/levels 的 zone 条目（F-51）。104 街区 editable=false、没有矩形。 */
+export interface RestaurantRoomZoneDto {
+  id: string
+  name: string
+  allowedFurnitureTypes: number[]
+  dirMask: number
+  allowedDirections: number[]
+  editable: boolean
+  boundsRule: RoomBoundsRule | null
+  bounds: RoomBounds | null
+}
+
+/** 家具几何（F-52 的 furnitureGeometry）：占格按 dir 展开，2/4 宽高互换。 */
+export interface RestaurantRoomFurnitureGeometryDto {
+  gridWidth: number
+  gridHeight: number
+  defaultDirection: number
+  defaultDirectionName?: string
+  defaultDirectionAllowed: boolean
+  directionMask: number
+  allowedDirections: number[]
+  canDrag: boolean
+  placeLayer: number
+  source: string
+  gridSizeByDirection: Record<string, { width: number, height: number }>
+}
+
+export interface RestaurantRoomFurnitureDto {
+  id: string
+  furnitureType: string
+  score: number
+  defaultSkins: string[]
+  geometry: RestaurantRoomFurnitureGeometryDto
+}
+
+/** GET /api/restaurant/levels（F-51）：房间分区、投影参数、朝向与家具几何一次取全。 */
+export interface RestaurantLevelsDto {
+  floor: { id: string, name: string, cols: number, rows: number, editable: boolean }
+  grid: {
+    stageWidth: number
+    stageHeight: number
+    minFloorCoord: number
+    tileWidthMax: number
+    spanScale: number
+    wallScale: number
+    wallSliceRatio: number
+    initialCells: number
+    defaultCols: number
+    defaultRows: number
+    maxCols: number
+    maxRows: number
+    cols: number
+    rows: number
+    tileWidth: number
+    tileHeight: number
+    wallHeight: number
+    mid: number
+    centerX: number
+    centerY: number
+    projectHint: string
+  }
+  directions: Array<{ code: number, name: string, arrow: string, label: string }>
+  zones: RestaurantRoomZoneDto[]
+  furniture: RestaurantRoomFurnitureDto[]
+  sources?: Record<string, string>
+}

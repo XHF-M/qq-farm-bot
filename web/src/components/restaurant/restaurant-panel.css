@@ -1420,3 +1420,58 @@
   color: var(--ui-ink);
   text-align: right;
   font-size: 12px;}
+/* ---------- F-46 装修房间预览（等距 SVG：区域矩形 + 家具占格） ---------- */
+.rest .rest-room__body {display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: start;}.rest .rest-room__svg {display: block;
+  width: 100%;
+  height: auto;
+  max-height: 560px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-soft);}.rest .rest-room__floor {fill: var(--ui-surface);
+  stroke: var(--ui-border);
+  stroke-width: 1.5;}.rest .rest-room__zone {stroke: rgb(0 0 0 / 14%);
+  stroke-width: 1;}.rest .rest-room__zone.is-tone-0 {fill: rgb(56 189 248 / 22%);}.rest .rest-room__zone.is-tone-1 {fill: rgb(251 191 36 / 22%);}.rest .rest-room__zone.is-tone-2 {fill: rgb(74 222 128 / 22%);}.rest .rest-room__zone.is-tone-3 {fill: rgb(244 114 182 / 22%);}.rest .rest-room__zone.is-tone-4 {fill: rgb(167 139 250 / 22%);}.rest .rest-room__zone.is-locked {fill: rgb(148 163 184 / 18%);
+  stroke-dasharray: 4 3;}.rest .rest-room__item {cursor: pointer;}.rest .rest-room__item polygon {fill: rgb(250 204 21 / 55%);
+  stroke: #b45309;
+  stroke-width: 1.5;}.rest .rest-room__item.is-picked polygon {fill: rgb(56 189 248 / 60%);
+  stroke: #0369a1;
+  stroke-width: 2.5;}.rest .rest-room__item.is-bad polygon {fill: rgb(248 113 113 / 55%);
+  stroke: #b91c1c;}.rest .rest-room__label {font-size: 13px;
+  fill: var(--ui-ink);
+  stroke: var(--ui-surface);
+  stroke-width: 3px;
+  paint-order: stroke;
+  pointer-events: none;}.rest .rest-room__side {display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;}.rest .rest-room__legend {display: flex;
+  flex-direction: column;
+  gap: 6px;}.rest .rest-room__legend-row {display: grid;
+  grid-template-columns: 14px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;}.rest .rest-room__swatch {width: 14px;
+  height: 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;}.rest .rest-room__swatch.is-tone-0 {background: rgb(56 189 248 / 45%);}.rest .rest-room__swatch.is-tone-1 {background: rgb(251 191 36 / 45%);}.rest .rest-room__swatch.is-tone-2 {background: rgb(74 222 128 / 45%);}.rest .rest-room__swatch.is-tone-3 {background: rgb(244 114 182 / 45%);}.rest .rest-room__swatch.is-tone-4 {background: rgb(167 139 250 / 45%);}.rest .rest-room__legend-name {font-weight: 600;
+  white-space: nowrap;}.rest .rest-room__legend-meta {color: var(--ui-muted);}.rest .rest-room__note {margin: 0;
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.6;}.rest .rest-room__issues {max-height: 180px;
+  margin: 0;
+  padding-left: 18px;
+  overflow: auto;
+  color: var(--rest-warn-text);
+  font-size: 12px;
+  line-height: 1.6;}.rest .rest-room__dir {width: auto;
+  min-width: 82px;
+  text-align: left;}.rest .rest-room__warn {margin-left: 4px;
+  color: var(--rest-warn-text);
+  font-weight: 700;
+  cursor: help;}.rest .rest-table tr.is-picked td {background: rgb(56 189 248 / 12%);}@media (max-width: 1023px) {.rest .rest-room__body {grid-template-columns: minmax(0, 1fr);}}
+
+/* 区域号是 101–107 三位数，默认 56px 输入框会截成「10」 */
+.rest .rest-room__zone-input {width: 76px;}.rest .rest-room__swatch.is-tone-5 {background: rgb(45 212 191 / 45%);}.rest .rest-room__swatch.is-tone-6 {background: rgb(251 146 60 / 45%);}.rest .rest-room__zone.is-tone-5 {fill: rgb(45 212 191 / 22%);}.rest .rest-room__zone.is-tone-6 {fill: rgb(251 146 60 / 22%);}

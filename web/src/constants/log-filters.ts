@@ -247,6 +247,8 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['餐厅菜谱'],
   ['餐厅家具'],
   ['餐厅偷学'],
+  // F-39 core/src/services/restaurant/auto-claim.ts 新增的事件
+  ['餐厅通知补领'],
   // 英文 event（源码原值，附中文译名）
   ['antidata_failed', '反作弊失败'],
   ['antidata_received', '反作弊数据'],
