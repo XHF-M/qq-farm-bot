@@ -25,6 +25,7 @@ import {
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { displayRuntimeEventLabel, hasCjkText, RUNTIME_EVENT_LABELS } from '@/utils/runtime-log'
 
 // 两个页面（农场概览 / 牧场面板）共用同一套日志视图，避免两处逻辑不同步
 const props = withDefaults(defineProps<{
@@ -52,29 +53,37 @@ const toastStore = useToastStore()
 const { logs: statusLogs, logFacets, realtimeConnected, realtimeLogsEnabled } = storeToRefs(statusStore)
 const { currentAccountId } = storeToRefs(accountStore)
 
-// 静态表覆盖源码全量取值；后端 /api/logs/facets 的真实分布再动态补齐运行时新增值
-function mergeFacets(base: LogFilterOption[], facets: any[]): LogFilterOption[] {
+// 静态表覆盖源码全量取值；后端 /api/logs/facets 的真实分布再动态补齐运行时新增值。
+// 后端 facets 的事件 label 就是英文 event key（runtime-state.getLogFilterFacets 只传了 modules/levels 的标签），
+// 这里补出来的选项统一走 labelMap 取中文名，取不到才退回原值，避免下拉里冒英文标识。
+function mergeFacets(base: LogFilterOption[], facets: any[], labelMap: Record<string, string> = {}): LogFilterOption[] {
   const out = [...base]
   const known = new Set(out.map(o => o.value))
   for (const f of facets || []) {
     const value = String(f?.value || '')
     if (!value || known.has(value)) continue
     known.add(value)
-    out.push({ label: f.label || value, value, count: f.count })
+    const fromFacet = hasCjkText(f?.label) ? String(f.label) : ''
+    const fromMap = hasCjkText(labelMap[value]) ? labelMap[value] : ''
+    out.push({ label: fromFacet || fromMap || value, value, count: f.count })
   }
   return out
 }
 const modules = computed<LogFilterOption[]>(() => mergeFacets(LOG_MODULES, logFacets.value?.modules))
-const events = computed<LogFilterOption[]>(() => mergeFacets(LOG_EVENTS, logFacets.value?.events))
 const levels = LOG_LEVELS
 const eventLabelMap = computed(() => {
   const map = buildEventLabelMap()
+  for (const [key, label] of Object.entries(RUNTIME_EVENT_LABELS)) {
+    if (!map[key]) map[key] = label
+  }
   for (const f of logFacets.value?.events || []) {
     const value = String(f?.value || '')
-    if (value && !map[value]) map[value] = f.label || value
+    // facets 的 label 常常就是英文 key 本身，只有带中文的才当作可信标签收进映射表
+    if (value && !map[value] && hasCjkText(f?.label)) map[value] = String(f.label)
   }
   return map
 })
+const events = computed<LogFilterOption[]>(() => mergeFacets(LOG_EVENTS, logFacets.value?.events, eventLabelMap.value))
 
 const logContainer = ref<HTMLElement | null>(null)
 const autoScroll = ref(true)
@@ -203,8 +212,7 @@ function isRanchLog(log: any) {
   return log.meta?.module === 'ranch' || String(log.meta?.event || '').startsWith('ranch_') || log.tag === '牧场'
 }
 function getEventLabel(event?: string) {
-  const key = event || ''
-  return eventLabelMap.value[key] || (/[\u3400-\u9FFF]/u.test(key) ? key : '')
+  return displayRuntimeEventLabel(event, eventLabelMap.value)
 }
 
 function logDateKey(log: any): string {
