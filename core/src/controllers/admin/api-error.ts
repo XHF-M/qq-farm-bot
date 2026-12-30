@@ -173,12 +173,14 @@ function sendApiErrorCode(
     status: number | undefined,
     code: string,
     message: string,
-    extra?: { upstreamCode?: number | string, retryable?: boolean, detail?: any },
+    extra?: { upstreamCode?: number | string, retryable?: boolean, detail?: any, data?: any },
 ): void {
     const body: any = { ok: false, error: String(message || 'Unknown error'), code: String(code || 'UPSTREAM_FAILED') };
     if (extra?.upstreamCode !== undefined) body.upstreamCode = extra.upstreamCode;
     if (extra?.retryable === true || isRetryableCode(body.code)) body.retryable = true;
     if (extra?.detail !== undefined) body.detail = extra.detail;
+    // 少数分支（推送渠道自测）历史上把逐渠道结果放在 `data` 里，字段名保持不变。
+    if (extra?.data !== undefined) body.data = extra.data;
     res.status(status ?? statusOfCode(body.code) ?? 500).json(body);
 }
 
