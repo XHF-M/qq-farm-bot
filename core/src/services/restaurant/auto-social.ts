@@ -49,14 +49,30 @@ const ENTER_REASON_FRIEND_LIST = 2;
 /** HostType：0 真人。全部好友都按真人处理（BOT/人形好友见不到送花入口）。 */
 const HOST_TYPE_PLAYER = 0;
 
-/** uid 过期（道具已不在包里）/ 网关繁忙：换个不带 uid 的候选再试一次，不算真失败。 */
-const RETRY_USE_CODES = new Set([1000020, 1020001]);
+/**
+ * 网关繁忙：换个候选（不带 uid）再试一次，不算真失败。
+ * 1000020 不放这里——上游 ceaabbcc 的口径是「进场/参数被拒 → 跳过该好友」，重试只是多打一次。
+ */
+const RETRY_USE_CODES = new Set([1020001]);
 /**
  * 只跳过「这个人这次送不了」的明确拒绝码，换下一个好友继续：
- * 1005030 = 本周亲密度满了；1054003 = 真实语义尚未真机验证（早期按「摆满」猜的），先按跳过处理。
+ * 1005030 = 本周亲密度满了；1054003 = 真实语义尚未真机验证（早期按「摆满」猜的），先按跳过处理；
+ * 1000020 = 进场/参数被拒（上游 ceaabbcc 也是跳过，且这种不进场的失败不补发 LeaveScene）。
  * 送花不看花的有效期、也不数对方餐厅已有的束数——用户口径：能送出去就送，重复送允许。
  */
-const SKIP_USE_CODES = new Set([1054003, 1005030]);
+const SKIP_USE_CODES = new Set([1054003, 1005030, 1000020]);
+
+/**
+ * 进场被明确拒绝（没进到好友餐厅）：
+ * 1000020（上游注释举例：农场 NPC 小果这种角色进不了餐厅）、1054003、1005030、
+ * 以及「餐厅未创建 / 非双方同玩好友」文案。这种不该补发 LeaveScene——没进场就离场只会刷失败日志。
+ * 没有任何错误码的失败（超时等）保持保守：可能包已经落地，照常补一次离场。
+ */
+function isEnterSceneRefused(error: any): boolean {
+    if (num(error?.code) > 0) return true;
+    const message = String(error?.message || error || '');
+    return message.includes('餐厅未创建') || message.includes('非双方同玩好友');
+}
 
 function num(value: any): number {
     const parsed = Number(value);
@@ -293,7 +309,14 @@ async function runGiftDecor(snapshot: any, automation: any = {}, deps: any = {})
         }
         try {
             await inScene(async () => {
-                await enterFriendScene(hostGid);
+                try {
+                    await enterFriendScene(hostGid);
+                } catch (error: any) {
+                    // 明确拒绝进场（1000020 等）说明没进到好友餐厅，不补发 LeaveScene；
+                    // 没有错误码（超时等）时包可能已经落地，保守补一次离场。
+                    if (!isEnterSceneRefused(error)) await leaveFriendScene(hostGid);
+                    throw error;
+                }
                 try {
                     return await useFlowerOnFriend(hostGid, stack);
                 } finally {
@@ -309,7 +332,7 @@ async function runGiftDecor(snapshot: any, automation: any = {}, deps: any = {})
             const message = error?.message || String(error);
             if (SKIP_USE_CODES.has(code)) {
                 writeLog(LOG_TAG, `好友 ${hostGid} 送不了${itemName}（${message}），跳过`);
-                reason = '部分好友摆不下';
+                reason = '部分好友暂不可送';
                 continue;
             }
             writeLog(LOG_TAG, `给好友 ${hostGid} 送${itemName}失败：${message}`);

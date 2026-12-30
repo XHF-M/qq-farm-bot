@@ -185,7 +185,7 @@ test('送花：查不到余量照送时，服务端回 1005030（本周亲密度
     const { deps: d, logs } = deps(bagOf([[6021, 3, 11]]), async () => { throw new Error('boom'); });
     const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, d);
     assert.equal(result.changed, false);
-    assert.match(result.detail, /部分好友摆不下/);
+    assert.match(result.detail, /部分好友暂不可送/);
     assert.ok(logs.some(row => row.message.includes('仍尝试送花，由服务端判定')));
 });
 
@@ -237,7 +237,7 @@ test('送花：回包带 social_items（每餐厅每 placer 3 条）不影响扣
     assert.deepEqual(result, { changed: true, detail: '送出 1 束' });
 });
 
-test('送花：摆不下/次数用尽这类业务错误只跳过该好友，接着送下一个', async () => {
+test('送花：1054003 这类业务错误只跳过该好友，接着送下一个（已进场就要离场）', async () => {
     reset();
     useErrorFor = (call) => {
         const use = types.UseRequest.decode(call.payload);
@@ -264,21 +264,42 @@ test('送花：回包证明不了消耗就不算成功（避免下轮重复扣�
     assert.match(result.detail, /送花回包未确认消耗/);
 });
 
-test('送花：uid 过期（1000020）自动换不带 uid 的候选再试', async () => {
+test('送花：Use 回 1000020 跳过该好友，不换参数重试（上游 ceaabbcc 口径）', async () => {
     reset();
-    let attempts = 0;
-    useErrorFor = () => {
-        attempts += 1;
-        return attempts === 1 ? Object.assign(new Error('道具已变化'), { code: 1000020 }) : null;
-    };
-    const { deps: d } = deps(bagOf([[6022, 4, 12]]));
+    useErrorFor = () => Object.assign(new Error('参数错误'), { code: 1000020 });
+    const { deps: d, logs } = deps(bagOf([[6022, 4, 12]]));
     const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, d);
-    assert.equal(result.changed, true);
-    const useCalls = rpcCalls.filter(call => call.method === 'Use');
-    assert.equal(useCalls.length, 2);
-    assert.equal(Number(types.UseRequest.decode(useCalls[0].payload).item.uid), 12);
-    assert.equal(Number(types.UseRequest.decode(useCalls[1].payload).item.uid || 0), 0);
-    assert.equal(Number(types.UseRequest.decode(useCalls[1].payload).target.use_config_id), 602206);
+    assert.equal(result.changed, false);
+    assert.match(result.detail, /部分好友暂不可送/);
+    // 1000020 不在 RETRY_USE_CODES 里：只发一次 Use，不再拿不带 uid 的候选重试
+    assert.equal(rpcCalls.filter(call => call.method === 'Use').length, 1);
+    // 这一次是进了场景才失败的，离场照发，别把账号留在别人家
+    assert.equal(rpcCalls.filter(call => call.method === 'LeaveScene').length, 1);
+    assert.ok(logs.some(row => row.message.includes('跳过')));
+});
+
+test('送花：进场直接被拒（1000020）按跳过处理，且不补发 LeaveScene', async () => {
+    reset();
+    enterErrorFor = () => Object.assign(new Error('目标玩家不在场景里'), { code: 1000020 });
+    const { deps: d } = deps(bagOf([[6021, 3, 11]]));
+    const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209', '1224669173'] }, d);
+    assert.equal(result.changed, false);
+    assert.match(result.detail, /部分好友暂不可送/);
+    assert.equal(rpcCalls.filter(call => call.method === 'Use').length, 0);
+    // 没进场就没有离场可发：两个好友各被拒一次，LeaveScene 必须是 0
+    assert.equal(rpcCalls.filter(call => call.method === 'EnterScene').length, 2);
+    assert.equal(rpcCalls.filter(call => call.method === 'LeaveScene').length, 0);
+});
+
+test('送花：进场超时（无错误码）保守补一次离场，仍按失败上报', async () => {
+    reset();
+    enterErrorFor = () => new Error('EnterScene timeout');
+    const { deps: d } = deps(bagOf([[6021, 3, 11]]));
+    const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, d);
+    assert.equal(result.changed, false);
+    assert.match(result.detail, /送花失败/);
+    assert.equal(rpcCalls.filter(call => call.method === 'EnterScene').length, 1);
+    assert.equal(rpcCalls.filter(call => call.method === 'LeaveScene').length, 1);
 });
 
 test('送花：多个好友共用一束花库存，送完就停', async () => {
