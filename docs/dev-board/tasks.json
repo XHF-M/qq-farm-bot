@@ -430,6 +430,21 @@
         "F-12"
       ],
       "note": "依赖已解除：键名 restaurant_restock_threshold_percent、范围 0-99、服务端夹值就位。要改 web/src/components/settings/RestaurantAutomationCard.vue 与 RestaurantPanel.vue:1099-1131 的 clamp。"
+    },
+    {
+      "id": "D-02",
+      "title": "修掉 12 条历史失败用例（11 条用例过期 + 1 条环境相关），把基线缺口清零",
+      "type": "chore",
+      "lane": "qa",
+      "scope": [
+        "core/tests/**"
+      ],
+      "status": "todo",
+      "owner": "质量医生",
+      "dependsOn": [
+        "D-01"
+      ],
+      "note": "依据 docs/dev-board/triage-12.md 的逐条改法：1条环境相关 email-claim-schedule.test.js:54 改纯深拷贝；11条 fixture/proto 漂移（charity agreement 改名、email vm process.once、fertilize proto.types.FertilizeReply、land-upgrade 字段与 landsMap、land-upgrade condition_type、milk-tea 子活动时间、network/player-scene 缺 getServerTimeSec ×5）。只改 core/tests，不改业务代码；收工门槛：全量 0 失败（或只剩已声明的真 bug 条），typecheck 绿。"
     }
   ]
 }
