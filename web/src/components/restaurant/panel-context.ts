@@ -14,8 +14,11 @@ import type {
   DishSlot,
   HostLearner,
   OpenOrder,
+  RecipeIngredient,
   RecipeRow,
+  RevealResult,
   RestaurantActivityDto,
+  RestaurantRecipesDto,
   RestaurantStudyDto,
   RestaurantTab,
   StudyCandidate,
@@ -100,6 +103,42 @@ export interface RestaurantPanelContext {
   studyBarWidth: (learnedSec: string | number | null | undefined, planSec: string | number | null | undefined) => number
   recallRemainShortText: (record: StudyDispatch) => string
   dishIconUrl: (dishId: string | number | null | undefined) => string
+  // ---- 菜谱分区 ----
+  recipes: Ref<RestaurantRecipesDto | null>
+  recipeStats: ComputedRef<{ total: number, groups: number, learned: number, owned: number, researching: number, canResearch: number }>
+  recipeCuisineRows: ComputedRef<Array<{ cuisineId: string, name: string, isCurrent: boolean, learned: number, total: number }>>
+  recipeRows: ComputedRef<RecipeRow[]>
+  recipeCurrentGroup: ComputedRef<RestaurantRecipesDto['groups'][number] | null>
+  recipeFilter: Ref<'all' | 'can' | 'researching' | 'learned' | 'locked'>
+  recipeQuery: Ref<string>
+  recipeFilterActive: ComputedRef<boolean>
+  recipeFilterLabel: ComputedRef<string>
+  selectedCuisineId: Ref<string>
+  RECIPE_FILTERS: Array<{ key: 'all' | 'can' | 'researching' | 'learned' | 'locked', label: string }>
+  recipePillTone: (recipe: RecipeRow) => string
+  recipeStateText: (recipe: RecipeRow) => string
+  clearRecipeFilters: () => void
+  clearRecipeRedDot: () => void
+  isResearching: (recipe: RecipeRow) => boolean
+  canResearch: (recipe: RecipeRow) => boolean
+  researchRemainText: (recipe: RecipeRow) => string
+  researchTarget: Ref<RecipeRow | null>
+  researchingDishId: Ref<string>
+  speedingDishId: Ref<string>
+  openResearch: (recipe: RecipeRow) => void
+  confirmResearch: (recipe?: RecipeRow) => void
+  speedUpRecipeResearch: (recipe: RecipeRow, count?: number) => Promise<void>
+  trialTarget: Ref<RecipeRow | null>
+  trialSelected: Ref<string[]>
+  trialQuery: Ref<string>
+  trialIngredientOptions: ComputedRef<RecipeIngredient[]>
+  openTrial: (recipe: RecipeRow) => void
+  confirmTrial: () => void
+  toggleTrialIngredient: (id: string) => void
+  revealRecipe: (recipe: RecipeRow) => void
+  revealTarget: Ref<RevealResult | null>
+  revealingDishId: Ref<string>
+  isRecipeRevealed: (recipe: RecipeRow) => boolean
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string
