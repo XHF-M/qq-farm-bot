@@ -476,9 +476,9 @@
         "core/src/config/restaurant-automation.ts"
       ],
       "status": "todo",
-      "owner": "玩法后端",
+      "owner": "社交后端",
       "dependsOn": [],
-      "note": "用户 15:16 拍板：做。原 F-01 发现：core/src/services/restaurant/share.ts 只有手动入口（share_id=204，固定奖 80041:1 餐厅外卖×1），无自动化开关；牧场侧有每日自动分享流程可参照。【F-27 真机证据，tools/capture-20261230/README.md §⑥】客户端发的是 ReportShare{share_id:204, doc_id:3005}，而我们 core/src/services/restaurant/share.ts:20 的 DEFAULT_DOC_ID=3001（3001–3007 同在 ShareDoc 文案批次里，服务端是否认 doc_id 未知，先改 3005 再实机打一次）；204 的回包是全量 share_infos 快照（204/1/102/28 四条），不是本 share_id 的增量——解析依赖 F-30 把 sharepb 的 ReportShareReply 改成 map<int64,ShareInfo> share_infos=1。做：新增餐厅每日分享自动化开关（参照牧场每日自动分享流程与命名），doc_id 改 3005，share.ts 消费侧按 F-30 后的字段结构改（不再用 field_1/field_4），失败不阻断其他自动化步骤并记日志；加开关配置项到 core/src/config/restaurant-automation.ts（core/src/types/config.ts 属 panel-api，跨车道只加字段）。",
+      "note": "用户 15:16 拍板：做。原 F-01 发现：core/src/services/restaurant/share.ts 只有手动入口（share_id=204，固定奖 80041:1 餐厅外卖×1），无自动化开关；牧场侧有每日自动分享流程可参照。【F-27 真机证据，tools/capture-20261230/README.md §⑥】客户端发的是 ReportShare{share_id:204, doc_id:3005}，而我们 core/src/services/restaurant/share.ts:20 的 DEFAULT_DOC_ID=3001（3001–3007 同在 ShareDoc 文案批次里，服务端是否认 doc_id 未知，先改 3005 再实机打一次）；204 的回包是全量 share_infos 快照（204/1/102/28 四条），不是本 share_id 的增量——解析依赖 F-30 把 sharepb 的 ReportShareReply 改成 map<int64,ShareInfo> share_infos=1。做：新增餐厅每日分享自动化开关（参照牧场每日自动分享流程与命名），doc_id 改 3005，share.ts 消费侧按 F-30 后的字段结构改（不再用 field_1/field_4），失败不阻断其他自动化步骤并记日志；加开关配置项到 core/src/config/restaurant-automation.ts（core/src/types/config.ts 属 panel-api，跨车道只加字段）。\n【并行分工 2026-12-30 16:07】本条归「社交后端」；文件边界：可用 core/src/services/friend/**、core/src/services/restaurant/share.ts、新建 core/src/services/restaurant/auto-social.ts、core/src/config/**（仅加开关）。禁止碰 core/src/services/restaurant/index.ts 与 auto.ts（玩法后端），需要挂载点就把要加的行贴群里由玩法后端加；proto/models/runtime/controllers/web 都不是本车道。",
       "startedAt": "2026-12-30"
     },
     {
@@ -557,7 +557,7 @@
       "id": "F-21",
       "type": "bug",
       "lane": "backend-gameplay",
-      "owner": "玩法后端",
+      "owner": "社交后端",
       "status": "todo",
       "title": "好友基础缓存落盘 + 餐厅页/策略面板预热，修未进好友页前显示数字 GID",
       "scope": [
@@ -567,7 +567,7 @@
         "core/src/config/runtime-paths.ts"
       ],
       "dependsOn": [],
-      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 27bf522c。要点：缓存文件 `friends-list-cache-<sha256(FARM_ACCOUNT_ID)>.json`（getDataFile），version=1，读盘失败按空缓存；条目归一化只留 gid/name/avatarUrl/level，name 缺省 `GID:<gid>`；`getFriendsListCacheOnly()` 先给内存再给盘；餐厅快照与策略面板入口补 ensureFriendsCached()（缓存空才真正拉一次 getFriendsList(false)，失败不阻断快照）。我们已有 getFriendsListCacheOnly（core/src/services/restaurant/index.ts:318）但没有盘缓存与预热。"
+      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 27bf522c。要点：缓存文件 `friends-list-cache-<sha256(FARM_ACCOUNT_ID)>.json`（getDataFile），version=1，读盘失败按空缓存；条目归一化只留 gid/name/avatarUrl/level，name 缺省 `GID:<gid>`；`getFriendsListCacheOnly()` 先给内存再给盘；餐厅快照与策略面板入口补 ensureFriendsCached()（缓存空才真正拉一次 getFriendsList(false)，失败不阻断快照）。我们已有 getFriendsListCacheOnly（core/src/services/restaurant/index.ts:318）但没有盘缓存与预热。\n【并行分工 2026-12-30 16:07】本条归「社交后端」；文件边界：可用 core/src/services/friend/**、core/src/services/restaurant/share.ts、新建 core/src/services/restaurant/auto-social.ts、core/src/config/**（仅加开关）。禁止碰 core/src/services/restaurant/index.ts 与 auto.ts（玩法后端），需要挂载点就把要加的行贴群里由玩法后端加；proto/models/runtime/controllers/web 都不是本车道。"
     },
     {
       "id": "F-22",
@@ -611,7 +611,7 @@
       "id": "F-24",
       "type": "feature",
       "lane": "backend-gameplay",
-      "owner": "玩法后端",
+      "owner": "社交后端",
       "status": "todo",
       "crossLane": true,
       "title": "指定好友送花：仓库餐厅鲜花装饰按配置送给指定好友，亲密度满额跳过",
@@ -625,7 +625,7 @@
       "dependsOn": [
         "F-22"
       ],
-      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 a3f268cc（送花部分）。我们完全没有这功能。要点：新开关 restaurant_auto_gift_decor + 目标名单 restaurant_decor_gift_gids（≤100 个 gid，校验 /^[1-9]\\d{0,18}$/ 且 ≤9223372036854775807）；只送显式配置的好友，跳过自己与黑名单，绝不遍历全部好友；出发前从背包筛出大麦 6021/满堂红 6022/彩蝶迎宾 6023 且 canUse 且未锁定的堆；每送一束前查 fetchWeeklyIntimacy(gid,itemId) 的本周亲密度余量，remaining<=0 或无法确认就跳过不浪费；每轮最多 3 束；日志事件 restaurant_auto_gift_decor（放假花时 detail 写清跳过原因）。"
+      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 a3f268cc（送花部分）。我们完全没有这功能。要点：新开关 restaurant_auto_gift_decor + 目标名单 restaurant_decor_gift_gids（≤100 个 gid，校验 /^[1-9]\\d{0,18}$/ 且 ≤9223372036854775807）；只送显式配置的好友，跳过自己与黑名单，绝不遍历全部好友；出发前从背包筛出大麦 6021/满堂红 6022/彩蝶迎宾 6023 且 canUse 且未锁定的堆；每送一束前查 fetchWeeklyIntimacy(gid,itemId) 的本周亲密度余量，remaining<=0 或无法确认就跳过不浪费；每轮最多 3 束；日志事件 restaurant_auto_gift_decor（放假花时 detail 写清跳过原因）。\n【并行分工 2026-12-30 16:07】本条归「社交后端」；文件边界：可用 core/src/services/friend/**、core/src/services/restaurant/share.ts、新建 core/src/services/restaurant/auto-social.ts、core/src/config/**（仅加开关）。禁止碰 core/src/services/restaurant/index.ts 与 auto.ts（玩法后端），需要挂载点就把要加的行贴群里由玩法后端加；proto/models/runtime/controllers/web 都不是本车道。"
     },
     {
       "id": "F-25",
