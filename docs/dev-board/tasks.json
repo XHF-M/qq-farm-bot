@@ -642,7 +642,7 @@
       "dependsOn": [
         "F-22"
       ],
-      "note": "代码已合入：23dfea6d(模块+配置) / 45d2af7a(面板默认值类型) / 3ea11a2e(前端控件) / c0b3f2de(挂载点) / 本次(查不到周亲密度余量改照送，由 Use 回包裁决)。typecheck 绿 + core test 960/960/0。",
+      "note": "代码：23dfea6d(模块+配置) / 45d2af7a(面板默认值类型) / 3ea11a2e(前端控件) / c0b3f2de(挂载点) / d1d81a10(查不到周余量改照送) / 98c4a38a(真机校准：判定只看 Use 回包)。验收口径（真机 17:33 抓包）= ItemService.Use 回包 used_items 有 6021×1 且随后 GetRestaurant/GetRestaurantVisitorView 的 restaurant.social.social_items 多出一条 placer_gid=自己 的记录。不看花有效期、不数已有条数（用户口径：能送出去就送，重复送允许）；MAX_DECOR_GIFTS_PER_ROUND=3 只是本仓库单轮节流、不是服务端上限；1054003 语义未真机验证，按跳过处理；每日次数不是限制（ItemUseDailyNotify {6021: current 3 / limit 1000}），送不出去只会是背包没花。typecheck 绿 + core test 961/961/0。",
       "doneAt": "2026-12-30"
     },
     {
@@ -703,7 +703,7 @@
       "type": "test",
       "lane": "qa",
       "owner": "质量医生",
-      "status": "todo",
+      "status": "doing",
       "title": "protobuf 回归用例：GrowthFundPendingGift.gift_id 为 string、pending_gifts 不再降级",
       "scope": [
         "core/tests/"
@@ -711,7 +711,8 @@
       "dependsOn": [
         "F-18"
       ],
-      "note": "照搬上游 d3dfc1c7 的 core/tests/restaurant-protocol.test.js 同款：用最小构造体（field1 为 string gift_id，带上 5/6/7/8/9 全字段）解 ActivityBodyGrowthFund，断言 level=8、pending_gifts.length=1、gift_id 是 string、confirm_deadline_at=1798650000、state=1；反向用临时 int64 schema 断言仍抛 invalid wire type。只写 core/tests/，不改 proto。"
+      "note": "照搬上游 d3dfc1c7 的 core/tests/restaurant-protocol.test.js 同款：用最小构造体（field1 为 string gift_id，带上 5/6/7/8/9 全字段）解 ActivityBodyGrowthFund，断言 level=8、pending_gifts.length=1、gift_id 是 string、confirm_deadline_at=1798650000、state=1；反向用临时 int64 schema 断言仍抛 invalid wire type。只写 core/tests/，不改 proto。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-29",
