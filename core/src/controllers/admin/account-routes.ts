@@ -17,6 +17,8 @@ const { updateRuntimeConfig, getRuntimeConfig, getDefaultSystemConfig, getDevice
 const {
     getAccId,
     getAccountIds,
+    sendApiErrorCode,
+
     handleApiError,
     getAccountList,
     resolveAccId,
@@ -42,12 +44,12 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const accountList = getAccountList(ctx);
             const target = findAccountByRef(accountList, rawRef);
             if (!target || !target.id) {
-                return res.status(404).json({ ok: false, error: 'Account not found' });
+                return sendApiErrorCode(res, 404, 'ACCOUNT_NOT_FOUND', 'Account not found');
             }
 
             const remark = String(body.remark !== undefined ? body.remark : body.name || '').trim();
             if (!remark) {
-                return res.status(400).json({ ok: false, error: 'Missing remark' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'Missing remark');
             }
 
             const accountId = String(target.id);
@@ -72,10 +74,10 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const accountList = getAccountList(ctx);
             const target = findAccountByRef(accountList, rawRef);
             if (!target || !target.id) {
-                return res.status(404).json({ ok: false, error: 'Account not found' });
+                return sendApiErrorCode(res, 404, 'ACCOUNT_NOT_FOUND', 'Account not found');
             }
             if (typeof body.autoStart !== 'boolean') {
-                return res.status(400).json({ ok: false, error: 'autoStart 必须是布尔值' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'autoStart 必须是布尔值');
             }
             const accountId = String(target.id);
             const data = addOrUpdateAccount({ id: accountId, autoStart: body.autoStart });
@@ -94,7 +96,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const requestedName = typeof rawBody.name === 'string' ? rawBody.name.trim() : '';
             const body = typeof rawBody.name === 'string' ? { ...rawBody, name: requestedName } : rawBody;
             if (!requestedName) {
-                return res.status(400).json({ ok: false, error: '账号备注不能为空' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '账号备注不能为空');
             }
             const visibleAccounts = getAccountList(ctx);
             const remarkMatchedAccount = !body.id && requestedName
@@ -252,7 +254,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     // API: 清空当前账号运行日志
     app.delete('/api/logs', (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = ctx.provider.clearLogs(id);
@@ -281,7 +283,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/settings/save', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) {
-            return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         }
 
         try {
@@ -334,7 +336,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             if (Object.hasOwn(body, 'notificationTypes')) {
                 const types = body.notificationTypes;
                 if (!types || typeof types !== 'object' || Array.isArray(types) || Object.values(types).some(value => typeof value !== 'boolean')) {
-                    return res.status(400).json({ ok: false, error: '通知类型的开关值无效' });
+                    return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '通知类型的开关值无效');
                 }
             }
             let error = '';
@@ -351,7 +353,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 const entry = singlePushChannel(saved, body);
                 error = pushChannelError(entry, entry.channel !== saved.channel);
             }
-            if (error) return res.status(400).json({ ok: false, error });
+            if (error) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', error);
             res.json({ ok: true, data: store.setOfflineReminder(body) });
         } catch (e: any) {
             handleApiError(res, e);
@@ -368,15 +370,15 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             if (single) {
                 const entry = singlePushChannel(saved, body);
                 const error = pushChannelError(entry, true);
-                if (error) return res.status(400).json({ ok: false, error });
+                if (error) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', error);
                 targets = [entry];
             } else {
                 if (Object.hasOwn(body, 'channels')) {
                     const error = channelListError(body.channels);
-                    if (error) return res.status(400).json({ ok: false, error });
+                    if (error) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', error);
                 }
                 targets = readPushChannels(body.channels ? body : saved).filter(entry => entry.enabled);
-                if (!targets.length) return res.status(400).json({ ok: false, error: '请先配置并启用推送渠道' });
+                if (!targets.length) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '请先配置并启用推送渠道');
             }
 
             const title = String(body.title ?? saved.title ?? '').trim() || '账号下线提醒';
@@ -387,11 +389,11 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 const [result] = results;
                 return result.ok
                     ? res.json({ ok: true, data: result, message: result.msg })
-                    : res.status(400).json({ ok: false, error: result.msg, data: result });
+                    : sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', result.msg, { data: result });
             }
             const data = results.map(({ channel, ok, msg }) => ({ channel, ok, msg }));
             const sent = data.filter(result => result.ok).length;
-            if (!sent) return res.status(400).json({ ok: false, error: data.map(r => `${r.channel}: ${r.msg}`).join('；'), data });
+            if (!sent) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', data.map(r => `${r.channel}: ${r.msg}`).join('；'), { data });
             return res.json({ ok: true, message: `测试完成，${sent}/${data.length} 个渠道成功`, data });
         } catch (e: any) {
             handleApiError(res, e);
@@ -441,7 +443,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         try {
             const defaultConfig = store.getDefaultAccountConfig ? store.getDefaultAccountConfig() : null;
             if (!defaultConfig) {
-                return res.status(500).json({ ok: false, error: '无法获取默认配置' });
+                return sendApiErrorCode(res, 500, 'CONFIG_UNAVAILABLE', '无法获取默认配置');
             }
             res.json({ ok: true, data: defaultConfig });
         } catch (e: any) {
