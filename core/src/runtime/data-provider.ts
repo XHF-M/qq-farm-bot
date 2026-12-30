@@ -1,6 +1,7 @@
 export {};
 const { findAccountByRef, normalizeAccountRef, resolveAccountId: resolveAccountIdByList } = require('../services/account-resolver');
 const { getSchedulerRegistrySnapshot } = require('../services/scheduler');
+const { refreshStatusNextChecks } = require('./runtime-state');
 
 interface DataProviderOptions {
     workers: Record<string, any>;
@@ -69,11 +70,11 @@ function createDataProvider(options: DataProviderOptions) {
             if (!accountId) return buildDefaultStatus('');
             const w = workers[accountId];
             if (!w || !w.status) return buildDefaultStatus(accountId);
-            return {
+            return refreshStatusNextChecks({
                 ...buildDefaultStatus(accountId),
                 ...normalizeStatusForPanel(w.status, accountId, w.name),
                 wsError: w.wsError || null,
-            };
+            });
         },
 
         getLogs: (accountRef: string, optionsOrLimit?: any) => {
@@ -373,9 +374,6 @@ function createDataProvider(options: DataProviderOptions) {
         sendTravelInvite: (accountRef: string, uid: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'sendTravelInvite', uid)
         ),
-        acceptTravelInvite: (accountRef: string, uid: unknown) => (
-            callWorkerApi(resolveAccountRefId(accountRef), 'acceptTravelInvite', uid)
-        ),
         claimTravelInitialItem: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelInitialItem'),
         claimTravelLetter: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelLetter'),
         claimTravelSettle: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelSettle'),
@@ -388,6 +386,79 @@ function createDataProvider(options: DataProviderOptions) {
         withdrawTravelDog: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'withdrawTravelDog'),
         deployTravelDog: (accountRef: string, dogId: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'deployTravelDog', dogId)
+        ),
+        // 餐厅（常驻玩法，2026-12-28 上线）
+        getRestaurantActivity: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantActivity'),
+        getRestaurantRecipes: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantRecipes'),
+        getRestaurantStaff: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStaff'),
+        getRestaurantBuild: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantBuild'),
+        getRestaurantAutomationSnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantAutomationSnapshot'),
+        getRestaurantCareer: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantCareer'),
+        probeRestaurantDailyShare: (accountRef: string, docId?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'probeRestaurantDailyShare', docId)
+        ),
+        claimRestaurantDailyShare: (accountRef: string, force?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantDailyShare', force === true)
+        ),
+        // 餐厅统一动作入口（actions.ts）：开业/试做/揭示配方/雇佣/装修保存/商城/活动领奖/拜访好友/已读标记
+        operateRestaurantAction: (accountRef: string, action: unknown, input?: any) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'operateRestaurantAction', action, input)
+        ),
+        getRestaurantActivities: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantActivities'),
+        getRestaurantMall: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantMall'),
+        processRestaurantOrders: (accountRef: string, payload?: any) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'processRestaurantOrders', payload)
+        ),
+        placeRestaurantOrders: (accountRef: string, payload?: any) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'placeRestaurantOrders', payload)
+        ),
+        restockRestaurantDish: (accountRef: string, slot: unknown, all: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'restockRestaurantDish', slot, all)
+        ),
+        replaceRestaurantDish: (accountRef: string, slotId: unknown, dishId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'replaceRestaurantDish', slotId, dishId)
+        ),
+        recycleRestaurantDish: (accountRef: string, slotId: unknown, dishId: unknown, count: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'recycleRestaurantDish', slotId, dishId, count)
+        ),
+        researchRestaurantDish: (accountRef: string, dishId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'researchRestaurantDish', dishId)
+        ),
+        speedUpRestaurantResearch: (accountRef: string, dishId: unknown, count: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'speedUpRestaurantResearch', dishId, count)
+        ),
+        autoListRestaurantDish: (accountRef: string, dishId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'autoListRestaurantDish', dishId)
+        ),
+        cleanRestaurantTrash: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'cleanRestaurantTrash'),
+        claimRestaurantWage: (accountRef: string, employmentIds: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantWage', employmentIds)
+        ),
+        claimRestaurantOffline: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantOffline'),
+        // 餐厅任务（taskpb, global_scene_id=3）：我的任务页 + 手动领
+        getRestaurantTasks: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantTasks'),
+        claimRestaurantTasks: (accountRef: string, force?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantTasks', force === true)
+        ),
+        // 餐厅偷学（RestaurantStudyService）
+        getRestaurantStudy: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStudy'),
+        getRestaurantFriends: (accountRef: string, force?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantFriends', force)
+        ),
+        getRestaurantStudyCandidates: (accountRef: string, hostGid: unknown, hostType: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStudyCandidates', hostGid, hostType)
+        ),
+        dispatchRestaurantStudy: (accountRef: string, hostGid: unknown, dishId: unknown, hostType: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'dispatchRestaurantStudy', hostGid, dishId, hostType)
+        ),
+        recallRestaurantStudy: (accountRef: string, dispatchId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'recallRestaurantStudy', dispatchId)
+        ),
+        payRestaurantStudyTuition: (accountRef: string, dispatchId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'payRestaurantStudyTuition', dispatchId)
+        ),
+        exposeRestaurantLearner: (accountRef: string, hostGid: unknown, learnerGid: unknown, dispatchId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'exposeRestaurantLearner', hostGid, learnerGid, dispatchId)
         ),
         getPropsShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getPropsShop'),
         purchaseProps: (accountRef: string, goodsId: unknown, count: unknown, expectedOffer: unknown) => (
@@ -571,6 +642,9 @@ function createDataProvider(options: DataProviderOptions) {
                 }
                 if (worker && worker.status && worker.status.status && worker.status.status.avatarUrl) {
                     a.avatar = worker.status.status.avatarUrl;
+                }
+                if (worker && worker.status && worker.status.status && Number(worker.status.status.gid) > 0) {
+                    a.gid = worker.status.status.gid;
                 }
             });
             return data;

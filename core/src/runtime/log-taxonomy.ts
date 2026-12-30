@@ -8,6 +8,7 @@ export type LogLevel = 'error' | 'warn' | 'success' | 'info';
 const MODULE_LABELS: Record<string, string> = {
     farm: '农场',
     ranch: '牧场',
+    restaurant: '餐厅',
     friend: '好友',
     warehouse: '仓库',
     task: '任务',
@@ -31,6 +32,7 @@ const TAG_MODULE: Record<string, string> = {
     '商店': 'warehouse',
     '购买': 'warehouse',
     '牧场': 'ranch',
+    '餐厅': 'restaurant',
     '任务': 'task',
     '活跃': 'task',
     '系统': 'system',

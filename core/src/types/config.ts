@@ -75,6 +75,16 @@ export interface AutomationConfig extends RanchAutomationConfig {
   fertilizer_smart_seconds: number;
   skip_own_weed_bug: boolean;
   /**
+   * 独立定时巡检自家农场场上生效中的普通互动道具（青蛙/小兔子/发疯大葱）与地块级道具（黄金虫/足球/乌云）。
+   * 不消耗背包库存，每 10 分钟检查一次，静默时段不运行；默认关闭，由用户主动开启。
+   */
+  farm_auto_clean_interaction_items: boolean;
+  /**
+   * 独立定时巡检自家农场场上生效中的烟花（6001/6002）并点燃。
+   * 与普通互动道具清理分别控制；默认关闭，由用户主动开启。
+   */
+  farm_auto_ignite_fireworks: boolean;
+  /**
   /**
    * 巡田自动务农时跳过清理农场里已放置的互动道具（烟花桶 / 小兔子 / 发疯大葱）。
    * 关掉后一键务农会连带清掉，道具留不到农场主手动点燃；但同种道具同时在场上限为 1，
@@ -87,14 +97,24 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_claim_pass: boolean;
   /** 出行初始道具（见面礼）：空请求、服务端幂等，重复调用不会重复发奖。 */
   travel_auto_claim_initial: boolean;
-  /** @deprecated 旧的自动出游开关，已合并进 travel_auto_enabled；保留字段只为兼容旧配置。 */
+  /**
+   * 自动出发（自己带行囊出游，单人 PlaceItem）。默认开；显式关闭后不主动自己出发，
+   * 只保留对白名单同游邀请的接受（需同时开启 travel_auto_accept_invite 并勾选好友）。
+   * 总开关 travel_auto_enabled 仍决定整条旅行自动化是否排程。
+   */
   travel_auto_start_trip: boolean;
   travel_auto_buy_food: boolean;
-  /** 库存为 0 时允许用来买食物的货币：默认只开金币。 */
+  /** 库存不足目标份数时允许用来买食物的货币：默认只开金币。 */
   travel_auto_buy_allow_gold: boolean;
   travel_auto_buy_allow_coupon: boolean;
   travel_auto_buy_allow_diamond: boolean;
   travel_auto_guard_swap: boolean;
+  /** 自动出行宠物犬优先顺序（狗 id 数组；空数组=按旅行加点降序，同分按 id 降序）。 */
+  travel_auto_dog_priority: string[];
+  /** 自动出发时每次携带的食物份数（1~9，默认 1；实际不超过所选食物的 placeMax 与可买/库存上限）。 */
+  travel_auto_food_count: number;
+  /** 自动出发时每次携带的玩具份数（0~9，默认 1；0 表示不带玩具，实际不超过食物份数与库存）。 */
+  travel_auto_toy_count: number;
   /** 自动收取好友赠来的明信片（重复卡会由服务端折成碎片，一并收下） */
   travel_auto_claim_card: boolean;
   /** 自动领取四川图鉴（卡册）进度达标但还没领的档位奖励 */
@@ -133,6 +153,32 @@ export interface AutomationConfig extends RanchAutomationConfig {
   snow_wish_auto_share_reward: boolean;
   /** 雪乡围炉：攒够 10 张祈愿券时自动单抽（真实消耗祈愿券，默认关闭） */
   snow_wish_auto_wish: boolean;
+  /** 餐厅：自动领取离线收益（走 ProcessOrders 入账，默认关闭） */
+  restaurant_auto_claim_offline: boolean;
+  /** 餐厅：自动结算到点订单（唯一真正落金币/经验的入口，默认关闭） */
+  restaurant_auto_process_orders: boolean;
+  /** 餐厅：自动全部补货（消耗食材，默认关闭） */
+  restaurant_auto_restock: boolean;
+  /** 餐厅：自动清垃圾拿奖励（默认关闭） */
+  restaurant_auto_clean_trash: boolean;
+  /** 餐厅：自动领工资（默认关闭） */
+  restaurant_auto_claim_wage: boolean;
+  /** 餐厅：自动研发新菜（每轮最多开一道，按配方扣美食金币，需先试配时自动试配，默认关闭） */
+  restaurant_auto_research: boolean;
+  /** 餐厅：自动上架新菜（研发学会后自动补空槽位，或替换更弱的同类型菜，默认关闭） */
+  restaurant_auto_list_dish: boolean;
+  /** 餐厅：偷学 — 到点自动召回结算学分（默认关闭） */
+  restaurant_auto_study_recall: boolean;
+  /** 餐厅：偷学 — 自动补交学费把 pending 学分落账（真实支出，默认关闭） */
+  restaurant_auto_study_tuition: boolean;
+  /** 餐厅：偷学 — 自动曝光偷学者（社交动作，默认关闭） */
+  restaurant_auto_study_expose: boolean;
+  /** 餐厅：偷学 — 自动派学（挑好友的菜去学，默认关闭） */
+  restaurant_auto_study_dispatch: boolean;
+  /** 餐厅：巡查间隔下限（分钟，1–60），与上限组成每轮随机区间 */
+  restaurant_check_minutes: number;
+  /** 餐厅：巡查间隔上限（分钟，1–60）；等于下限即固定间隔 */
+  restaurant_check_max_minutes: number;
 }
 
 export interface IntervalConfig {

@@ -10,6 +10,8 @@ const { getRuntimePaths } = require('../config/runtime-paths');
 const path = require('node:path');
 
 const DEFAULT_API_CALL_TIMEOUT_MS = 10000;
+// 餐厅面板读要切场景 + 多次 RPC，10 秒默认超时不够；排队预算另算（见 callWorkerApi）。
+const RESTAURANT_READ_TIMEOUT_MS = 50000;
 // 好友现场天气需要逐个 Enter/Leave，单批最多 5 位好友；
 // 好友列表只读缓存或拉一次名单，给的余量少一些。
 const API_CALL_TIMEOUTS_MS: Record<string, number> = {
@@ -584,7 +586,8 @@ function createWorkerManager(options: WorkerManagerOptions) {
             const id = worker.reqId++;
             worker.requests.set(id, { resolve, reject });
 
-            const timeoutMs = API_CALL_TIMEOUTS_MS[method] || DEFAULT_API_CALL_TIMEOUT_MS;
+            const timeoutMs = API_CALL_TIMEOUTS_MS[method]
+                || (method.startsWith('getRestaurant') ? RESTAURANT_READ_TIMEOUT_MS : DEFAULT_API_CALL_TIMEOUT_MS);
             managerScheduler.setTimeoutTask(`api_timeout_${accountId}_${id}`, timeoutMs, () => {
                 if (worker.requests.has(id)) {
                     worker.requests.delete(id);
@@ -592,7 +595,9 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 }
             });
 
-            worker.process.send({ type: 'api_call', id, method, args });
+            // 排队预算从主进程收到请求算起，给游戏读写和场景恢复留出时间。
+            const queueDeadline = method.startsWith('getRestaurant') ? Date.now() + 30000 : undefined;
+            worker.process.send({ type: 'api_call', id, method, args, ...(queueDeadline && { queueDeadline }) });
         });
     }
 

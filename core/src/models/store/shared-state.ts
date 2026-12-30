@@ -9,7 +9,10 @@ const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
+const { normalizeRestaurantSetting } = require('../../config/restaurant-automation');
 const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
+const { normalizeTravelDogPriority } = require('../../config/travel-dog-priority');
+const { normalizeTravelFoodCount, normalizeTravelToyCount } = require('../../config/travel-carry');
 const { normalizeQingMeiSwitches } = require('../../config/qingmei-activity-window');
 const { normalizeSnowWishSwitches } = require('../../config/snow-wish-activity-window');
 
@@ -74,6 +77,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         close_friend_auto_claim_reward: true,
         close_friend_auto_gids: [],
         task: true,
+        /** 主线/成长任务链（含客户端上报类 cond_type 15/25 补齐）；与每日任务分开控制。 */
+        growth_task: true,
         fertilizer_gift: false,
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,
@@ -111,6 +116,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_buy_allow_coupon: false,
         travel_auto_buy_allow_diamond: false,
         travel_auto_guard_swap: true,
+        /** 自动出行宠物犬优先顺序（狗 id 数组；空数组=按旅行加点降序） */
+        travel_auto_dog_priority: [] as string[],
+        /** 自动出发每次携带的食物份数（默认 1，1~9） */
+        travel_auto_food_count: 1,
+        /** 自动出发每次携带的玩具份数（默认 1，0~9，0 表示不带玩具） */
+        travel_auto_toy_count: 1,
         // 明信片初始道具与好友赠卡自动收下；同游邀请/接受默认关，必须先填白名单。
         travel_auto_claim_initial: true,
         travel_auto_claim_card: true,
@@ -124,6 +135,9 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_accept_uids: [] as string[],
         // 默认跟随一键务农清理：点燃烟花能拿经验，留着反而挡住下一次放置。
         skip_auto_social_cleanup: false,
+        // 独立 10 分钟巡检自动清理自家互动道具与点燃烟花：默认关，由用户主动开启。
+        farm_auto_clean_interaction_items: false,
+        farm_auto_ignite_fireworks: false,
         show_manual_fertilizer: true,
         /** 藏品评分达标后自动领取档位奖励（一次打包领所有达标档） */
         travel_auto_claim_collection_score: true,
@@ -145,6 +159,38 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         snow_wish_auto_share_reward: true,
         /** 雪乡围炉：攒够 10 张券自动单抽（真实消耗券，默认关） */
         snow_wish_auto_wish: false,
+        /** 餐厅：领离线收益（真实入账，默认关） */
+        restaurant_auto_claim_offline: false,
+        /** 餐厅：模拟顾客落座（往服务端上报 PlaceOrder，在座订单与收入的来源，默认关） */
+        restaurant_auto_seat_customers: true,
+        /** 餐厅：结算到点订单（真实落金币/经验，默认关） */
+        restaurant_auto_process_orders: false,
+        /** 餐厅：全部补货（消耗食材，默认关） */
+        restaurant_auto_restock: false,
+        /** 餐厅：清垃圾（默认关） */
+        restaurant_auto_clean_trash: false,
+        /** 餐厅：领工资（默认关） */
+        restaurant_auto_claim_wage: false,
+        /** 餐厅：自动研发新菜（每轮最多开一道；按配方扣美食金币，需先试配时自动试配，默认关） */
+        restaurant_auto_research: false,
+        /** 餐厅：自动上架新菜（研发学会后自动补空槽位，或替换更弱的同类型菜，默认关） */
+        restaurant_auto_list_dish: false,
+        /** 餐厅：偷学 — 到点召回结算学分（默认关） */
+        restaurant_auto_study_recall: false,
+        /** 餐厅：偷学 — 补交学费把 pending 学分落账（真实支出，默认关） */
+        restaurant_auto_study_tuition: false,
+        /** 餐厅：偷学 — 曝光偷学者（社交动作，默认关） */
+        restaurant_auto_study_expose: false,
+        /** 餐厅：偷学 — 自动派学（挑好友的菜去学，默认关） */
+        restaurant_auto_study_dispatch: false,
+        /** 餐厅：自动领餐厅成长任务（500001+ 那条链，只碰餐厅 id 段，默认开） */
+        restaurant_auto_task_growth: true,
+        /** 餐厅：自动领餐厅每日任务（600001–600003 三条，默认开） */
+        restaurant_auto_task_daily: true,
+        /** 餐厅：巡查间隔下限（分钟），与上限组成每轮随机区间 */
+        restaurant_check_minutes: 10,
+        /** 餐厅：巡查间隔上限（分钟）；等于下限即固定间隔 */
+        restaurant_check_max_minutes: 20,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -370,6 +416,20 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = [...(srcAutomation[key] ?? automation[key])];
             continue;
         }
+        // 宠物犬出行顺序是数组，必须走专用归一化并复制，避免各账号共享同一个引用。
+        if (key === 'travel_auto_dog_priority') {
+            automation[key] = normalizeTravelDogPriority((srcAutomation as any)[key]);
+            continue;
+        }
+        // 旅行携带份数是数值项，不能被布尔兜底吃掉，读旧配置时也一并归一化。
+        if (key === 'travel_auto_food_count') {
+            automation[key] = normalizeTravelFoodCount((srcAutomation as any)[key]);
+            continue;
+        }
+        if (key === 'travel_auto_toy_count') {
+            automation[key] = normalizeTravelToyCount((srcAutomation as any)[key]);
+            continue;
+        }
         if (srcAutomation[key] !== undefined) (automation as any)[key] = (srcAutomation as any)[key];
     }
     // 限时活动结束后把历史开关归一化为关闭，配置保存时写回，定时任务也不会再被拉起。
@@ -454,6 +514,24 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                 cfg.automation.fertilizer_land_types = normalizeFertilizerLandTypes(v, cfg.automation.fertilizer_land_types);
             } else if (k.startsWith('ranch_')) {
                 (cfg.automation as any)[k] = normalizeRanchSetting(k, v);
+            } else if (k === 'restaurant_check_minutes' || k === 'restaurant_check_max_minutes') {
+                // 巡查间隔是数值，落布尔兜底会被写成 true；读到非法旧值就保留默认值。
+                try {
+                    (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
+                } catch { /* 回退默认值 */ }
+            } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
+                // 同游白名单是 uid 数组，不能被布尔归一化吃掉。
+                (cfg.automation as any)[k] = Array.isArray(v)
+                    ? [...new Set(v.map(uid => String(uid ?? '').trim()).filter(uid => /^[1-9]\d{4,19}$/.test(uid)))]
+                    : [];
+            } else if (k === 'travel_auto_dog_priority') {
+                // 宠物犬优先顺序是数组项，不能被布尔归一化吃掉。
+                (cfg.automation as any)[k] = normalizeTravelDogPriority(v);
+            } else if (k === 'travel_auto_food_count') {
+                // 旅行携带份数是数值项，不能被布尔归一化吃掉。
+                (cfg.automation as any)[k] = normalizeTravelFoodCount(v);
+            } else if (k === 'travel_auto_toy_count') {
+                (cfg.automation as any)[k] = normalizeTravelToyCount(v);
             } else if (k === 'fertilizer_smart_seconds') {
                 cfg.automation.fertilizer_smart_seconds = Math.max(30, Math.min(3600, Number(v) || 300));
             } else if (k === 'pet_auto_feed_target_days') {
