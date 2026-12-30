@@ -216,3 +216,62 @@ git show <hash> --format="" -U2 -- core/src/proto     # 协议类看具体正负
 
 判定时以本仓 `dce1d263` 的实际代码为准（`ops_grep` 命中即已搬，零命中再判未搬），
 **不以 `BOARD.md` 的进行中/待办栏为准**——该文件是生成快照，滞后于实际提交。
+
+---
+
+## 七、F-48 逐字段核对结论（上游 `adb12e79` / `e40a050a` → 本仓）
+
+**结论：协议实现已在本仓，无需新增改动。** 上游这两条提交对旅行结伴协议的修复，
+本仓已由 `a1f9c4f9`（WIP checkpoint，12-30 11:32）与 `8103b413`（12-30 12:35）落地，
+且 `8103b413` 比上游更严（不猜默认行程序号）。本次只清理了合并遗留的 4 处重复注释块。
+
+### 7.1 proto / utils/proto.ts：已同步
+
+| 上游改动 | 本仓位置 | 状态 |
+| --- | --- | --- |
+| `travelpb.proto` `TravelReceivedInvite.state=1` 注释改为「邀请方行程序号 = 邀请方 TravelData.status，2026-12-27 实测 106」 | `core/src/proto/travelpb.proto:313-326` | 一致 |
+| 新增 `message BuyGoodsReply { TravelData data = 1; }`（抓包 978B，非 shoppb 结构） | `core/src/proto/travelpb.proto:352-359` | 一致 |
+| `PlaceItemRequest.field 5` 注释 | `core/src/proto/travelpb.proto:334-346` | 本仓更进一步：写明 5 = 行程序号、固定发 1 会回 1049018 |
+| `utils/proto.ts` Travel 类型列表 +`BuyGoodsReply` | `core/src/utils/proto.ts:94`（→ `types.TravelBuyGoodsReply`） | 一致；`types.BuyGoodsReply`(`core/src/utils/proto.ts:232`) 仍是 `gamepb.shoppb.BuyGoodsReply`，两者不冲突 |
+
+`GrowthFundOperateRequest` **上游没有改**（只是 `proto.ts` 类型列表里语义无关的相邻条目），
+本仓 `core/src/utils/proto.ts:97` 已在册，无字段新增/改名，不存在静默失效风险。
+
+### 7.2 travel.ts：9 个改动点全部在位
+
+1. **删 `AcceptInvite`**：`const ACCEPT_INVITE_METHOD`、`acceptInvite()`、导出 `acceptTravelInvite` 均无；
+   仅能力表保留 `acceptInvite: true`（`core/src/services/activity-center/travel.ts:1132`），与上游一致。
+2. **`expiredInvites`**（`:135`）+ `readInvites` 过滤（`:840`）：`expiredInvites.get(row.uid) !== row.inviteCode.trim()`。
+3. **`requestInviteList(method, type)`**（`:868`）：800/1600/3200ms 退避、`deps.invitesRetryDelays` 可注入、
+   只对 `/1000032|网络繁忙|busy|timeout|超时/i` 重试；`findSentInvite` 与 `readInvites` 都走它。
+4. **`normalizePlaceInput(input, guest = false)`**（`:1146`）：guest 只校验狗、返回空食物/玩具；
+   `foodCount` 显式校验 `1..place_max`（默认 9）；`toyCount > foodCount` 拒绝。
+5. **`placeItem` 行程序号**（`:1197`）：本仓 `8103b413` 版本 —— 未传行程序号时
+   `resolveCompanionTripNumber()`（`:1181`）现读一次 `ListReceivedInvites` 按 `uid + invite_code` 取 `state`，
+   取不到直接 `TRAVEL_INPUT_INVALID`，**不退回默认 1**（上游默认 1，只对第 1 趟行程碰巧成立）。
+6. **`companionConfirmed`**（`:1293`）：仅同游时返回，判据 `data.companions` 含邀请人 uid。
+7. **`findSentInvite → {readable, state?, pending?}`**（`:1313`）；`sendInvite` 里 `!readable` 返回
+   `unverified: true`（`:1350`），不把名单限流误报成「服务端拒绝邀请」。
+8. **`buyTravelFood`**（`:1940`）：`rpc('BuyGoods', 'BuyGoodsRequest', 'TravelBuyGoodsReply', ...)`，
+   回包按 `{1: TravelData}` 取 `remaining` 当库存，`gained/cost` 由请求 + 配置表推算，`synced` 区分残帧。
+9. **导出表删 `acceptTravelInvite`**：已无。
+
+用例覆盖（`core/tests/travel-protocol.test.js`，58 条全绿）：被邀请方只带狗不带行囊 `:373`、
+行程序号按名单回填 `:400`、找不到邀请则拒绝且不发 PlaceItem `:422`、1049018 转 `TRAVEL_INVITE_EXPIRED`
+并过滤过期邀请 `:505` / `:541`、单人 1049018 原样抛出 `:563`、`companionConfirmed` 三态 `:397` / `:453`、
+行程序号透传 106 + 非法值拒绝 `:478`、`unverified` `:947` / `:952`。
+
+### 7.3 本次唯一改动（注释，无行为变化）
+
+`a1f9c4f9` 的部分合并把 4 段 jsdoc 挪位后留下「孤儿 + 双注释块」，其中 `buyTravelFood` 上方那段
+还在描述已废弃的 shoppb `get_items/cost_items` 结构（与 `:1932-1938` 的实网抓包结论矛盾）。
+已按声明归位：`claimedSettleKeys` 注释移回 `:192` 之前、结算待领注释移回 `settleIsPending` 之前、
+`tolerantDecodeReply` 两段合成一段、删除 `buyTravelFood` 上方重复段。
+判定脚本（`*/` 紧跟 `/**`）复跑为 0 处。
+
+### 7.4 顺带发现（不属 F-48，供排期参考）
+
+本仓 `buildTravelActivity`（`core/src/services/activity-center/travel.ts:888`）用 `Promise.all`
+并发发 7 个只读 RPC；上游同一函数已改成**串行读**，注释给的证据是并发会把网关压到整段无回包、
+心跳连续 miss 5 次后账号 forced offline（2026-12-19 03:54 实测）。本仓 `request-priority.ts`
+不做每账号 in-flight 上限，这条建议单独立项（网关并发，归口通信协议 + 玩法后端）。

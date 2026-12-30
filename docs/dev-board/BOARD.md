@@ -21,7 +21,6 @@
 | F-44 | 流水归因修正 + 经营/未归因拆分 + 筛选导出（currency-ledger/ledger-export） | 面板后端 | - | 依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。 |
 | F-46 | 装修房间可视化比例/朝向渲染 + RestaurantLevel.json 楼层数据 | 面板前端 | - | 依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156），缺 RestaurantLevel.json（上游 402 行）。数据文件在 core/src/gameConfig/ 属通信协议车道，需一起提跨车道。 |
 | F-47 | 新建 web/src/utils/runtime-log.ts 的 RUNTIME_EVENT_LABELS 中文事件名（约 80 条） | 面板前端 | - | 依据上游 6eade882。本仓 web/src/utils/runtime-log.ts 不存在；只新建映射表并替换调用点，别处只引用。与 F-34（后端模块标签）配套。 |
-| F-48 | 宠物旅行结伴协议修复（TravelGrowthFundOperateRequest 逐字段核） | 通信协议 | - | 依据上游 adb12e79 / e40a050a（travelpb.proto +14 / activity-center/travel.ts +280 / utils/proto.ts +1）。本仓 travel-carry.ts、travel-auto.ts 已在，协议侧不对。范围跨 proto 与 services/activity-center，需报跨车道。 |
 
 ## 阻塞
 
@@ -31,7 +30,6 @@ _空_
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| F-28 | protobuf 回归用例：GrowthFundPendingGift.gift_id 为 string、pending_gifts 不再降级 | 质量医生 | F-18 | 照搬上游 d3dfc1c7 的 core/tests/restaurant-protocol.test.js 同款：用最小构造体（field1 为 string gift_id，带上 5/6/7/8/9 全字段）解 ActivityBodyGrowthFund，断言 level=8、pending_gifts.length=1、gift_id 是 string、confirm_deadline_at=1798650000、state=1；反向用临时 int64 schema 断言仍抛 invalid wire type。只写 core/tests/，不改 proto。 |
 | F-29 | 成长任务分享翻倍：ClaimTaskReward 前补 ReportShare(share_id=201, params:[taskId], doc_id=3003) | 玩法后端 | - | 1c59e0a5。claimTaskReward(taskId,true) 先发 ReportShare{share_id:201,params:[taskId],doc_id:3003} 再 claim，失败只 warn 不阻断（最差 1 倍）。F-29 代码按通信协议给的口径落地，端到端翻倍效果待用户实机复核。 |
 | F-30 | sharepb.proto 的 ReportShare 定义错：请求缺 params/channel，回包 map<int64,ShareInfo> 误写 bytes result=1 | 通信协议 | F-27 | sharepb ReportShareRequest/Reply 按 ranchpb 对齐（share_id/params/channel/doc_id + map<int64,ShareInfo> share_infos）。真机 204 回包 #234 解出 204/1/102/28 四条；#513 解出 params=[500074]。改后重跑解码脚本 8 帧全解出、请求 roundtrip 对得上真机 hex。evidence.jsonl 8 条 ReportShare 已重生成。消费点 5 处交玩法后端（share.ts:54-57/73-76/59、snow-wish.ts:174-177、yishuhuanfu.ts:1271-1272），现在会 encode 空包必须同步改。提交 e00f0138。typecheck 绿，test 920/920。 |
 | F-31 | 老账号 restaurant_auto_seat_customers:true 一次性迁移（仅刷其余餐厅开关全 false 的账号，先备份） | 面板后端 | - | 提交 ea357a47（shared-state.ts 迁移实现）+ 494ffb81（5 条用例）。实现：planRestaurantSeatCustomersMigration 从落盘原始值判定（其余 restaurant_auto_* 全 false 才迁移）、applyAccountConfigMigrations 挂在既有 loadGlobalConfig 加载路径、标记 accountConfigMigrations['restaurant-seat-customers-default-off']=1 最后写、worker 进程不参与、describeAccountConfigMigrations 只读干跑、FARM_ACCOUNT_CONFIG_MIGRATION_DRY_RUN=1 可干跑。真机干跑：core/data/account-configs 仅 1.json，12 个餐厅开关全 true（用户手动开过），按口径不动 → 实际改动 0 个账号，只写标记，重跑幂等。备份 core/data/account-configs.bak-20261230。验证 typecheck 绿 + 全量 920/920/0（基线 914）。 |
@@ -41,6 +39,7 @@ _空_
 | F-35 | RecallStudy 抛 1054111 有待缴学费时降级 settle 再继续（含学费钻石保护与阻塞态清理） | 玩法后端 | - | index.ts 落 1054111 降级结清+钻石保护+阻塞态（clearStudyTuitionBlock、快照 tuitionBlockedCount）、auto.ts 给阻塞跳过原因；新增 tests/restaurant-study-tuition.test.js 4 条用例全过。commit ed9f7583。全量 1004 pass / 3 fail（失败在通信协议车道未提交的 transport.ts）。scope 由 auto-social.ts 更正为 auto.ts + 该测试文件，crossLane=true。 |
 | F-36 | 极速偷师优先主菜：compareStudyCandidate 加 preferMain，priorityCapReached 追加 main 条件 | 玩法后端 | - | 提交 9c4c457f；typecheck/build/eslint 绿，core 1000/1000/0 |
 | F-37 | 爆单计划空领判定：groupLocked/claimedAllAvailable 修正 canClaim，负载高时 defer | 玩法后端 | - | worker.ts 餐厅巡查改 background 班次 + 网关空闲闸门（定时巡查让路、偷学准点唤醒不让），auto.ts 让路不计失败并整轮收尾；新增 tests/restaurant-auto-yield.test.js 4 条用例全过。commit eec4f381。爆单计划 canClaim/空领回读本仓已在 actions.ts（a1f9c4f9），未改。全量 1012 pass / 0 fail。 |
+| F-48 | 宠物旅行结伴协议修复（TravelGrowthFundOperateRequest 逐字段核） | 通信协议 | - | 逐字段核对上游 adb12e79/e40a050a：proto(BuyGoodsReply / TravelReceivedInvite.state 注释 / PlaceItem field 5)与 utils/proto.ts 已同步，travel.ts 9 个改动点全部在位，且 field 5 比上游更严（8103b413：不猜默认 1，按邀请 state 回填否则拒绝）。结论=等价，无协议缺口；本次只清 4 处合并孤儿注释 32b27f63。tsc 绿，travel-protocol 58/58，全量 core 1012/1012/0。GrowthFundOperateRequest 上游未改，无字段风险。 |
 
 ## 车道分工
 

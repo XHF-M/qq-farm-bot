@@ -1092,10 +1092,10 @@
         "core/src/utils/proto.ts"
       ],
       "dependsOn": [],
-      "note": "依据上游 adb12e79 / e40a050a（travelpb.proto +14 / activity-center/travel.ts +280 / utils/proto.ts +1）。本仓 travel-carry.ts、travel-auto.ts 已在，协议侧不对。范围跨 proto 与 services/activity-center，需报跨车道。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null,
+      "note": "逐字段核对上游 adb12e79/e40a050a：proto(BuyGoodsReply / TravelReceivedInvite.state 注释 / PlaceItem field 5)与 utils/proto.ts 已同步，travel.ts 9 个改动点全部在位，且 field 5 比上游更严（8103b413：不猜默认 1，按邀请 state 回填否则拒绝）。结论=等价，无协议缺口；本次只清 4 处合并孤儿注释 32b27f63。tsc 绿，travel-protocol 58/58，全量 core 1012/1012/0。GrowthFundOperateRequest 上游未改，无字段风险。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
       "crossLane": [
         "backend-gameplay"
       ]
