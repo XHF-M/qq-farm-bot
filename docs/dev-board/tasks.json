@@ -1041,10 +1041,10 @@
         "web/src/components/"
       ],
       "dependsOn": [],
-      "note": "依据上游 6adeeb3b / 28ed21e7，上游另有 docs/ios-safari-mobile-fix.md 82 行清单。本仓 web/index.html 与 web/src/App.vue 内 safe-area|dvh|Safari 零命中。优先级最高（手机用户直接用不了、改动独立）。",
-      "status": "doing",
+      "note": "提交 ba7187ee（仅 web/）：viewport-fit=cover + 新增 utils/visual-viewport.ts 写 --vvh 到 html + .app-shell 改 fixed/inset 0 与 100vh→100dvh→var(--vvh) 三层回退 + body:has(.app-shell) 固定视口禁回弹 + 布局/侧栏/底部导航/弹窗安全区 + 新增 web/tests/ios-safari-viewport.test.mjs 6 条契约用例。验证：web typecheck 0 错、web test 154/154/0、web build 通过；CDP 按 iPhone 390x844 DPR3 实测 docScrollWidth=390 无横向溢出、--vvh=844px。未适用：本仓无 TopAccountMenu.vue，BaseSelect.vue 只是 NSelect 薄包装。真机待验三项：1) 地址栏收起/展开不出现整页拖动 2) 底部按钮不被 Safari 工具栏遮 3) 聚焦输入框键盘弹起时输入框不跑出屏幕。",
+      "status": "done",
       "startedAt": "2026-12-30",
-      "doneAt": null
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-46",
@@ -1075,10 +1075,10 @@
         "web/src/utils/runtime-log.ts"
       ],
       "dependsOn": [],
-      "note": "依据上游 6eade882。本仓 web/src/utils/runtime-log.ts 不存在；只新建映射表并替换调用点，别处只引用。与 F-34（后端模块标签）配套。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "note": "bfca8812：新建 web/src/utils/runtime-log.ts（RUNTIME_EVENT_LABELS 36 条英文事件中文名 + format/display/hasCjkText），RunLogPanel 的 facets 补选项与事件行都走该映射表，后端 facets 的英文 label 不再当下拉文字；web typecheck 0 错 / test 161/161 / build 通过",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-48",
