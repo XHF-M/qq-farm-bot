@@ -194,6 +194,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_auto_study_expose: false,
         /** 餐厅：偷学 — 自动派学（挑好友的菜去学，默认关） */
         restaurant_auto_study_dispatch: false,
+        /** 餐厅：偷学 — 极速偷师（跨好友择优 + 学完准点唤醒，默认关） */
+        restaurant_auto_study_fast: false,
         /** 餐厅：自动领餐厅成长任务（500001+ 那条链，只碰餐厅 id 段，默认开） */
         restaurant_auto_task_growth: true,
         /** 餐厅：自动领餐厅每日任务（600001–600003 三条，默认开） */
