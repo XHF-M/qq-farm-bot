@@ -80,7 +80,14 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
 - 注册：`gameplays/index.ts` 的 `gameplayModules` + `inferGameplayKey`；`ActivityCenter.vue` 加分支并跳过 `loadDetails`
   （餐厅自己拉数据）；`stores/activity-center.ts` 的 `ActivityTabKey` / `ActivityGameplayKey` 加 `restaurant`。
 
-## 5. 自动化（默认全关）
+## 5. 自动化（12 个巡查开关默认全关）
+
+> 口径（2026-12-30 F-01 核对）：巡查开关集合是 `core/src/services/restaurant/auto.ts:24-37` 的
+> `RESTAURANT_AUTOMATION_KEYS`（12 个），`isRestaurantAutomationEnabled` 是「任一为 true 即开」。
+> `restaurant_auto_task_growth` / `restaurant_auto_task_daily` 默认 **true**，但不在该集合里（走任务模块，不触发餐厅巡查）；
+> 另有 `restaurant_check_minutes`(10) / `restaurant_check_max_minutes`(20) / `restaurant_restock_threshold_percent`(0) 三个数值键。
+> `restaurant_auto_seat_customers` 原默认值为 `true`（`core/src/models/store/shared-state.ts:165-166`），与注释/本文档矛盾，
+> 会让每个账号默认就开餐厅巡查并上报 PlaceOrder；已裁定改为 `false`（注释「默认关」对）。
 
 `core/src/services/restaurant/auto.ts`，巡查间隔是随机区间（默认 10~20 分钟）、首跑 240 秒、步骤间 900ms：
 
@@ -98,6 +105,10 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
 
 - 偷学四开关默认全关：学费是真实支出、曝光是社交动作。只有开了偷学开关才会多读两个 RPC
   （`GetStudyDispatches` + `GetHostLearners`），由 `getRestaurantAutomationSnapshot({study:true})` 控制。
+- 自动领任务：`restaurant_auto_task_growth`（成长任务 500001+）与 `restaurant_auto_task_daily`（日常 600001–600003）
+  默认开，由任务模块（`core/src/services/task.ts`）读取，不属于巡查开关，不影响 `isRestaurantAutomationEnabled`。
+- 已知缺口（F-16）：餐厅每日分享礼包（`core/src/services/restaurant/share.ts`，`share_id=204`，固定奖 `80041:1`）
+  只有手动入口，没有自动化开关；牧场侧有自动流程可参照。未获用户确认前不开工。
 - 自动派学（`autoDispatchRestaurantStudy`）：目标来自好友模块缓存的已知 gid（`getEffectiveKnownQqFriendGids`），
   逐个问 `GetStudyCandidates`，挑「同菜系 → 熟练度空间最大」的菜派出；每轮最多试 3 个 host，
   失败的 host 记 30 分钟冷却，避免反复打无餐厅/无权限的好友。
