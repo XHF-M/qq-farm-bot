@@ -157,12 +157,13 @@
         "docs/dev-board/**"
       ],
       "crossLane": true,
-      "status": "todo",
+      "status": "doing",
       "owner": "质量医生",
       "dependsOn": [
         "C-05"
       ],
-      "note": "产物 docs/dev-board/triage-12.md，每条给归属车道"
+      "note": "产物 docs/dev-board/triage-12.md，每条给归属车道",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-04",
@@ -173,12 +174,13 @@
         "web/src/views/Dashboard.vue",
         "web/src/stores/status.ts"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "面板前端",
       "dependsOn": [
         "C-03"
       ],
-      "note": "Dashboard.vue 已重写为 1110 行，新增 utils/dashboard-countdown.ts 单调时钟倒计时槽 + stores/status.ts 的 statusReceivedAtMono；先确认当前改动就是要的效果再对齐 shots。"
+      "note": "Dashboard.vue 已重写为 1110 行，新增 utils/dashboard-countdown.ts 单调时钟倒计时槽 + stores/status.ts 的 statusReceivedAtMono；先确认当前改动就是要的效果再对齐 shots。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-03",
@@ -245,7 +247,7 @@
       "status": "doing",
       "owner": "面板后端",
       "dependsOn": [],
-      "note": "独占 data-provider.ts 与 types/config.ts；11 个 WIP 文件先补提交再改"
+      "note": "第1步已提交 f0edb9c0（11 文件，448+/20-）。第2步含路由级 authRequired；碰撞 qa 的 restaurant-queue.test.js:9（假 app post(url,fn) 只接第2参 → 中间件被当 handler，假 ctx 无 tokens/x-admin-token → 401，[writes,revision,calls]=[0,0,0]），已授权面板后端对 core/tests/restaurant-queue.test.js 做一次性临时编辑（补 tokens 集合 + x-admin-token header），单独一条 qa lane 提交，不撤中间件。"
     },
     {
       "id": "F-06",
