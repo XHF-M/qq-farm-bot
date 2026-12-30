@@ -5,31 +5,65 @@ export {};
  * 纯函数、不依赖 Express，便于单测；时区用服务端配置时区格式化（与账本切天一致）。
  */
 
-const { formatDateKeyInTimeZone } = require('../utils/utils');
 const { CONFIG } = require('../config/config');
+
+/**
+ * 表格软件会把以 = + - @ 开头的单元格当公式执行（CSV/Formula 注入）。
+ * 纯数字（含负数金额 -1200 / -12.5）不转义：它本来就不构成表达式，转义反而让
+ * Excel 把整列当文本、丢掉求和；但只要 - 后面还跟着别的字符（-1+1、-2+3+cmd|…），
+ * 一律加单引号顶成文本。
+ */
+const PURE_NUMBER = /^-?\d+(?:\.\d+)?$/;
 
 function csvCell(value: unknown): string {
     const text = value === null || value === undefined ? '' : String(value);
-    // 前导 = + @ 会被表格软件当公式执行，加单引号转义；含逗号/引号/换行时整体加引号
-    const safe = /^[=+@]/.test(text) ? `'${text}` : text;
+    // 前导 = + - @ 会被表格软件当公式执行，加单引号转义；含逗号/引号/换行时整体加引号
+    const safe = !PURE_NUMBER.test(text) && /^[=+\-@]/.test(text) ? `'${text}` : text;
     return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-/** 以指定 IANA 时区输出 `YYYY-MM-DD HH:mm:ss`。 */
-function formatDateTime(ts: number, timeZone: string): string {
-    const tz = String(timeZone || 'Asia/Shanghai');
+/**
+ * Intl.DateTimeFormat 构造一次要几十微秒，5 万行 × 每格新建是 8 秒级开销（F-63）。
+ * 按 timeZone 缓存实例（非法时区缓存 null，避免每行都抛一次 RangeError）。
+ */
+const dateTimeFormatByZone = new Map<string, Intl.DateTimeFormat | null>();
+
+function formatterForZone(timeZone: string): Intl.DateTimeFormat | null {
+    if (dateTimeFormatByZone.has(timeZone)) return dateTimeFormatByZone.get(timeZone) ?? null;
+    let formatter: Intl.DateTimeFormat | null = null;
     try {
-        const parts = new Intl.DateTimeFormat('en-GB', {
-            timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+        formatter = new Intl.DateTimeFormat('en-GB', {
+            timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
             hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-        }).formatToParts(new Date(Number(ts) || 0));
-        const map: Record<string, string> = {};
-        for (const part of parts) if (part.type !== 'literal') map[part.type] = part.value;
-        return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}:${map.second}`;
+        });
     } catch {
-        // 时区非法时退回到 dateKeyOf 的日期 + 本地时间，至少不丢行
-        try { return `${formatDateKeyInTimeZone(Number(ts) || 0, CONFIG.timeZone)}`; } catch { return ''; }
+        formatter = null;
     }
+    dateTimeFormatByZone.set(timeZone, formatter);
+    return formatter;
+}
+
+/** 测试用：看当前缓存了几个时区实例（只读，不改状态）。 */
+function __getDateTimeFormatCacheSize(): number {
+    return dateTimeFormatByZone.size;
+}
+
+/**
+ * 以指定 IANA 时区输出 `YYYY-MM-DD HH:mm:ss`。
+ * 时区非法时**降级到服务端配置时区（再不行用 UTC）继续输出完整日期时间**，
+ * 不再只吐一个日期——列格式固定，下游按列切片才不会错位。
+ */
+function formatDateTime(ts: number, timeZone: string): string {
+    const ms = Number(ts) || 0;
+    const formatter = formatterForZone(String(timeZone || 'Asia/Shanghai'))
+        || formatterForZone(String(CONFIG.timeZone || 'Asia/Shanghai'))
+        || formatterForZone('UTC');
+    if (!formatter) return '';
+    const map: Record<string, string> = {};
+    for (const part of formatter.formatToParts(new Date(ms))) {
+        if (part.type !== 'literal') map[part.type] = part.value;
+    }
+    return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}:${map.second}`;
 }
 
 const CURRENCY_NAMES: Record<string, string> = { gold: '金币', coupon: '点券', diamond: '钻石', goldBean: '金豆' };
@@ -104,4 +138,4 @@ function operationLedgerCsv(data: any, options: CsvOptions = {}): string {
     return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
-module.exports = { currencyLedgerCsv, operationLedgerCsv, formatDateTime, csvCell };
+module.exports = { currencyLedgerCsv, operationLedgerCsv, formatDateTime, csvCell, __getDateTimeFormatCacheSize };

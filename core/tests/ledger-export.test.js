@@ -7,10 +7,13 @@ const path = require('node:path');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-export-test-'));
 process.env.FARM_DATA_DIR = tmpDir;
 
-const { currencyLedgerCsv, operationLedgerCsv, formatDateTime, csvCell } = require('../dist/services/ledger-export');
+const {
+    currencyLedgerCsv, operationLedgerCsv, formatDateTime, csvCell, __getDateTimeFormatCacheSize,
+} = require('../dist/services/ledger-export');
 const { observeBalance, readLedger, resetLedgerWritersForTest } = require('../dist/services/currency-ledger');
 const { appendEntry } = require('../dist/services/ledger-store');
 const { readFarmLedger, readRanchLedger } = require('../dist/services/operation-ledger');
+const { CONFIG } = require('../dist/config/config');
 
 const ACCOUNT = 'export-test';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -32,6 +35,56 @@ test('formatDateTime 按指定时区输出，跨日界线正确', () => {
     const ts = Date.parse('2026-12-27T16:30:05Z');
     assert.equal(formatDateTime(ts, 'Asia/Shanghai'), '2026-12-28 00:30:05');
     assert.equal(formatDateTime(ts, 'UTC'), '2026-12-27 16:30:05');
+});
+
+// F-63：质量医生在 F-57 回归里报的三处缺陷。
+test('csvCell：- 开头的表达式也转义，但纯负数金额保持数值（F-63 缺陷①）', () => {
+    assert.equal(csvCell('-1+1'), "'-1+1");
+    assert.equal(csvCell('-cmd'), "'-cmd");
+    assert.equal(csvCell('-'), "'-");
+    assert.equal(csvCell('-1200元'), "'-1200元");
+    // 纯数字（负金额 / 负小数）不转义：加了单引号 Excel 会把整列当文本，求和全变 0
+    assert.equal(csvCell('-1200'), '-1200');
+    assert.equal(csvCell(-12.5), '-12.5');
+    assert.equal(csvCell('-0'), '-0');
+    assert.equal(csvCell(-0), '0', 'String(-0) 就是 0');
+    // 原有口径不变
+    assert.equal(csvCell('=SUM(A1)'), "'=SUM(A1)");
+    assert.equal(csvCell('+1'), "'+1");
+    assert.equal(csvCell('@cmd'), "'@cmd");
+    assert.equal(csvCell('1-1'), '1-1');
+});
+
+test('formatDateTime：非法时区降级到配置时区，仍输出完整「日期 时间」（F-63 缺陷③）', () => {
+    const ts = Date.parse('2026-12-27T16:30:05Z');
+    const bad = formatDateTime(ts, 'Not/AZone');
+    assert.match(bad, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, '非法时区不能只吐日期');
+    assert.equal(bad, formatDateTime(ts, CONFIG.timeZone), '降级目标是服务端配置时区');
+    // 空/缺省时区沿用 Asia/Shanghai
+    assert.equal(formatDateTime(ts, ''), '2026-12-28 00:30:05');
+    // 时间戳垃圾值按 0 处理，不抛错
+    assert.equal(formatDateTime('abc', 'UTC'), '1970-01-01 00:00:00');
+});
+
+test('formatDateTime：按 timeZone 缓存 Intl.DateTimeFormat（F-63 缺陷②，5 万行不再 8 秒）', () => {
+    const ts = Date.parse('2026-12-28T01:02:03Z');
+    const base = __getDateTimeFormatCacheSize();
+    for (let i = 0; i < 200; i++) formatDateTime(ts + i * 1000, 'Europe/London');
+    const afterFirst = __getDateTimeFormatCacheSize();
+    assert.equal(afterFirst, base + 1, '200 行同区只建 1 个实例');
+    for (let i = 0; i < 200; i++) formatDateTime(ts + i * 1000, 'Europe/London');
+    assert.equal(__getDateTimeFormatCacheSize(), afterFirst, '再跑一遍不新建实例');
+    // 非法时区缓存 null，不会每行抛一次 RangeError
+    for (let i = 0; i < 10; i++) formatDateTime(ts, 'Bad/Zone');
+    assert.equal(__getDateTimeFormatCacheSize(), afterFirst + 1);
+
+    // 顺带锁一下吞吐：5 万行 × 2 列时间格式化远低于 1 秒（缓存前是 8 秒级）
+    const started = process.hrtime.bigint();
+    let out = '';
+    for (let i = 0; i < 100000; i++) out = formatDateTime(ts + i * 1000, 'Asia/Shanghai');
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.equal(out.length, 19);
+    assert.ok(ms < 3000, `10 万次格式化应远低于 3 秒，实测 ${ms.toFixed(1)}ms`);
 });
 
 test('货币流水 CSV：带 BOM、表头、经营/未归因分组，导出全部页（不受单页 limit 限制）', () => {

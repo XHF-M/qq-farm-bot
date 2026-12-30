@@ -87,10 +87,14 @@ test('操作流水导出同样在 100 页处停止', () => {
     assert.match(res.buffer, /^\uFEFF时间,动作,明细,经验,金币收入,金币支出,标签\r\n$/);
 });
 
-test('CSV 公式注入：= / + / @ 加单引号，- 开头仍未转义（已报缺陷，修好后本断言要改）', () => {
+test('CSV 公式注入：= / + / - / @ 开头加单引号（F-63 已修，- 号也覆盖）', () => {
     assert.equal(csvCell('=SUM(A1)'), "'=SUM(A1)");
     assert.equal(csvCell('+1+1'), "'+1+1");
     assert.equal(csvCell('@cmd'), "'@cmd");
-    // 现状：正则只有 /^[=+@]/，漏了 '-'。'-1+1' 在表格软件里同样会被当公式执行。
-    assert.equal(csvCell('-1+1'), '-1+1');
+    // F-63：老正则只有 /^[=+@]/，漏了 '-'，'-1+1' 在表格软件里会被当公式执行。
+    assert.equal(csvCell('-1+1'), "'-1+1");
+    assert.equal(csvCell("-2+3+cmd|' /C calc'!A0,x"), `"'-2+3+cmd|' /C calc'!A0,x"`);
+    // 纯负数金额保持数值形态（不加单引号，否则整列变文本、丢求和）
+    assert.equal(csvCell(-1200), '-1200');
+    assert.equal(csvCell('-12.5'), '-12.5');
 });
