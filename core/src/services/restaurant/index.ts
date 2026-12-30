@@ -6,6 +6,7 @@ const { createRestaurantActions } = require('./actions');
 const { getDataFile } = require('../../config/runtime-paths');
 const { readJsonFile, writeJsonFileAtomic } = require('../json-db');
 const { TRIAL_ROUND_LIMIT, maxTrialsFor, learnRequiredCount, ingredientCombinations, combinationKey } = require('./trial-probe');
+const { attachFurnitureGeometry } = require('./furniture-geometry');
 const {
     restaurantRestockThresholdPercent,
     dishSlotFillPercent,
@@ -1311,14 +1312,15 @@ function createRestaurantService(deps: any) {
                 const skinId = str(instance?.skin?.skin_id);
                 const meta = furnitureById.get(furnitureId) || null;
                 if (!aggregated.has(furnitureId)) {
-                    aggregated.set(furnitureId, {
+                    // 占格/朝向几何（F-52）：背包格子也要能画占地，按家具 id 索引。
+                    aggregated.set(furnitureId, attachFurnitureGeometry({
                         furnitureId,
                         furnitureType: meta?.furnitureType || '',
                         name: meta?.furnitureType || `家具 #${furnitureId}`,
                         score: Number(meta?.score) || 0,
                         count: 0,
                         skins: [] as any[],
-                    });
+                    }));
                 }
                 const row = aggregated.get(furnitureId);
                 row.count += 1;
@@ -1368,7 +1370,9 @@ function createRestaurantService(deps: any) {
             zones: catalog.zones,
             // 图鉴要「显示得全」：每件家具把皮肤表里的全部皮肤一起带出去（原 defaultSkins 只有 1~5 个），
             // 前端用 furnitureIconUrl(skinId) 逐个取图。
-            furniture: catalog.furniture.map((item: any) => ({
+            // 占格与朝向几何（F-52）：装修房间的可视化要按 grid 画占地，数据来自
+            // gameConfig/restaurant/RestaurantFurniture.json（72 条），见 ./furniture-geometry.ts。
+            furniture: catalog.furniture.map((item: any) => attachFurnitureGeometry({
                 ...item,
                 skins: (skinsByFurnitureId.get(String(item.id)) || []).map((skin: any) => ({
                     skinId: String(skin.skinId),
