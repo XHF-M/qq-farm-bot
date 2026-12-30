@@ -2138,8 +2138,71 @@ function confirmTrial() {
   trialTarget.value = null
   void operateAction('trial', { dishId: target.dishId, ingredientIds: trialSelected.value }, '试做完成')
 }
+// 揭示配方结果：服务端 RevealRecipeReply 带了 ingredient_ids / costs，
+// GetAllRecipeProgress 的 trial_progress.ingredient_ids 也会把已揭示食材带回，所以不必只靠会话内存。
+interface RevealResult {
+  dishId: string
+  dishName: string
+  ingredients: RecipeIngredient[]
+  costs: Reward[]
+  notice: string
+}
+/** 本次会话兜底：服务端某次没回填 trial_progress.ingredient_ids 时，至少当前会话还看得到清单。 */
+const revealedRecipes = ref<Record<string, RevealResult>>({})
+const revealTarget = ref<RevealResult | null>(null)
+/** 正在等揭示回包的菜（按钮转圈用），按 dishId 记。 */
+const revealingDishId = ref('')
+
+function isRecipeRevealed(recipe: RecipeRow): boolean {
+  return Boolean(recipe.trial?.ingredients?.length || revealedRecipes.value[String(recipe.dishId)])
+}
+
+/** 打开已揭示配方的弹窗：优先服务端回填的 trial.ingredients，其次本次会话缓存。 */
+function openRevealedRecipe(recipe: RecipeRow) {
+  const cached = revealedRecipes.value[String(recipe.dishId)]
+  const ingredients = recipe.trial?.ingredients?.length ? recipe.trial.ingredients : (cached?.ingredients || [])
+  revealTarget.value = {
+    dishId: String(recipe.dishId),
+    dishName: recipe.name || String(recipe.dishId),
+    ingredients,
+    costs: cached?.costs || [],
+    notice: cached?.notice || '',
+  }
+}
+
 async function revealRecipe(recipe: RecipeRow) {
-  await operateAction('revealRecipe', { dishId: recipe.dishId }, '已揭示配方')
+  const dishId = String(recipe.dishId)
+  if (!dishId || busy.value || revealingDishId.value) return
+  // 已揭示过就直接看结果，不重复打协议（避免再次扣消耗）
+  if (isRecipeRevealed(recipe)) {
+    openRevealedRecipe(recipe)
+    return
+  }
+  revealingDishId.value = dishId
+  let data: any = null
+  try {
+    data = await operateAction('revealRecipe', { dishId }, '已揭示配方')
+  }
+  finally {
+    revealingDishId.value = ''
+  }
+  if (!data) return
+  const ingredients: RecipeIngredient[] = Array.isArray(data.ingredients) ? data.ingredients : []
+  const costs: Reward[] = Array.isArray(data.costs) ? data.costs : []
+  const result: RevealResult = {
+    dishId,
+    dishName: recipe.name || dishId,
+    ingredients,
+    costs,
+    notice: data.notice || '',
+  }
+  revealedRecipes.value = { ...revealedRecipes.value, [dishId]: result }
+  // 回填到本地行：「配料 N 种」立即生效
+  recipe.trial = recipe.trial
+    ? { ...recipe.trial, ingredients }
+    : { failCount: 0, canReveal: true, ingredients }
+  if (ingredients.length || costs.length) revealTarget.value = result
+  else toast.info('服务端没有返回配方食材')
 }
 function clearRecipeRedDot() {
   const ids = (recipes.value?.groups || [])
@@ -3726,13 +3789,14 @@ onMounted(() => { void load() })
                             试做
                           </button>
                           <button
-                            v-if="recipe.trial?.canReveal"
+                            v-if="recipe.trial?.canReveal || isRecipeRevealed(recipe)"
                             type="button"
-                            class="btn btn--sm btn--primary"
-                            :disabled="busy"
+                            class="btn btn--sm"
+                            :class="{ 'btn--primary': recipe.trial?.canReveal && !isRecipeRevealed(recipe) }"
+                            :disabled="busy || revealingDishId === recipe.dishId"
                             @click="revealRecipe(recipe)"
                           >
-                            查看配方
+                            {{ revealingDishId === recipe.dishId ? '揭示中…' : (isRecipeRevealed(recipe) ? '已揭示 · 查看' : '查看配方') }}
                           </button>
                         </div>
                       </td>
@@ -3798,6 +3862,43 @@ onMounted(() => { void load() })
                 <div class="rest-modal__foot">
                   <button type="button" class="btn" @click="trialTarget = null">取消</button>
                   <button type="button" class="btn btn--primary" :disabled="busy || !trialSelected.length" @click="confirmTrial">提交试做</button>
+                </div>
+              </div>
+            </div>
+          </Teleport>
+
+          <!-- 配方揭示结果：食材清单 + 本次消耗 -->
+          <Teleport to="body">
+            <div v-if="revealTarget" class="rest-modal" role="dialog" aria-label="已揭示配方" @click.self="revealTarget = null">
+              <div class="rest-modal__panel">
+                <div class="rest-modal__head">
+                  <h3>配方 · {{ revealTarget.dishName }}</h3>
+                  <button type="button" class="rest-modal__close" aria-label="关闭" @click="revealTarget = null">×</button>
+                </div>
+                <div class="rest-modal__body">
+                  <p class="rest-modal__note">这道菜需要的食材（共 {{ revealTarget.ingredients.length }} 种）：</p>
+                  <div v-if="revealTarget.ingredients.length" class="rest-ing-grid">
+                    <span
+                      v-for="item in revealTarget.ingredients"
+                      :key="item.ingredientId"
+                      class="rs-pill is-line"
+                    >
+                      {{ item.name || `#${item.ingredientId}` }}
+                    </span>
+                  </div>
+                  <p v-else class="rest-modal__note">服务端没有返回食材清单。</p>
+                  <div v-if="revealTarget.costs.length" class="rest-modal__row">
+                    <span>本次消耗</span>
+                    <b>
+                      <template v-for="(item, idx) in revealTarget.costs" :key="item.id">
+                        <template v-if="idx">、</template>{{ item.name || item.id }}×{{ item.count }}
+                      </template>
+                    </b>
+                  </div>
+                  <p v-if="revealTarget.notice" class="rest-modal__note">{{ revealTarget.notice }}</p>
+                </div>
+                <div class="rest-modal__foot">
+                  <button type="button" class="btn btn--primary" @click="revealTarget = null">知道了</button>
                 </div>
               </div>
             </div>
