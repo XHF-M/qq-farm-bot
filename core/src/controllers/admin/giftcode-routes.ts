@@ -17,7 +17,7 @@ export {};
  *     本地拦掉只会让用户以为功能坏了。
  */
 
-const { createAuthRequired, getAccId, handleApiError } = require('./middleware');
+const { createAuthRequired, getAccId, handleApiError, sendApiErrorCode } = require('./middleware');
 
 const MAX_ACCOUNTS_PER_REQUEST = 20;
 const ACCOUNT_GAP_MS = 400;
@@ -45,12 +45,12 @@ function mountGiftCodeRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/giftcode/redeem', authRequired, async (req: Request, res: Response) => {
         try {
             const code = String(req.body?.code ?? '').trim();
-            if (!code) return res.status(400).json({ ok: false, error: '请输入口令码' });
+            if (!code) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '请输入口令码');
 
             const accountIds = normalizeAccountIds(req.body?.accountIds, getAccId(ctx, req));
-            if (accountIds.length === 0) return res.status(400).json({ ok: false, error: '请选择要兑换的账号' });
+            if (accountIds.length === 0) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '请选择要兑换的账号');
             if (accountIds.length > MAX_ACCOUNTS_PER_REQUEST) {
-                return res.status(400).json({ ok: false, error: `一次最多兑换 ${MAX_ACCOUNTS_PER_REQUEST} 个账号` });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', `一次最多兑换 ${MAX_ACCOUNTS_PER_REQUEST} 个账号`);
             }
 
             const results: any[] = [];
