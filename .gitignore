@@ -84,3 +84,6 @@ __pycache__/
 /.prebuilt-local/
 /.tmp-up/
 /dist/
+
+# 本地预览产物（.miora 画布导出的 png/jpg/upstream 缓存，不入库）
+/.preview/
