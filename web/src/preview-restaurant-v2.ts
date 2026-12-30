@@ -440,6 +440,7 @@ const SETTINGS_AUTOMATION = {
   restaurant_auto_study_tuition: false,
   restaurant_auto_study_expose: false,
   restaurant_auto_study_dispatch: false,
+  restaurant_auto_study_fast: false,
   restaurant_auto_task_growth: true,
   restaurant_auto_task_daily: true,
   restaurant_check_minutes: 10,

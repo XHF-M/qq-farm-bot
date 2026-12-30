@@ -41,6 +41,7 @@ const STUDY_SWITCHES: Array<[string, string]> = [
   ['restaurant_auto_study_tuition', '自动交学费（落账 pending 学分）'],
   ['restaurant_auto_study_expose', '自动曝光偷学者'],
   ['restaurant_auto_study_dispatch', '自动派学（挑好友的菜去学）'],
+  ['restaurant_auto_study_fast', '极速偷师（跨好友择优 + 学完准点唤醒）'],
 ]
 
 const CHECK_MIN_KEY = 'restaurant_check_minutes'

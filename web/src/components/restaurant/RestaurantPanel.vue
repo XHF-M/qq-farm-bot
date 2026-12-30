@@ -806,6 +806,8 @@ const RESTAURANT_AUTOMATION_SWITCH_KEYS = [
   'restaurant_auto_study_tuition',
   'restaurant_auto_study_expose',
   'restaurant_auto_study_dispatch',
+  // 极速偷师：跨好友择优 + 学完准点唤醒，单靠它不发包（要同时开自动派学）
+  'restaurant_auto_study_fast',
   // 任务（餐厅自己的场景 global_scene_id=3）：成长链 500001+ / 每日 600001+，默认开
   'restaurant_auto_task_growth',
   'restaurant_auto_task_daily',
@@ -941,6 +943,7 @@ const AUTO_SWITCH_GROUPS: Array<{
       { key: 'restaurant_auto_study_tuition', label: '自动交学费', hint: '待交学费数量大于 0' },
       { key: 'restaurant_auto_study_expose', label: '自动曝光', hint: '对方学习进度达到曝光阈值' },
       { key: 'restaurant_auto_study_dispatch', label: '自动派学', hint: '当前没有进行中的派遣，且好友列表有可学菜' },
+      { key: 'restaurant_auto_study_fast', label: '极速偷师', hint: '跨好友择优 + 学完准点唤醒；需同时打开自动派学' },
     ],
   },
   {

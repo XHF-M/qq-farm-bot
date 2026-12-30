@@ -192,6 +192,8 @@ export interface AutomationConfig {
   restaurant_auto_study_expose?: boolean
   /** 餐厅偷学：自动派学（挑已知好友的菜去学，会花学费） */
   restaurant_auto_study_dispatch?: boolean
+  /** 餐厅偷学：极速偷师（跨好友择优 + 学完准点唤醒；需同时打开自动派学） */
+  restaurant_auto_study_fast?: boolean
   /** 餐厅：巡查间隔下限（分钟，1–60），与上限组成每轮随机区间 */
   restaurant_check_minutes?: number
   /** 餐厅：巡查间隔上限（分钟，1–60）；等于下限即固定间隔 */
