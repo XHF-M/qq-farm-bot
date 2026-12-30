@@ -341,7 +341,7 @@
       "dependsOn": [
         "F-27"
       ],
-      "note": "代码层结论已交主控：翻倍链路存在且餐厅已被覆盖（task.ts:373 getRestaurantTaskSnapshot 已扫 sceneId=3，task.ts:401 claimRestaurantTasks 复用同一 doClaim，task.ts:542-545 shareMultiple>1 时发 do_shared；ranch/actions.ts:522 的 reportShare 是牧场自己的分享记账，非翻倍前置）。不新增代码。唯一待补证据已经到位：用户 14:02 说已用 Reqable 抓完包（C:/Users/Administrator/AppData/Roaming/Reqable/capture，2460 个 .reqable、约 145MB，含真实游戏 websocket：Gamepb 66 个 service，其中 RestaurantStudyService 8、RestaurantStaffService 68、RestaurantRecipeService 24、TaskService 30、ShareService 36、CloseFriendService 18、ActivityBodyGrowthFund 16）。由 F-27 解析出真机回包后，本条即可判定 share_multiple 是否 >1（决定餐厅成长任务翻倍是否真的存在）。",
+      "note": "代码层结论已交主控：翻倍链路存在且餐厅已被覆盖（task.ts:373 getRestaurantTaskSnapshot 已扫 sceneId=3，task.ts:401 claimRestaurantTasks 复用同一 doClaim，task.ts:542-545 shareMultiple>1 时发 do_shared；ranch/actions.ts:522 的 reportShare 是牧场自己的分享记账，非翻倍前置）。不新增代码。唯一待补证据已经到位：用户 14:02 说已用 Reqable 抓完包（C:/Users/Administrator/AppData/Roaming/Reqable/capture，2460 个 .reqable、约 145MB，含真实游戏 websocket：Gamepb 66 个 service，其中 RestaurantStudyService 8、RestaurantStaffService 68、RestaurantRecipeService 24、TaskService 30、ShareService 36、CloseFriendService 18、ActivityBodyGrowthFund 16）。由 F-27 已解出真机证据（tools/capture-20261230/README.md §①）：成长链 500074 share_multiple=2，先 ReportShare{201,params:[taskId],3003} 再 do_shared 领取，奖励正好 ×2；我们缺 share_id=201 上报，已另立 F-29 承接实现，F-09 的『无需新增代码』判定作废，F-09 保持 done 作为排查记录。",
       "startedAt": "2026-12-30",
       "doneAt": "2026-12-30"
     },
@@ -477,7 +477,7 @@
       "status": "blocked",
       "owner": "玩法后端",
       "dependsOn": [],
-      "note": "F-01 核对发现缺口：core/src/services/restaurant/share.ts 只有手动入口（share_id=204，固定奖 80041:1 餐厅外卖×1），无自动化开关；牧场侧有每日自动分享流程可参照。状态 blocked=待用户确认是否要做，确认后 claim 开工。"
+      "note": "F-01 核对发现缺口：core/src/services/restaurant/share.ts 只有手动入口（share_id=204，固定奖 80041:1 餐厅外卖×1），无自动化开关；牧场侧有每日自动分享流程可参照。状态 blocked=待用户确认是否要做，确认后 claim 开工。 【F-27 补充】真机 ReportShare{share_id:204, doc_id:3005}，而 core/src/services/restaurant/share.ts:20 默认 DEFAULT_DOC_ID=3001；204 回包是全量 share_infos 快照（204/1/102/28 四条），不是单条增量。若要做，doc_id 改 3005 且 ReportShare 回包按 F-30 的 map 修正后解析。"
     },
     {
       "id": "F-17",
@@ -653,14 +653,15 @@
       "type": "chore",
       "lane": "proto-net",
       "owner": "通信协议",
-      "status": "doing",
+      "status": "done",
       "title": "解析 2026-12-30 Reqable 真机抓包：TaskInfo(场景3)/偷学四件套/雇员候选/送花/成长基金礼包",
       "scope": [
         "tools/"
       ],
       "dependsOn": [],
-      "note": "用户 14:02 已用 Reqable 完成抓包，目录 C:/Users/Administrator/AppData/Roaming/Reqable/capture（2460 个 .reqable 文件，约 145MB）。格式：websocket 帧文件与按消息拆分的 req/res body 文件混放；帧头已见 `00000001` + 4B 时间戳 + 4B 长度 + 1B 长度 + 负载，负载为 gamepb RPC（service/method/加密体）。已验证内含真实游戏流量：66 个 gamepb service，重点 RestaurantStudyService / RestaurantStaffService / RestaurantRecipeService / TaskService / ShareService / CloseFriendService / ActivityBodyGrowthFund。产出要求（写进 tools/capture-20261230/，禁止提交抓包原文件、禁止把 token/gid/昵称等账号标识写进仓库）：① TaskInfo(global_scene_id=3) 回包逐字段，尤其 share_multiple 实测值 → 解 F-09 的翻倍判定；② 偷学四件套（StudyCandidates/DispatchStudy/GetRestaurantStudy/PayStudyTuition/RecallStudy）请求与回包字段、pending_proficiency 取值实例，供 F-17 复核 payable 口径；③ GrowthFundPendingGift 里 gift_id 的 wire type 实测（佐证 F-18 的 int64→string）；④ GetStaffCandidates 回包 5 条原始字段，佐证 F-10 的字段映射；⑤ CloseFriendService 里是否存在送花接口与亲密度余量字段（F-24 前置）；⑥ ShareService 里 share_id=204 的请求/回包与奖励实例（F-16 前置）。解析脚本放 tools/decode-reqable-capture.mjs（Node 22 跑，pnpm -C core 的 protobufjs 可 require core 侧依赖），把 .reqable 转成 .bin 帧后可直接复用 tools/decode-latest-protocols.js 的解码路径。",
-      "startedAt": "2026-12-30"
+      "note": "六项交付写进 tools/capture-20261230/README.md（+evidence.jsonl 106 帧 / rpc-index.txt 全量 998 帧索引），解析脚本 tools/decode-reqable-capture.mjs。① TaskInfo(场景3)：回包外层是 task_info，每日 600001-3 已领，成长链仅 500074 share_multiple=2，同会话 do_shared=true 实发奖励恰好×2，且真机先发 ReportShare{share_id:201,params:[taskId],doc_id:3003} 再 claim。② 偷学只有 GetStudyDispatches/GetHostLearners/RecallStudy 三个 RPC 样本：state=2(DONE) 的 dispatch 37 pending_proficiency=4 是真机 pending 实例，真机用 RecallStudy(end_reason=2) 结算；learners 为空，payable_tuition 无实例。③ 负结果：4 个 growth_fund 的 pending_gifts 全空、field 12 一次未出现，gift_id wire type 本抓包无法佐证（反证：改回 int64 同样整包成功）。④ 雇员候选 NPC(source=1,有 cfg_id) 与真人(source=2,有 gid/shop/end_at/employer_shop) 字段集合不同，hire_sec 恒 21600/43200/86400，wage 2970 与 ×1.1/×1.3。⑤ CloseFriendService 无送花接口，亲密度余量在 intimacy/intimacy_next（700+370=1070 证实）。⑥ sharepb 的 ReportShare 定义错、ranchpb 版才对；真机 ReportShare{204,doc_id=3005}（代码默认 3001），任务翻倍分享为 {201,params:[taskId],3003}。抓包原文件未入库，gid/昵称/头像已打码。typecheck 通过，core test 914/914 通过。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-28",
@@ -676,6 +677,36 @@
         "F-18"
       ],
       "note": "照搬上游 d3dfc1c7 的 core/tests/restaurant-protocol.test.js 同款：用最小构造体（field1 为 string gift_id，带上 5/6/7/8/9 全字段）解 ActivityBodyGrowthFund，断言 level=8、pending_gifts.length=1、gift_id 是 string、confirm_deadline_at=1798650000、state=1；反向用临时 int64 schema 断言仍抛 invalid wire type。只写 core/tests/，不改 proto。"
+    },
+    {
+      "id": "F-29",
+      "type": "bug",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "status": "todo",
+      "title": "成长任务分享翻倍：ClaimTaskReward 前补 ReportShare(share_id=201, params:[taskId], doc_id=3003)",
+      "scope": [
+        "core/src/services/task.ts"
+      ],
+      "dependsOn": [],
+      "note": "F-27 真机包证据（tools/capture-20261230/README.md §①）：TaskInfo(global_scene_id=3) 里成长链任务 500074 的 share_multiple=2，同会话帧 #513 先发 ReportShare{share_id:201, params:['500074'], doc_id:3003}，帧 #521 才 ClaimTaskReward{id:500074, do_shared:true}，回包 80041:2 / 1034:25200 / 1036:40 / 1104:31740 恰好是 rewards 的 2 倍；500075/500076 用 do_shared:false 只有 1 倍。我们 core/src/services/task.ts:49-56 只置 do_shared、没发这条 share_id=201 上报（餐厅/任务分享 201 与每日分享 204 是两条不同分享，params 里的任务 ID 是服务端认定哪条任务分享的依据）。改法：授予 do_shared 之前先按 share_id=201、params=[String(taskId)]、doc_id=3003 发 ReportShare，失败要明确降级（不阻断领取，但要打日志/标失败原因），成功才 do_shared。F-09 原判定「不新增代码」作废，本条承接。验证：core typecheck、test 不低于基线，提交路径限定 `-- core/src/services/task.ts`。",
+      "startedAt": "2026-12-30"
+    },
+    {
+      "id": "F-30",
+      "type": "bug",
+      "lane": "proto-net",
+      "owner": "通信协议",
+      "status": "todo",
+      "title": "sharepb.proto 的 ReportShare 定义错：请求缺 params/channel，回包 map<int64,ShareInfo> 误写 bytes result=1",
+      "scope": [
+        "core/src/proto/sharepb.proto"
+      ],
+      "dependsOn": [
+        "F-27"
+      ],
+      "note": "F-27 解析时发现的同一车道缺陷：core/src/proto/sharepb.proto 的 ReportShareRequest/ReportShareReply 与真机包不符——请求缺 params(2)/channel(3)，回包把 map<int64,ShareInfo> 误写成 bytes result=1（protobufjs 只保留最后一条 share_info，另外三条静默丢掉，真机 204 回包是全量 share_infos 快照 204/1/102/28 四条）。对照 core/src/proto/ranchpb.proto 里的同名定义（那边是对的）与 tools/capture-20261230/ 的 204 实测，把 sharepb 修正并对齐消费方。注意：ShareService 的回包结构改动会影响所有消费 ReportShareReply.result 的代码（core/src/services/restaurant/share.ts、close-friend 等），需要 grep 全仓消费点；只改 proto 文件与必要消费点由通信协议做，跨车道消费点列清单交给对应 owner。",
+      "startedAt": "2026-12-30"
     }
   ]
 }
