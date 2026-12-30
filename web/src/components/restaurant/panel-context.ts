@@ -18,6 +18,7 @@ import type {
   RecipeRow,
   RevealResult,
   RestaurantActivityDto,
+  RestaurantStaffDto,
   RestaurantRecipesDto,
   RestaurantStudyDto,
   RestaurantTab,
@@ -139,6 +140,18 @@ export interface RestaurantPanelContext {
   revealTarget: Ref<RevealResult | null>
   revealingDishId: Ref<string>
   isRecipeRevealed: (recipe: RecipeRow) => boolean
+  // ---- 雇员分区 ----
+  staff: Ref<RestaurantStaffDto | null>
+  hireTarget: Ref<RestaurantStaffDto['candidates'][number] | null>
+  openHire: (candidate: RestaurantStaffDto['candidates'][number]) => void
+  confirmHire: () => void
+  candidateJobLabel: (candidate: RestaurantStaffDto['candidates'][number]) => string
+  candidateTierLabel: (candidate: RestaurantStaffDto['candidates'][number]) => string
+  candidateRowKey: (candidate: RestaurantStaffDto['candidates'][number]) => string
+  hireCostText: (cost: { itemId: string, count: string } | null | undefined) => string
+  endAtText: (value: string | number | null | undefined) => string
+  avatarOk: (url: string) => boolean
+  markAvatarBroken: (url: string) => void
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string
