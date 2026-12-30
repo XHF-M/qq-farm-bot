@@ -225,7 +225,7 @@ test('snow wish routes expose the manual actions and worker plumbing exists', ()
     const worker = read('src/core/worker.ts');
     assert.match(worker, /case 'operateSnowWishActivity'/);
     assert.match(worker, /startSnowWishTimer\(\);/);
-    assert.match(worker, /runExclusiveAutomationTask\('snow_wish'/);
+    assert.match(worker, /queuePeriodicCheck\('snow_wish', runSnowWishTick\)/);
     // 有福同享在自动化里通过 share-reward-activity 读写 2026122204
     assert.match(worker, /share-reward-activity/);
     assert.match(worker, /'2026122204'/);
