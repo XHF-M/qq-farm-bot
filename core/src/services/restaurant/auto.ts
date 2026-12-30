@@ -1,0 +1,340 @@
+export {};
+
+/**
+ * 餐厅自动任务（常驻玩法，2026-12-28 上线）。
+ *
+ * 一轮做五件事，彼此独立、失败不重试；每个动作执行前先用快照判断「有没有必要」，
+ * 没必要就记一条跳过日志（同一天同一动作只记一次），不发无意义的 RPC：
+ *   1. 领离线收益（OfflineSettlement 靠 ProcessOrders 入账，所以它是结算的副产物）
+ *   2. 结算到点订单（ProcessOrders 是唯一真正落金币/经验的入口）
+ *   3. 全部补货（RestockDish all=true）—— 所有已上架槽位都满仓就跳过
+ *   4. 清垃圾（CleanTrash，拿奖励）
+ *   5. 领工资（ClaimWage，employment_ids 空表示领全部可领）—— 没有可领工资就跳过
+ *
+ * 巡查间隔是随机区间：每轮结束在 [restaurant_check_minutes, restaurant_check_max_minutes]
+ * 内随机取下一次间隔（分钟），由 worker.ts 的定时器重排实现，见 config/restaurant-automation.ts。
+ *
+ * 全部开关默认关闭：餐厅是真实经济玩法，金币/经验/工资都进账号资产，让用户自己开。
+ */
+const {
+    restaurantCheckIntervalMinutes,
+    restaurantCheckIntervalMs,
+} = require('../../config/restaurant-automation');
+
+const RESTAURANT_AUTOMATION_KEYS = [
+    'restaurant_auto_claim_offline',
+    'restaurant_auto_seat_customers',
+    'restaurant_auto_process_orders',
+    'restaurant_auto_restock',
+    'restaurant_auto_clean_trash',
+    'restaurant_auto_claim_wage',
+    'restaurant_auto_research',
+    'restaurant_auto_list_dish',
+    'restaurant_auto_study_recall',
+    'restaurant_auto_study_tuition',
+    'restaurant_auto_study_expose',
+    'restaurant_auto_study_dispatch',
+] as const;
+
+/** 首跑延后 240 秒，避开登录后农场主循环与其它活动首轮同步。 */
+const RESTAURANT_FIRST_RUN_DELAY_MS = 240 * 1000;
+/** 步骤之间留间隔，避免同一连接连发多个 RPC 被服务端限流。 */
+const RESTAURANT_STEP_SPACER_MS = 900;
+
+function isRestaurantAutomationEnabled(automation: any = {}): boolean {
+    return RESTAURANT_AUTOMATION_KEYS.some(key => automation[key] === true);
+}
+
+function restaurantAutoConfigChanged(prev: any = {}, next: any = {}): boolean {
+    // 只认开关：改巡查区间由 startRestaurantTimer 重排定时器生效，不该顺带触发一次立即执行。
+    return RESTAURANT_AUTOMATION_KEYS.some(key => prev[key] !== next[key]);
+}
+
+/** 偷学类开关（都是真实经济/社交动作，默认全关）。注意这里用的是 run() 的 flags 键名，不是 settings 键名。 */
+const RESTAURANT_STUDY_FLAG_KEYS = ['studyRecall', 'studyTuition', 'studyExpose', 'studyDispatch'] as const;
+
+function createRestaurantAutomation(deps: {
+    getSnapshot: (options?: { study?: boolean, research?: boolean }) => Promise<any>;
+    placeOrders: (payload?: any) => Promise<any>;
+    processOrders: () => Promise<any>;
+    restockAll: () => Promise<any>;
+    cleanTrash: () => Promise<any>;
+    claimWage: () => Promise<any>;
+    claimOffline: () => Promise<any>;
+    /** 自动研发：快照里的可研发列表逐个开研（不满足条件会 skipped，不再发包；服务端要求先试配时自动揭示配方 + 试配）。 */
+    researchDish?: (dishId: string) => Promise<any>;
+    /** 自动上架：把已学会但未上架的菜摆到同类型槽位（空槽优先，否则只替换更弱的菜）。 */
+    listDish?: (dishId?: string) => Promise<any>;
+    recallStudy?: (dispatchId: string) => Promise<any>;
+    payStudyTuition?: (dispatchId: string) => Promise<any>;
+    exposeLearner?: (hostGid: string, learnerGid: string, dispatchId: string) => Promise<any>;
+    dispatchStudy?: () => Promise<any>;
+    log: (module: string, message: string, meta?: any) => void;
+    sleep?: (ms: number) => Promise<void>;
+}) {
+    const {
+        getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, placeOrders, processOrders,
+        researchDish, listDish, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
+    } = deps;
+    const sleep = deps.sleep || ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
+    /** 同一原因一天只记一次日志，避免每轮刷屏。 */
+    const skipLoggedOn = new Map<string, string>();
+    let running = false;
+
+    function todayKey(): string {
+        return new Date().toISOString().slice(0, 10);
+    }
+
+    function skip(action: string, text: string): void {
+        const key = `${todayKey()}:${action}`;
+        if (skipLoggedOn.get(action) === key) return;
+        skipLoggedOn.set(action, key);
+        log('餐厅', `餐厅自动跳过 ${action}: ${text}`, {
+            module: 'restaurant', event: '餐厅自动', result: 'skip', action,
+        });
+    }
+
+    function done(action: string, text: string, meta: any = {}): void {
+        log('餐厅', `餐厅自动 ${action} ${text}`, {
+            module: 'restaurant', event: '餐厅自动', result: 'ok', action, ...meta,
+        });
+    }
+
+    async function step(action: string, fn: () => Promise<any>): Promise<boolean> {
+        try {
+            await fn();
+            return true;
+        } catch (error: any) {
+            log('餐厅', `餐厅自动 ${action} 失败：${error?.message || error}`, {
+                module: 'restaurant', event: '餐厅自动', result: 'fail', action,
+            });
+            return false;
+        }
+    }
+
+    async function run(flags: Record<string, boolean>): Promise<void> {
+        if (running) return;
+        if (!Object.values(flags).some(Boolean)) return;
+        const studyEnabled = RESTAURANT_STUDY_FLAG_KEYS.some(key => flags[key] === true);
+        // 自动上架也依赖快照里的菜谱数据（learned 但未上架的清单），所以跟研发共用 research 快照选项。
+        const researchEnabled = flags.research === true || flags.listDish === true;
+        const snapshotOptions: { study?: boolean, research?: boolean } = {};
+        if (studyEnabled) snapshotOptions.study = true;
+        if (researchEnabled) snapshotOptions.research = true;
+        running = true;
+        try {
+            const snapshot = await getSnapshot(Object.keys(snapshotOptions).length ? snapshotOptions : undefined).catch((error: any) => {
+                log('餐厅', `餐厅自动读取快照失败：${error?.message || error}`, {
+                    module: 'restaurant', event: '餐厅自动', result: 'fail', action: 'snapshot',
+                });
+                return null;
+            });
+            if (!snapshot) return;
+            if (!snapshot.created) {
+                skip('未开业', '当前账号还没开餐厅');
+                return;
+            }
+
+            let ordersHandled = false;
+
+            if (flags.claimOffline && snapshot.hasOfflineSettlement) {
+                if (await step('领离线收益', claimOffline)) {
+                    done('领离线收益', '完成');
+                    // 离线收益走 ProcessOrders 入账，顺带把到点订单一起结了
+                    ordersHandled = true;
+                }
+                await sleep(RESTAURANT_STEP_SPACER_MS);
+            }
+
+            // 模拟顾客落座：服务端只在收到 ProcessOrders.orders 后才往 open_orders 挂单，
+            // 不落座的话「在座与到点」永远是 0，结算也无单可结。
+            if (flags.seatCustomers && placeOrders) {
+                const freePlaces = Number(snapshot.freePlaceCount);
+                const openCount = Number(snapshot.openOrderCount);
+                const limit = Number(snapshot.customerLimit);
+                const room = Number.isFinite(limit) && limit > 0 ? limit - openCount : freePlaces;
+                if (freePlaces > 0 && room > 0) {
+                    let result: any = null;
+                    if (await step('招待顾客', async () => { result = await placeOrders(); })) {
+                        done('招待顾客', `${result?.placed || 0} 桌${result?.rejected?.length ? `（拒绝 ${result.rejected.length}）` : ''}`);
+                        await sleep(RESTAURANT_STEP_SPACER_MS);
+                    }
+                } else {
+                    skip('招待顾客', '没有空闲桌椅或已达在场顾客上限');
+                }
+            }
+
+            if (flags.processOrders && !ordersHandled) {
+                if (Number(snapshot.readyOrderCount) > 0) {
+                    if (await step('结算订单', processOrders)) done('结算订单', `${snapshot.readyOrderCount} 单`);
+                    await sleep(RESTAURANT_STEP_SPACER_MS);
+                } else {
+                    skip('结算订单', '没有到点订单');
+                }
+            }
+
+            if (flags.restock) {
+                // restockSlotCount 由快照给出；老快照没有这个字段时按「需要补货」处理，不做静默跳过。
+                const needRestock = snapshot.restockSlotCount;
+                if (needRestock === undefined || Number(needRestock) > 0) {
+                    if (await step('全部补货', restockAll)) {
+                        done('全部补货', needRestock === undefined ? '完成' : `${needRestock} 个槽位`);
+                    }
+                    await sleep(RESTAURANT_STEP_SPACER_MS);
+                } else {
+                    skip('全部补货', '所有槽位都已满仓');
+                }
+            }
+
+            if (flags.cleanTrash) {
+                if (Number(snapshot.trashCount) > 0) {
+                    if (await step('清垃圾', cleanTrash)) done('清垃圾', `${snapshot.trashCount} 个`);
+                    await sleep(RESTAURANT_STEP_SPACER_MS);
+                } else {
+                    skip('清垃圾', '没有垃圾');
+                }
+            }
+
+            if (flags.claimWage) {
+                if (Number(snapshot.staffCount) <= 0) {
+                    skip('领工资', '没有雇员');
+                } else {
+                    // unclaimedWage 为 null/undefined 表示快照拿不到工资概览，按「可领」照常尝试；
+                    // 明确为 0 才跳过，避免每轮都发一个注定没有产出的 ClaimWage。
+                    const unclaimed = snapshot.unclaimedWage;
+                    const hasWage = unclaimed === undefined || unclaimed === null || Number(unclaimed) > 0;
+                    if (hasWage) {
+                        if (await step('领工资', claimWage)) done('领工资', '完成');
+                    } else {
+                        skip('领工资', '没有可领工资');
+                    }
+                }
+            }
+
+            // ---------- 自动研发 ----------
+            // 研发资格来自快照的 researchable（未学会、不在研发中、配置有 research_cost，
+            // 且 state===RESEARCHABLE(1) 或 state===0 但属于当前菜系）。
+            // 每轮只开一道：研发消耗 food coin 且研发槽有限，连开多道容易撞「槽位已满」；
+            // 下一轮快照会带上新的研发中记录，可研发数量自动减少。
+            if (flags.research && researchDish) {
+                const researchable = Array.isArray(snapshot.researchable) ? snapshot.researchable : [];
+                if (Number(snapshot.researchingCount) > 0) {
+                    skip('自动研发', '已有菜品在研发中');
+                } else if (researchable.length > 0) {
+                    const target = researchable[0];
+                    let result: any = null;
+                    if (await step('自动研发', async () => { result = await researchDish(target.dishId); })) {
+                        if (result?.skipped) {
+                            skip('自动研发', result.reason || '当前不可研发');
+                        } else {
+                            done('自动研发', `${target.name || target.dishId}`);
+                        }
+                        await sleep(RESTAURANT_STEP_SPACER_MS);
+                    }
+                } else {
+                    skip('自动研发', '没有可研发的菜品');
+                }
+            }
+
+            // ---------- 自动上架 ----------
+            // 研发学会的菜（learned）如果还没上架，自动摆到同类型空槽位；没有空槽位时只替换更弱的菜。
+            if (flags.listDish && listDish) {
+                const listable = Array.isArray(snapshot.listable) ? snapshot.listable : [];
+                if (listable.length > 0) {
+                    let result: any = null;
+                    if (await step('自动上架', async () => { result = await listDish(); })) {
+                        if (result?.skipped) {
+                            skip('自动上架', result.reason || '没有合适槽位');
+                        } else {
+                            const replaced = result?.replacedName ? `（替换 ${result.replacedName}）` : '';
+                            done('自动上架', `${result?.name || result?.dishId} → 槽位 ${result?.slotId}${replaced}`);
+                        }
+                        await sleep(RESTAURANT_STEP_SPACER_MS);
+                    }
+                } else {
+                    skip('自动上架', '没有已学会但未上架的菜');
+                }
+            }
+
+            // ---------- 偷学 ----------
+            if (studyEnabled) {
+                const study = snapshot.study;
+                if (!study) {
+                    skip('偷学', '没读到偷学状态');
+                } else {
+                    if (flags.studyRecall && recallStudy) {
+                        if (Number(study.recallingCount) > 0) {
+                            for (const record of study.recalling || []) {
+                                if (await step('偷学召回', () => recallStudy(record.dispatchId))) {
+                                    done('偷学召回', record.dishName || record.dishId);
+                                }
+                                await sleep(RESTAURANT_STEP_SPACER_MS);
+                            }
+                        } else {
+                            skip('偷学召回', '没有到召回点的偷学');
+                        }
+                    }
+
+                    if (flags.studyTuition && payStudyTuition) {
+                        if (Number(study.payableCount) > 0) {
+                            for (const record of study.payable || []) {
+                                if (await step('偷学交学费', () => payStudyTuition(record.dispatchId))) {
+                                    done('偷学交学费', record.dishName || record.dispatchId);
+                                }
+                                await sleep(RESTAURANT_STEP_SPACER_MS);
+                            }
+                        } else {
+                            skip('偷学交学费', '没有待交学费');
+                        }
+                    }
+
+                    if (flags.studyExpose && exposeLearner) {
+                        if (Number(study.exposableCount) > 0) {
+                            for (const record of study.exposable || []) {
+                                const expose = () => exposeLearner(record.hostGid, record.learnerGid, record.dispatchId);
+                                if (await step('偷学曝光', expose)) {
+                                    done('偷学曝光', record.learnerName || record.dishName || record.dispatchId);
+                                }
+                                await sleep(RESTAURANT_STEP_SPACER_MS);
+                            }
+                        } else {
+                            skip('偷学曝光', '没有可曝光的偷学者');
+                        }
+                    }
+
+                    if (flags.studyDispatch && dispatchStudy) {
+                        // 还在学就不要再派：服务端一般限制同时学习数，硬派也是报错。
+                        if (Number(study.studyingCount) > 0) {
+                            skip('偷学派学', '已经有偷学在进行');
+                        } else {
+                            let result: any = null;
+                            const ok = await step('偷学派学', async () => { result = await dispatchStudy(); });
+                            if (ok && result?.dispatched) {
+                                done('偷学派学', `${result.dishName || result.dishId}（host ${result.hostGid}）`);
+                            } else if (ok) {
+                                skip('偷学派学', '没有可派学的好友菜');
+                            }
+                            await sleep(RESTAURANT_STEP_SPACER_MS);
+                        }
+                    }
+                }
+            }
+        } finally {
+            running = false;
+        }
+    }
+
+    return { run };
+}
+
+module.exports = {
+    RESTAURANT_AUTOMATION_KEYS,
+    RESTAURANT_STUDY_FLAG_KEYS,
+    RESTAURANT_FIRST_RUN_DELAY_MS,
+    RESTAURANT_STEP_SPACER_MS,
+    restaurantCheckIntervalMinutes,
+    restaurantCheckIntervalMs,
+    isRestaurantAutomationEnabled,
+    restaurantAutoConfigChanged,
+    createRestaurantAutomation,
+};

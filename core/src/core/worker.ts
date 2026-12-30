@@ -51,6 +51,19 @@ interface WorkerRuntimeConfig {
 
 const workerConfig = CONFIG as WorkerRuntimeConfig;
 
+// 商店检查的相位偏移：把 2h / 30min 这类整数倍节拍错开，避免同秒挤满互斥队列。
+// 餐厅面板只读接口：场景切换由服务内部自己进互斥队列，这里给它们前台优先级 + 排队预算，
+// 免得后台巡田/好友任务把队列占满，面板一直转圈或加载状态卡住。
+const RESTAURANT_READ_METHODS: ReadonlySet<string> = new Set([
+    'getRestaurantActivity', 'getRestaurantRecipes', 'getRestaurantStaff', 'getRestaurantBuild',
+    'getRestaurantAutomationSnapshot', 'getRestaurantActivities', 'getRestaurantMall',
+    'getRestaurantStudy', 'getRestaurantFriends', 'getRestaurantStudyCandidates', 'getRestaurantTasks',
+    'getRestaurantCareer',
+]);
+
+const MYSTERY_SHOP_CHECK_PHASE_MS = 37 * 60 * 1000;
+const RARE_SHOP_CHECK_PHASE_MS = 7 * 60 * 1000;
+
 if (parentPort && workerData && workerData.accountId && !process.env.FARM_ACCOUNT_ID) {
     process.env.FARM_ACCOUNT_ID = String(workerData.accountId);
 }
@@ -115,10 +128,12 @@ let unifiedSchedulerRunning: boolean = false;
 let unifiedTickGeneration: number | null = null;
 let farmTaskRunning: boolean = false;
 let nextFarmRunAt: number = 0;
+let nextFarmTotalMs: number = 0;
 // 农场轮次的开始时间，用来识别「跑飞了没返回」（见 FARM_STUCK_MS）。
 let farmTaskStartedAt: number = 0;
 let friendTaskRunning: boolean = false;
 let nextFriendRunAt: number = 0;
+let nextFriendTotalMs: number = 0;
 // 好友轮次的开始时间，用来识别「跑飞了没返回」的情况（见 FRIEND_STUCK_MS）。
 let friendTaskStartedAt: number = 0;
 // 网关卡住时各定时任务的退避时长（毫秒），0 表示按正常间隔跑
@@ -286,21 +301,21 @@ function startDailyRoutineTimer(runImmediately: boolean = true): void {
     stopDailyRoutineTimer();
     lastDailyRunDate = getSystemDateKey();
     // 登录时检查日常任务，邮箱仍遵守配置的领取时间。
-    if (runImmediately) runExclusiveAutomationTask('daily_routines', () => runDailyRoutines(true)).catch(() => null);
+    if (runImmediately) queuePeriodicCheck('daily_routines', () => runDailyRoutines(true));
     workerScheduler.setIntervalTask('daily_routine_interval', 30 * 1000, () => {
         if (!loginReady) return;
         const today = getSystemDateKey();
         if (today === lastDailyRunDate) {
             const email = getEmailDailyState();
             if (!email.doneToday && email.result !== 'running' && Date.now() >= email.nextCheckAt) {
-                runExclusiveAutomationTask('email_claim', async () => {
+                queuePeriodicCheck('email_claim', async () => {
                     if (loginReady) await checkAndClaimEmails();
-                }).catch(() => null);
+                });
             }
             return;
         }
         lastDailyRunDate = today;
-        runExclusiveAutomationTask('daily_routines', () => runDailyRoutines(true)).catch(() => null);
+        queuePeriodicCheck('daily_routines', () => runDailyRoutines(true));
     });
 }
 
@@ -341,20 +356,39 @@ function randomIntervalMs(minMs: number, maxMs: number): number {
     return sec * 1000;
 }
 
-function resetUnifiedSchedule(): void {
-    const farmMs = randomIntervalMs(
-        CONFIG.farmCheckIntervalMin || CONFIG.farmCheckInterval || 2000,
-        CONFIG.farmCheckIntervalMax || CONFIG.farmCheckInterval || 2000
-    );
-    const friendMs = randomIntervalMs(
-        workerConfig.friendCheckIntervalMin || 12000,
-        workerConfig.friendCheckIntervalMax || 15000
-    );
+function setNextFarmSchedule(delayMs: number, now: number = Date.now()): void {
+    const normalizedDelayMs = Math.max(1000, Math.round(Number(delayMs) || 1000));
+    nextFarmTotalMs = normalizedDelayMs;
+    nextFarmRunAt = now + normalizedDelayMs;
+}
+
+function setNextFriendSchedule(delayMs: number, now: number = Date.now()): void {
+    const normalizedDelayMs = Math.max(1000, Math.round(Number(delayMs) || 1000));
+    nextFriendTotalMs = normalizedDelayMs;
+    nextFriendRunAt = now + normalizedDelayMs;
+}
+
+function resetUnifiedSchedule(options: { farm?: boolean; friend?: boolean } = {}): void {
+    const resetFarm = options.farm !== false;
+    const resetFriend = options.friend !== false;
     const now = Date.now();
-    nextFarmRunAt = now + farmMs;
-    nextFriendRunAt = now + friendMs;
-    businessBackoffMs.farm = 0;
-    businessBackoffMs.friend = 0;
+    // 正在执行中的班次不能被配置同步提前填上未来倒计时，否则结束后 finally 会二次重排导致圆环跳回 100%。
+    if (resetFarm && !farmTaskRunning) {
+        const farmMs = randomIntervalMs(
+            CONFIG.farmCheckIntervalMin || CONFIG.farmCheckInterval || 2000,
+            CONFIG.farmCheckIntervalMax || CONFIG.farmCheckInterval || 2000
+        );
+        setNextFarmSchedule(farmMs, now);
+        businessBackoffMs.farm = 0;
+    }
+    if (resetFriend && !friendTaskRunning) {
+        const friendMs = randomIntervalMs(
+            workerConfig.friendCheckIntervalMin || 12000,
+            workerConfig.friendCheckIntervalMax || 15000
+        );
+        setNextFriendSchedule(friendMs, now);
+        businessBackoffMs.friend = 0;
+    }
 }
 
 const BUSINESS_TICK_LABEL: Record<string, string> = { farm: '农场定时任务', friend: '好友定时任务', ranch: '牧场定时任务' };
@@ -406,32 +440,37 @@ function nextBusinessTickDeferMs(kind: string): number {
 
 async function runFarmTick(auto: any): Promise<void> {
     if (farmTaskRunning) return;
+    const generation = runtimeGeneration;
     const farmDeferMs = nextBusinessTickDeferMs('farm');
     if (farmDeferMs > 0) {
-        nextFarmRunAt = Date.now() + farmDeferMs;
+        setNextFarmSchedule(farmDeferMs);
         return;
     }
     farmTaskRunning = true;
     farmTaskStartedAt = Date.now();
-    const farmMs = randomIntervalMs(
-        CONFIG.farmCheckIntervalMin || CONFIG.farmCheckInterval || 2000,
-        CONFIG.farmCheckIntervalMax || CONFIG.farmCheckInterval || 2000
-    );
     try {
         // 自己农场的定时任务统一挂在 farm 班次：优先级高于好友任务，低于用户前台操作。
         await runWithRequestClass('farm', async () => {
             if (auto.farm) await checkFarm();
-            if (auto.task) await checkAndClaimTasks();
+            if (auto.task || auto.growth_task) await checkAndClaimTasks();
             if (auto.email !== false) await openCharitySettlementGiftPacksSilently();
             if (auto.fertilizer_gift) await openFertilizerGiftPacksSilently();
         });
     } catch {
         // ignore
     } finally {
-        nextFarmRunAt = Date.now() + farmMs;
-        farmTaskRunning = false;
-        farmTaskStartedAt = 0;
-        initialFarmCheckDone = true;
+        if (generation === runtimeGeneration) {
+            // 在本轮结束时现算下次间隔，确保巡查中途修改的时间配置立刻生效。
+            const farmMs = randomIntervalMs(
+                CONFIG.farmCheckIntervalMin || CONFIG.farmCheckInterval || 2000,
+                CONFIG.farmCheckIntervalMax || CONFIG.farmCheckInterval || 2000
+            );
+            setNextFarmSchedule(farmMs);
+            farmTaskRunning = false;
+            farmTaskStartedAt = 0;
+            initialFarmCheckDone = true;
+            syncStatus();
+        }
     }
 }
 
@@ -439,19 +478,19 @@ async function runFarmTick(auto: any): Promise<void> {
 async function runFriendTick(auto: any): Promise<void> {
     if (friendTaskRunning) return;
     const generation = runtimeGeneration;
-    const friendMs = randomIntervalMs(
+    const nextFriendIntervalMs = () => randomIntervalMs(
         workerConfig.friendCheckIntervalMin || 12000,
         workerConfig.friendCheckIntervalMax || 15000
     );
     // friend 总开关仍控制好友任务总入口；关闭时也要推进到期时间，避免调度器每秒空转。
     if (!auto.friend) {
-        nextFriendRunAt = Date.now() + friendMs;
+        setNextFriendSchedule(nextFriendIntervalMs());
         return;
     }
 
     const friendDeferMs = nextBusinessTickDeferMs('friend');
     if (friendDeferMs > 0) {
-        nextFriendRunAt = Date.now() + friendDeferMs;
+        setNextFriendSchedule(friendDeferMs);
         return;
     }
 
@@ -473,11 +512,12 @@ async function runFriendTick(auto: any): Promise<void> {
         log('系统', `好友统一任务执行失败: ${e.message}`, { module: 'system', event: '好友统一任务', result: 'error' });
     } finally {
         clearTimeout(stuckTimer);
-        friendTaskStartedAt = 0;
         if (generation === runtimeGeneration) {
-            nextFriendRunAt = Date.now() + friendMs;
+            friendTaskStartedAt = 0;
+            setNextFriendSchedule(nextFriendIntervalMs());
             friendTaskRunning = false;
             scheduleUnifiedNextTick();
+            syncStatus();
         }
     }
 }
@@ -547,13 +587,23 @@ function startUnifiedScheduler(): void {
     unifiedSchedulerRunning = true;
     resetUnifiedSchedule();
     scheduleUnifiedNextTick();
+    syncStatus();
 }
 
 function stopUnifiedScheduler(): void {
     unifiedSchedulerRunning = false;
     farmTaskRunning = false;
     friendTaskRunning = false;
+    nextFarmRunAt = 0;
+    nextFarmTotalMs = 0;
+    nextFriendRunAt = 0;
+    nextFriendTotalMs = 0;
     workerScheduler.clear('unified_next_tick');
+}
+
+// 周期检查只保留一个待执行项，执行时再读取配置。注册定时器时可能仍处于登录任务内。
+function queuePeriodicCheck(name: string, check: () => Promise<void>): void {
+    runExclusiveAutomationTask(name, check, { detached: true, coalesce: true }).catch(() => null);
 }
 
 function stopMysteryShopTimer(): void {
@@ -611,6 +661,7 @@ function startBusinessLoops(): void {
     startPetCareTimer(workerScheduler, () => loginReady);
     startQingMeiTimer();
     startSnowWishTimer();
+    startRestaurantTimer();
 }
 
 function runMysteryShopTick(): Promise<void> {
@@ -634,9 +685,11 @@ function startMysteryShopTimer(): void {
     } = require('../services/mystery-shop-auto');
     stopMysteryShopTimer();
     if (!loginReady || !isMysteryShopWatchEnabled(getAutomation())) return;
+    // 登录或商店配置变化时立即检查，避免等到下一周期时商人已离开。
+    // 检查走互斥队列，不会与农场/好友任务并发。
     workerScheduler.setIntervalTask('mystery_shop_interval', AUTO_BUY_CHECK_INTERVAL_MS, () => {
-        runExclusiveAutomationTask('mystery_shop', runMysteryShopTick).catch(() => null);
-    });
+        queuePeriodicCheck('mystery_shop', runMysteryShopTick);
+    }, { runImmediately: true, phaseMs: MYSTERY_SHOP_CHECK_PHASE_MS });
 }
 
 // 稀有商店每日自动购买：不含看广告刷新（协议端做不到），只读当前货架 + 买可负担的格子。
@@ -657,8 +710,8 @@ function startRareShopTimer(): void {
     workerScheduler.clear('rare_shop_after_save');
     if (!loginReady || !isRareShopAutomationEnabled(getAutomation())) return;
     workerScheduler.setIntervalTask('rare_shop_interval', RARE_SHOP_CHECK_INTERVAL_MS, () => {
-        runExclusiveAutomationTask('rare_shop', runRareShopTick).catch(() => null);
-    });
+        queuePeriodicCheck('rare_shop', runRareShopTick);
+    }, { runImmediately: true, phaseMs: RARE_SHOP_CHECK_PHASE_MS });
 }
 
 // 节令自动答题 / 领取：答题一天只有一次机会，缺题库答案时跳过而不是猜，跳过原因按节令去重只提示一次。
@@ -720,10 +773,10 @@ function startSolarTermsTimer(): void {
     if (!loginReady || !isSolarTermsAutoEnabled(getAutomation())) return;
     // 窗口通常 6~7 天，半小时查一次足够；登录后先等 20 秒让场景稳定。
     workerScheduler.setTimeoutTask('solar_terms_first_run', SOLAR_TERMS_AUTO_FIRST_RUN_DELAY_MS, () => {
-        runExclusiveAutomationTask('solar_terms', runSolarTermsTick).catch(() => null);
+        queuePeriodicCheck('solar_terms', runSolarTermsTick);
     });
     workerScheduler.setIntervalTask('solar_terms_interval', SOLAR_TERMS_AUTO_INTERVAL_MS, () => {
-        runExclusiveAutomationTask('solar_terms', runSolarTermsTick).catch(() => null);
+        queuePeriodicCheck('solar_terms', runSolarTermsTick);
     });
 }
 
@@ -778,10 +831,10 @@ function startQingMeiTimer(): void {
     stopQingMeiTimer();
     if (!loginReady || !isQingMeiAutomationEnabled(getAutomation())) return;
     workerScheduler.setTimeoutTask('qingmei_initial', 260000, () => {
-        runExclusiveAutomationTask('qingmei', runQingMeiTick).catch(() => null);
+        queuePeriodicCheck('qingmei', runQingMeiTick);
     });
     workerScheduler.setIntervalTask('qingmei_interval', QINGMEI_CHECK_INTERVAL_MS, () => {
-        runExclusiveAutomationTask('qingmei', runQingMeiTick).catch(() => null);
+        queuePeriodicCheck('qingmei', runQingMeiTick);
     });
 }
 
@@ -833,10 +886,103 @@ function startSnowWishTimer(): void {
     stopSnowWishTimer();
     if (!loginReady || !isSnowWishAutomationEnabled(getAutomation())) return;
     workerScheduler.setTimeoutTask('snow_wish_first_run', SNOW_WISH_FIRST_RUN_DELAY_MS, () => {
-        runExclusiveAutomationTask('snow_wish', runSnowWishTick).catch(() => null);
+        queuePeriodicCheck('snow_wish', runSnowWishTick);
     });
     workerScheduler.setIntervalTask('snow_wish_interval', SNOW_WISH_CHECK_INTERVAL_MS, () => {
-        runExclusiveAutomationTask('snow_wish', runSnowWishTick).catch(() => null);
+        queuePeriodicCheck('snow_wish', runSnowWishTick);
+    });
+}
+
+// 餐厅：领离线收益 / 结算订单 / 补货 / 清垃圾 / 领工资。
+// 巡查间隔是随机区间（[restaurant_check_minutes, restaurant_check_max_minutes] 分钟），
+// 每轮结束后按区间随机重排下一轮，所以用 setTimeout 链而不是固定 setInterval；首跑延后 240 秒。
+let restaurantAutomation: any = null;
+/** 下一次餐厅巡查的时间戳（ms）；0 表示当前没有排期。状态上报用它算倒计时。 */
+let restaurantNextCheckAt = 0;
+
+function runRestaurantTick(): Promise<void> {
+    if (!loginReady) return Promise.resolve();
+    const automation = getAutomation() || {};
+    const { isRestaurantAutomationEnabled, createRestaurantAutomation } = require('../services/restaurant/auto');
+    if (!isRestaurantAutomationEnabled(automation)) return Promise.resolve();
+    if (!restaurantAutomation) {
+        // 餐厅已从活动中心独立（services/restaurant，全局场景 3），这里不能再从
+        // activity-center 取函数 —— 那 12 个导出早就删了，拿到的是 undefined。
+        const restaurant = require('../services/restaurant');
+        restaurantAutomation = createRestaurantAutomation({
+            getSnapshot: (options?: any) => restaurant.getRestaurantAutomationSnapshot(options),
+            placeOrders: restaurant.placeRestaurantOrders,
+            processOrders: restaurant.processRestaurantOrders,
+            restockAll: () => restaurant.restockRestaurantDish(undefined, true),
+            cleanTrash: restaurant.cleanRestaurantTrash,
+            claimWage: () => restaurant.claimRestaurantWage(undefined),
+            claimOffline: restaurant.claimRestaurantOffline,
+            researchDish: (dishId: any) => restaurant.researchRestaurantDish(dishId),
+            listDish: (dishId?: any) => restaurant.autoListRestaurantDish(dishId),
+            recallStudy: (dispatchId: any) => restaurant.recallRestaurantStudy(dispatchId),
+            payStudyTuition: (dispatchId: any) => restaurant.payRestaurantStudyTuition(dispatchId),
+            exposeLearner: (hostGid: any, learnerGid: any, dispatchId: any) => (
+                restaurant.exposeRestaurantLearner(hostGid, learnerGid, dispatchId)
+            ),
+            dispatchStudy: () => restaurant.autoDispatchRestaurantStudy(),
+            log,
+        });
+    }
+    return restaurantAutomation.run({
+        claimOffline: automation.restaurant_auto_claim_offline === true,
+        seatCustomers: automation.restaurant_auto_seat_customers === true,
+        processOrders: automation.restaurant_auto_process_orders === true,
+        restock: automation.restaurant_auto_restock === true,
+        cleanTrash: automation.restaurant_auto_clean_trash === true,
+        claimWage: automation.restaurant_auto_claim_wage === true,
+        research: automation.restaurant_auto_research === true,
+        listDish: automation.restaurant_auto_list_dish === true,
+        studyRecall: automation.restaurant_auto_study_recall === true,
+        studyTuition: automation.restaurant_auto_study_tuition === true,
+        studyExpose: automation.restaurant_auto_study_expose === true,
+        studyDispatch: automation.restaurant_auto_study_dispatch === true,
+    }).then(() => undefined);
+}
+
+/** 排下一轮餐厅巡查：间隔在当前配置的随机区间里取一个整数分钟。 */
+function scheduleRestaurantNextTick(): void {
+    const { restaurantCheckIntervalMs } = require('../services/restaurant/auto');
+    const delay = restaurantCheckIntervalMs(getAutomation() || {});
+    restaurantNextCheckAt = Date.now() + delay;
+    workerScheduler.setTimeoutTask('restaurant_interval', delay, async () => {
+        restaurantNextCheckAt = 0;
+        try {
+            await runExclusiveAutomationTask('restaurant', runRestaurantTick).catch(() => null);
+        } finally {
+            const { isRestaurantAutomationEnabled } = require('../services/restaurant/auto');
+            if (loginReady && isRestaurantAutomationEnabled(getAutomation())) scheduleRestaurantNextTick();
+        }
+    });
+}
+
+function stopRestaurantTimer(): void {
+    workerScheduler.clear('restaurant_first_run');
+    workerScheduler.clear('restaurant_interval');
+    workerScheduler.clear('restaurant_after_save');
+    restaurantNextCheckAt = 0;
+}
+
+function startRestaurantTimer(): void {
+    const {
+        isRestaurantAutomationEnabled,
+        RESTAURANT_FIRST_RUN_DELAY_MS,
+    } = require('../services/restaurant/auto');
+    stopRestaurantTimer();
+    if (!loginReady || !isRestaurantAutomationEnabled(getAutomation())) return;
+    restaurantNextCheckAt = Date.now() + RESTAURANT_FIRST_RUN_DELAY_MS;
+    workerScheduler.setTimeoutTask('restaurant_first_run', RESTAURANT_FIRST_RUN_DELAY_MS, async () => {
+        restaurantNextCheckAt = 0;
+        try {
+            await runExclusiveAutomationTask('restaurant', runRestaurantTick).catch(() => null);
+        } finally {
+            const { isRestaurantAutomationEnabled } = require('../services/restaurant/auto');
+            if (loginReady && isRestaurantAutomationEnabled(getAutomation())) scheduleRestaurantNextTick();
+        }
     });
 }
 
@@ -864,10 +1010,10 @@ function startCloseFriendTimer(): void {
     if (!loginReady || !isCloseFriendAutomationEnabled(getAutomation())) return;
     const intervalMs = closeFriendAutoIntervalMs(getAutomation());
     workerScheduler.setTimeoutTask('close_friend_first_run', CLOSE_FRIEND_FIRST_RUN_DELAY_MS, () => {
-        runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
+        queuePeriodicCheck('close_friend', runCloseFriendTick);
     });
     workerScheduler.setIntervalTask('close_friend_interval', intervalMs, () => {
-        runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
+        queuePeriodicCheck('close_friend', runCloseFriendTick);
     });
 }
 
@@ -904,18 +1050,39 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
     if (rev > appliedConfigRevision) appliedConfigRevision = rev;
 
     // 优先使用本次下发的间隔，避免 worker 内部 store 漂移导致回退默认值
+    const prevFarmIntervalMin = CONFIG.farmCheckIntervalMin;
+    const prevFarmIntervalMax = CONFIG.farmCheckIntervalMax;
+    const prevFriendIntervalMin = workerConfig.friendCheckIntervalMin;
+    const prevFriendIntervalMax = workerConfig.friendCheckIntervalMax;
     const incomingIntervals = (snapshot && snapshot.intervals && typeof snapshot.intervals === 'object')
         ? snapshot.intervals
         : null;
     if (incomingIntervals) {
         applyIntervalsToRuntime(incomingIntervals);
     }
+    const farmIntervalChanged = CONFIG.farmCheckIntervalMin !== prevFarmIntervalMin
+        || CONFIG.farmCheckIntervalMax !== prevFarmIntervalMax;
+    const friendIntervalChanged = workerConfig.friendCheckIntervalMin !== prevFriendIntervalMin
+        || workerConfig.friendCheckIntervalMax !== prevFriendIntervalMax;
 
     if (loginReady) {
         refreshFarmCheckLoop(200);
         refreshFriendCheckLoop(200);
-        resetUnifiedSchedule();
-        scheduleUnifiedNextTick();
+        if (unifiedSchedulerRunning) {
+            const nextAutoForSchedule = getAutomation();
+            const farmJustEnabled = prevAuto?.farm === false && nextAutoForSchedule?.farm !== false;
+            const friendJustEnabled = prevAuto?.friend === false && nextAutoForSchedule?.friend !== false;
+            const helpJustEnabled = prevAuto?.friend_help === false && nextAutoForSchedule?.friend_help !== false;
+            const stealJustEnabled = prevAuto?.friend_steal === false && nextAutoForSchedule?.friend_steal !== false;
+            // 无关配置同步（如好友列表 GID 同步、黑名单、餐厅/牧场开关）不得重置正在倒数的巡查圆环；
+            // 只有对应巡查间隔变化、开关刚开启或尚未排期时才重排该班次。
+            const shouldResetFarm = farmIntervalChanged || farmJustEnabled || nextFarmRunAt <= 0;
+            const shouldResetFriend = friendIntervalChanged || friendJustEnabled || helpJustEnabled || stealJustEnabled || nextFriendRunAt <= 0;
+            if (shouldResetFarm || shouldResetFriend) {
+                resetUnifiedSchedule({ farm: shouldResetFarm, friend: shouldResetFriend });
+            }
+            scheduleUnifiedNextTick();
+        }
 
         const hasAutomationPayload = !!(snapshot && snapshot.automation && typeof snapshot.automation === 'object');
         if (hasAutomationPayload) {
@@ -939,8 +1106,11 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 });
             }
 
-            startMysteryShopTimer();
-            startRareShopTimer();
+            // 这两个定时器注册后会立即检查，普通配置同步不能触发首跑或重置周期。
+            if (require('../services/mystery-shop-auto').mysteryShopConfigChanged(prevAuto, nextAuto))
+                startMysteryShopTimer();
+            if (require('../services/rare-shop-auto').rareShopConfigChanged(prevAuto, nextAuto))
+                startRareShopTimer();
             startSolarTermsTimer();
             // 节令窗口只有几天，刚打开开关就给一次立即执行的机会，不等半小时间隔。
             const { solarTermsAutoConfigChanged } = require('../services/solar-terms-auto');
@@ -948,18 +1118,27 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 workerScheduler.setTimeoutTask('solar_terms_after_save', 800, () => {
                     if (!loginReady) return;
                     if (!require('../services/solar-terms-auto').isSolarTermsAutoEnabled(getAutomation())) return;
-                    runExclusiveAutomationTask('solar_terms', runSolarTermsTick).catch(() => null);
+                    queuePeriodicCheck('solar_terms', runSolarTermsTick);
                 });
             }
             startCloseFriendTimer();
             startQingMeiTimer();
             startSnowWishTimer();
+            startRestaurantTimer();
             // 雪乡围炉开关刚改动时立即跑一次，不用等 15 分钟；关掉全部开关则只清理定时器。
             if (require('../services/snow-wish-auto').snowWishAutoConfigChanged(prevAuto, nextAuto)) {
                 workerScheduler.setTimeoutTask('snow_wish_after_save', 800, () => {
                     if (!loginReady) return;
                     if (!require('../services/snow-wish-auto').isSnowWishAutomationEnabled(getAutomation())) return;
-                    runExclusiveAutomationTask('snow_wish', runSnowWishTick).catch(() => null);
+                    queuePeriodicCheck('snow_wish', runSnowWishTick);
+                });
+            }
+            // 餐厅开关刚改动时立即跑一次，不用等 10 分钟。
+            if (require('../services/restaurant/auto').restaurantAutoConfigChanged(prevAuto, nextAuto)) {
+                workerScheduler.setTimeoutTask('restaurant_after_save', 900, () => {
+                    if (!loginReady) return;
+                    if (!require('../services/restaurant/auto').isRestaurantAutomationEnabled(getAutomation())) return;
+                    queuePeriodicCheck('restaurant', runRestaurantTick);
                 });
             }
             // 刚保存配置就给一次立即执行的机会，避免开了开关还要等满一个间隔。
@@ -967,17 +1146,10 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 workerScheduler.setTimeoutTask('close_friend_after_save', 800, () => {
                     if (!loginReady) return;
                     if (!require('../services/close-friend-auto').isCloseFriendAutomationEnabled(getAutomation())) return;
-                    runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
+                    queuePeriodicCheck('close_friend', runCloseFriendTick);
                 });
             }
-            // 稀有商店自动购买刚打开时立即跑一次，不用等下一个 30 分钟周期。
-            const { rareShopConfigChanged } = require('../services/rare-shop-auto');
-            if (rareShopConfigChanged(prevAuto, nextAuto)) {
-                workerScheduler.setTimeoutTask('rare_shop_after_save', 800, () => {
-                    if (!loginReady || !require('../services/rare-shop-auto').isRareShopAutomationEnabled(getAutomation())) return;
-                    runExclusiveAutomationTask('rare_shop', runRareShopTick).catch(() => null);
-                });
-            }
+            // 稀有商店开关变化由 startRareShopTimer 的 runImmediately 立即跑一次，不再另排队。
             startTravelTimer(workerScheduler, () => loginReady);
             startPetCareTimer(workerScheduler, () => loginReady);
         }
@@ -1298,6 +1470,7 @@ async function handleApiCall(msg: any): Promise<void> {
             }
             await runExclusiveAutomationTask(`api:${method}`, async () => {
                 if (!loginReady || shutdownStarted) throw new Error('账号未连接');
+                // 只读面板查询优先出队并带排队预算，超时直接回 AUTOMATION_QUEUE_TIMEOUT。
                 switch (method) {
                 case 'getRanchState':
                     // 打包版的 fork 使用 JSON IPC，会把缺省的好友 GID 编码成 null。
@@ -1677,9 +1850,6 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'sendTravelInvite':
                     result = await require('../services/activity-center').sendTravelInvite(undefined, args[0]);
                     break;
-                case 'acceptTravelInvite':
-                    result = await require('../services/activity-center').acceptTravelInvite(undefined, args[0]);
-                    break;
                 case 'refuseTravelInvite':
                     result = await require('../services/activity-center').refuseTravelInvite(undefined, args[0]);
                     break;
@@ -1740,6 +1910,106 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'claimQixiBridgeRewards':
                     result = await require('../services/activity-center').claimQixiBridgeRewards();
+                    break;
+                // 餐厅：独立玩法（全局场景 3），服务层不接 accountId，worker 直接转发。
+                case 'getRestaurantActivity':
+                    result = await require('../services/restaurant').getRestaurantActivity(msg.queueDeadline);
+                    break;
+                case 'getRestaurantRecipes':
+                    result = await require('../services/restaurant').getRestaurantRecipes(msg.queueDeadline);
+                    break;
+                case 'getRestaurantStaff':
+                    result = await require('../services/restaurant').getRestaurantStaff(msg.queueDeadline);
+                    break;
+                case 'getRestaurantBuild':
+                    result = await require('../services/restaurant').getRestaurantBuild(msg.queueDeadline);
+                    break;
+                case 'getRestaurantAutomationSnapshot':
+                    result = await require('../services/restaurant').getRestaurantAutomationSnapshot(args[0], msg.queueDeadline);
+                    break;
+                case 'getRestaurantCareer':
+                    // 餐厅生涯（CareerInfoGet global_scene_id=3）要在餐厅场景内查询。
+                    result = await require('../services/restaurant/transport').inScene(async () => (
+                        require('../services/career').getRestaurantCareerInfo(getUserState().gid)
+                    ), msg.queueDeadline ? { deadline: msg.queueDeadline } : undefined);
+                    break;
+                case 'probeRestaurantDailyShare':
+                    // 只发一次 ReportShare(share_id=204) 确认 doc_id，不领奖
+                    result = await require('../services/restaurant').probeDailyShare(args[0]);
+                    break;
+                case 'claimRestaurantDailyShare':
+                    result = await require('../services/restaurant').claimDailyShare(args[0] === true);
+                    break;
+                case 'operateRestaurantAction':
+                    // 统一动作入口：开业/试做/揭示配方/雇佣/装修保存/商城/活动领奖/拜访好友/已读标记
+                    result = await require('../services/restaurant').operateRestaurantAction(args[0], args[1]);
+                    break;
+                case 'getRestaurantActivities':
+                    result = await require('../services/restaurant').getRestaurantActivities(msg.queueDeadline);
+                    break;
+                case 'getRestaurantMall':
+                    result = await require('../services/restaurant').getRestaurantMall(msg.queueDeadline);
+                    break;
+                case 'placeRestaurantOrders':
+                    result = await require('../services/restaurant').placeRestaurantOrders(args[0]);
+                    break;
+                case 'processRestaurantOrders':
+                    result = await require('../services/restaurant').processRestaurantOrders(args[0]);
+                    break;
+                case 'restockRestaurantDish':
+                    result = await require('../services/restaurant').restockRestaurantDish(args[0], args[1]);
+                    break;
+                case 'replaceRestaurantDish':
+                    result = await require('../services/restaurant').replaceRestaurantDish(args[0], args[1]);
+                    break;
+                case 'recycleRestaurantDish':
+                    result = await require('../services/restaurant').recycleRestaurantDish(args[0], args[1], args[2]);
+                    break;
+                case 'researchRestaurantDish':
+                    result = await require('../services/restaurant').researchRestaurantDish(args[0]);
+                    break;
+                case 'speedUpRestaurantResearch':
+                    result = await require('../services/restaurant').speedUpRestaurantResearch(args[0], args[1]);
+                    break;
+                case 'autoListRestaurantDish':
+                    result = await require('../services/restaurant').autoListRestaurantDish(args[0]);
+                    break;
+                case 'cleanRestaurantTrash':
+                    result = await require('../services/restaurant').cleanRestaurantTrash();
+                    break;
+                case 'claimRestaurantWage':
+                    result = await require('../services/restaurant').claimRestaurantWage(args[0]);
+                    break;
+                case 'claimRestaurantOffline':
+                    result = await require('../services/restaurant').claimRestaurantOffline();
+                    break;
+                case 'getRestaurantStudy':
+                    result = await require('../services/restaurant').getRestaurantStudy(msg.queueDeadline);
+                    break;
+                case 'getRestaurantFriends':
+                    result = await require('../services/restaurant').getRestaurantFriends(args[0], msg.queueDeadline);
+                    break;
+                case 'getRestaurantStudyCandidates':
+                    result = await require('../services/restaurant').getRestaurantStudyCandidates(args[0], args[1], msg.queueDeadline);
+                    break;
+                case 'getRestaurantTasks':
+                    // 餐厅任务（global_scene_id=3）只含 500001+ / 600001+，不含农场主线
+                    result = await require('../services/task').getRestaurantTaskSnapshot();
+                    break;
+                case 'claimRestaurantTasks':
+                    result = await require('../services/task').claimRestaurantTasks(args[0] === true);
+                    break;
+                case 'dispatchRestaurantStudy':
+                    result = await require('../services/restaurant').dispatchRestaurantStudy(args[0], args[1], args[2]);
+                    break;
+                case 'recallRestaurantStudy':
+                    result = await require('../services/restaurant').recallRestaurantStudy(args[0]);
+                    break;
+                case 'payRestaurantStudyTuition':
+                    result = await require('../services/restaurant').payRestaurantStudyTuition(args[0]);
+                    break;
+                case 'exposeRestaurantLearner':
+                    result = await require('../services/restaurant').exposeRestaurantLearner(args[0], args[1], args[2]);
                     break;
                 case 'giftQixiSachet':
                     result = await require('../services/activity-center').giftQixiSachet(args[0], args[1]);
@@ -1837,6 +2107,9 @@ async function handleApiCall(msg: any): Promise<void> {
                 default:
                     error = 'Unknown method';
                 }
+            }, {
+                skipGap: true,
+                ...(RESTAURANT_READ_METHODS.has(method) ? { interactive: true, deadline: msg.queueDeadline } : {}),
             });
         }
     } catch (e: any) {
@@ -1870,7 +2143,9 @@ async function getDailyGiftOverview(propagateErrors: boolean = false): Promise<a
         timeZone: CONFIG.timeZone,
         growth: {
             key: 'growth_task',
-            label: '成长任务',
+            label: '主线任务',
+            // 与每日任务分开控制：growth_task 开关只管成长任务链（含客户端上报补齐）
+            enabled: !!auto.growth_task,
             doneToday: !!growthTask.doneToday,
             completedCount: Number(growthTask.completedCount || 0),
             totalCount: Number(growthTask.totalCount || 0),
@@ -1956,11 +2231,23 @@ function syncStatus(force: boolean = false): void {
     const limits = require('../services/friend').getOperationLimits();
     const fullStats = require('../services/stats').getStats(statusData, userState, connected, limits);
     const nowMs = Date.now();
-    const farmRemainSec = Math.max(0, Math.ceil((Number(nextFarmRunAt || 0) - nowMs) / 1000));
-    const friendRemainSec = Math.max(0, Math.ceil((Number(nextFriendRunAt || 0) - nowMs) / 1000));
+    const farmRemainMs = farmTaskRunning ? 0 : Math.max(0, Number(nextFarmRunAt || 0) - nowMs);
+    const friendRemainMs = friendTaskRunning ? 0 : Math.max(0, Number(nextFriendRunAt || 0) - nowMs);
+    const farmRemainSec = Math.max(0, Math.ceil(farmRemainMs / 1000));
+    const friendRemainSec = Math.max(0, Math.ceil(friendRemainMs / 1000));
+    const farmTotalMs = nextFarmTotalMs > 0 ? Math.max(farmRemainMs, nextFarmTotalMs) : Math.max(1000, farmRemainMs);
+    const friendTotalMs = nextFriendTotalMs > 0 ? Math.max(friendRemainMs, nextFriendTotalMs) : Math.max(1000, friendRemainMs);
+    const farmTotalSec = Math.max(1, Math.ceil(farmTotalMs / 1000));
+    const friendTotalSec = Math.max(1, Math.ceil(friendTotalMs / 1000));
     const visitStrategy = require('../services/friend/visit-strategy');
     const friendQuiet = !!visitStrategy.inFriendQuietHours();
     const farmQuiet = !!visitStrategy.inFarmQuietHours();
+    const auto = getAutomation();
+    // 偷菜、帮助关掉以后好友班次仍然在跑（放虫放草、密友互动还挂在同一轮），
+    // 但首页不该继续给一个「马上要检查」的倒计时——关闭态统一用 -1 下发，并带显式布尔。
+    const friendOff = auto.friend === false;
+    const helpOff = friendOff || auto.friend_help === false;
+    const stealOff = friendOff || auto.friend_steal === false;
     // 牧场是独立的低频轮次（区间 [ranch_check_minutes, ranch_check_max_minutes] 内随机），
     // 牧场概览用它显示巡查倒计时。这里只做展示、任何异常都不能影响状态上报；
     // 兜底倒计时取区间下限（固定值），否则每次上报重新随机会让倒计时来回跳。
@@ -1984,20 +2271,47 @@ function syncStatus(force: boolean = false): void {
         // Infinity / NaN：本轮确实没有待办，交给前端显示「暂无待办」。
         ranchRemainSec = null;
     }
+    // 餐厅巡查是随机区间的 setTimeout 链，排期时间戳在 restaurantNextCheckAt；
+    // 0 表示当前没排期（未登录 / 开关全关 / 正在跑本轮），交给前端显示「未排期」。
+    let restaurantRemainSec: number | null = null;
+    try {
+        if (restaurantNextCheckAt > 0) {
+            restaurantRemainSec = Math.max(0, Math.ceil((restaurantNextCheckAt - nowMs) / 1000));
+        }
+    } catch {
+        restaurantRemainSec = null;
+    }
     fullStats.nextChecks = {
         farmRemainSec,
-        helpRemainSec: friendRemainSec,
-        stealRemainSec: friendRemainSec,
+        farmRemainMs,
+        farmTotalSec,
+        farmTotalMs,
+        farmNextRunAt: farmTaskRunning ? 0 : Number(nextFarmRunAt || 0),
+        helpRemainSec: helpOff ? -1 : friendRemainSec,
+        helpRemainMs: helpOff ? -1 : friendRemainMs,
+        helpTotalSec: friendTotalSec,
+        helpTotalMs: friendTotalMs,
+        helpDisabled: helpOff,
+        stealRemainSec: stealOff ? -1 : friendRemainSec,
+        stealRemainMs: stealOff ? -1 : friendRemainMs,
+        stealTotalSec: friendTotalSec,
+        stealTotalMs: friendTotalMs,
+        stealDisabled: stealOff,
         friendRemainSec,
+        friendRemainMs,
+        friendTotalSec,
+        friendTotalMs,
+        friendNextRunAt: friendTaskRunning ? 0 : Number(nextFriendRunAt || 0),
         farmQuiet,
         friendQuiet,
-        helpQuiet: friendQuiet,
-        stealQuiet: friendQuiet,
+        helpQuiet: helpOff ? false : friendQuiet,
+        stealQuiet: stealOff ? false : friendQuiet,
         ranchRemainSec,
         ranchIdle: !!ranchRoutine?.doneToday,
+        restaurantRemainSec,
     };
 
-    fullStats.automation = getAutomation();
+    fullStats.automation = auto;
     fullStats.preferredSeed = getPreferredSeed();
     fullStats.levelProgress = expProgress;
     fullStats.levelForecast = require('../services/level-forecast').getLevelForecast(

@@ -688,7 +688,6 @@ module.exports = {
     claimTravelPass: travelService.claimTravelPass,
     placeTravelItem: travelService.placeTravelItem,
     sendTravelInvite: travelService.sendTravelInvite,
-    acceptTravelInvite: travelService.acceptTravelInvite,
     claimTravelInitialItem: travelService.claimTravelInitialItem,
     claimTravelLetter: travelService.claimTravelLetter,
     claimTravelSettle: travelService.claimTravelSettle,
@@ -696,4 +695,5 @@ module.exports = {
     unlockTravelCard: travelService.unlockTravelCard,
     withdrawTravelDog: travelService.withdrawTravelDog,
     deployTravelDog: travelService.deployTravelDog,
+    // 餐厅是独立玩法（services/restaurant，全局场景 3），不再由活动中心代管。
 };

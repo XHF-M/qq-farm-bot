@@ -49,12 +49,13 @@ interface RuntimeConfig extends SystemConfig {
 // (assets/resources/import/27/270bcfa0…json): { "version": "1.18.1.19", "proto": "20261210" }.
 // 2026-12-18 晚: QQ 包更新到 1.18.2.25（config.version=1.18.2.25, proto=20261218），
 // 与微信 97 包同为 1.18.2.25_20261218；QQ TSDK 同时换到 v3.9.0.1797585980。
-// 仓库沿用“版本_协议日期”拼法；12-11 构建的 1.18.1.14 + 20261210 已验证与线上一致。
-const DEFAULT_CLIENT_VERSION = '1.18.2.25_20261218';
-const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1797602764387;
-// 微信端 97 包更新到 1.18.2.25_20261218，与 QQ 端保持同批协议日期。
-const DEFAULT_WX_CLIENT_VERSION = '1.18.2.25_20261218';
-const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1797604560000;
+// 2026-12-28: 微信 100 包（wx5306c5978fdb76e4）config.version=1.19.0.2, proto=20261228，
+// 餐厅玩法随之上线。仓库沿用“版本_协议日期”拼法。
+const DEFAULT_CLIENT_VERSION = '1.19.0.2_20261228';
+const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798429694636;
+// 微信端 100 包同步到 1.19.0.2_20261228。
+const DEFAULT_WX_CLIENT_VERSION = '1.19.0.2_20261228';
+const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798429694636;
 const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
 
 // 曾经作为内置默认版本发布过的版本号。升级内置默认值时，旧配置里残留的这些
@@ -63,12 +64,14 @@ const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
 // 只列出历史默认值，用户主动填写的其它版本仍按时间戳规则保留。
 const LEGACY_DEFAULT_CLIENT_VERSIONS: Record<'qq' | 'wx', readonly string[]> = {
     qq: [
+        '1.18.2.25_20261218',
         '1.18.2.24_20261218',
         '1.18.1.20_20261210',
         '1.18.1.19_20261210',
         '1.17.1.14_20261117',
     ],
     wx: [
+        '1.18.2.25_20261218',
         '1.18.1.20_20261210',
         '1.18.1.19_20261210',
         '1.17.1.14_20261117',
