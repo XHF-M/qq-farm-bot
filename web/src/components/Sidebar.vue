@@ -857,6 +857,20 @@ async function copyToken() {
     width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
   -webkit-backdrop-filter: blur(22px) saturate(135%);
   backdrop-filter: blur(22px) saturate(135%);
+  /* 刘海屏 / 底部指示条：侧栏内容不压到系统 UI 上（桌面端 inset 为 0，无副作用）。 */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  box-sizing: border-box;
+}
+
+@media (max-width: 1023px) {
+  /* 手机抽屉是 position: fixed：高度跟可视视口走，地址栏漏出时底部按钮不会被浏览器工具栏截掉。 */
+  .app-sidebar {
+    height: 100vh;
+    height: 100dvh;
+    height: var(--vvh, 100dvh);
+  }
 }
 
 .sidebar-brand {

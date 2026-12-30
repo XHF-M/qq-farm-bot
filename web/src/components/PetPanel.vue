@@ -519,7 +519,7 @@ watch(currentAccountId, () => {
       title="守护记录"
       class="protect-log-modal"
       :bordered="false"
-      :style="{ width: 'min(640px, calc(100vw - 32px))', maxHeight: 'min(760px, calc(100vh - 32px))' }"
+      :style="{ width: 'min(640px, calc(100vw - 32px))', maxHeight: 'min(760px, calc(var(--vvh, 100vh) - 32px))' }"
     >
       <p class="protect-log-summary">
         共 {{ protectLogsTotal }} 条记录
@@ -1176,6 +1176,7 @@ p {
 
 .protect-log-list {
   max-height: min(600px, calc(100vh - 180px));
+  max-height: min(600px, calc(var(--vvh, 100dvh) - 180px));
   margin: 10px 0 0;
   padding-block: 0;
   padding-inline-start: 0;

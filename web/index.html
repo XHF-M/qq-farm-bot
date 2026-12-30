@@ -3,7 +3,13 @@
 <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg?v=farmhouse-1" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      viewport-fit=cover 是 iOS 上 env(safe-area-inset-*) 有值的前提：
+      没有它刘海屏/底部指示条的安全区一律算 0，侧栏与底部导航会压到系统 UI 上。
+      不加 maximum-scale / user-scalable=no：禁用缩放会让视力不佳的用户没法放大页面，
+      横拖问题由布局（body 固定 + 内部滚动容器）解决，不靠禁用缩放。
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <title>QQ农场智能助手</title>

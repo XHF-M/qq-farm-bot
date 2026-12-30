@@ -115,7 +115,9 @@ watch(() => statusStore.status?.connection?.connected === true, (online) => {
 
 <style scoped>
 .liquid-layout {
-  height: 100dvh;
+  /* 高度跟随外壳：App.vue 的 .app-shell 已按可视视口定高，这里 100% 才不会被 iOS 地址栏撑出去。 */
+  height: 100%;
+  min-height: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -198,15 +200,17 @@ watch(() => statusStore.status?.connection?.connected === true, (online) => {
 @media (max-width: 1023px) {
   .app-content {
     --page-pad: 12px;
-  }
-
-  .page-header-bar {
-    padding-top: 12px;
+    /* 顶部安全区统一加在内容容器上：桌面/Android inset 为 0 时就是原样，不重复给子块叠加。 */
+    padding-top: env(safe-area-inset-top);
   }
 
   .page-scroll {
     /* 底部导航是悬浮的，留出它的高度，最后一张卡片和按钮不会被挡住。 */
-    padding: 0 var(--page-pad) calc(104px + env(safe-area-inset-bottom));
+    padding:
+      0
+      calc(var(--page-pad) + env(safe-area-inset-right))
+      calc(104px + env(safe-area-inset-bottom))
+      calc(var(--page-pad) + env(safe-area-inset-left));
     scroll-padding-bottom: calc(104px + env(safe-area-inset-bottom));
   }
 
