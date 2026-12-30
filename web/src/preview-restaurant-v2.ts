@@ -205,15 +205,40 @@ const RECIPES = {
   }),
 }
 
+/** 候选雇员：对齐后端 staffCandidateDto；tiers=0 表示服务端没下 hire_costs。 */
+function candidate(staffId: string, cfgId: string, gid: string, name: string, job: number, tiers: number, hireState: number) {
+  const TIER_ROWS = [{ tierId: 1, tierName: '6小时', hireSec: 21600, wage: 5200 }, { tierId: 2, tierName: '12小时', hireSec: 43200, wage: 9600 }, { tierId: 3, tierName: '24小时', hireSec: 86400, wage: 18000 }]
+  const costs = TIER_ROWS.slice(0, tiers).map(row => ({ tierId: row.tierId, tierName: row.tierName, hireSec: row.hireSec, itemId: '1034', count: String(row.wage) }))
+  const primary = costs[0]
+  return {
+    staffId,
+    cfgId,
+    gid,
+    name,
+    avatarUrl: '',
+    job,
+    jobName: job === 1 ? '厨师' : job === 2 ? '服务员' : job === 3 ? '保安' : '未定',
+    hireState,
+    tierId: primary?.tierId || 0,
+    tierName: primary?.tierName || '',
+    hireSec: primary?.hireSec || 0,
+    hireCost: primary ? { itemId: primary.itemId, count: primary.count } : null,
+    hireCosts: costs,
+    source: 1,
+  }
+}
+
 const STAFF = {
   created: true,
   limit: 4,
   overview: { employedCount: 2, totalWage: '9600', unclaimedWage: '9600' },
   staffs: OVERVIEW.staffs,
   candidates: [
-    { staffId: '2001', name: '沈禾', job: 1, hireState: 1, tierName: '12小时', hireCost: { itemId: '2', count: '12000' } },
-    { staffId: '2002', name: '唐棠', job: 2, hireState: 1, tierName: '12小时', hireCost: { itemId: '2', count: '6400' } },
-    { staffId: '2003', name: '郭盛', job: 3, hireState: 0, tierName: '6小时', hireCost: { itemId: '2', count: '5200' } },
+    // 字段对齐 F-10 之后的 staffCandidateDto（core/src/services/restaurant/index.ts:1180-1205）：
+    // 一档都没有的候选留 tierId 0 / tierName '' / hireCost null，用来验前端的兜底文案
+    candidate('2001', '1', '10001', '沈禾', 1, 3, 1),
+    candidate('2002', '2', '10002', '唐棠', 2, 3, 1),
+    candidate('2003', '3', '', '郭盛', 3, 0, 0),
   ],
 }
 
