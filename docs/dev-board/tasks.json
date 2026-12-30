@@ -642,7 +642,7 @@
       "dependsOn": [
         "F-22"
       ],
-      "note": "代码已合入：23dfea6d(模块+配置) / 45d2af7a(面板默认值类型) / 3ea11a2e(前端控件) / c0b3f2de(挂载点)。typecheck 绿 + core test 958/958/0。",
+      "note": "代码已合入：23dfea6d(模块+配置) / 45d2af7a(面板默认值类型) / 3ea11a2e(前端控件) / c0b3f2de(挂载点) / 本次(查不到周亲密度余量改照送，由 Use 回包裁决)。typecheck 绿 + core test 960/960/0。",
       "doneAt": "2026-12-30"
     },
     {
