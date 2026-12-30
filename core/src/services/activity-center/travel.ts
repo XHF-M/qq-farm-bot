@@ -135,14 +135,6 @@ function createTravelService(deps: any) {
     const expiredInvites = new Map<string, string>();
 
     /**
-     * 已领过的结算单标识（进程内缓存）。
-     * 逐帧对照 5 份抓包：领完 ClaimSettle 的回包带 field_1=0x65、status 1→0；
-     * 但运行日志（2026-12-11 17:54~18:50）显示服务端过一段时间仍会下发同一份结算单、
-     * 却不带 0x65，此时再发 ClaimSettle 回 code=1049013「没有可领取的结算」。
-     * 只靠回包标记判定会一直误判成「待领」，自动出游被「先结算再出发」永久卡住，
-     * 所以额外记下结算单的稳定标识（城市 + 归家时刻），标记丢失也不再重复领。
-     */
-    /**
      * 解 packed uint32（field 5 的 events / cities / hidden 都是这种「一串 varint」编码）。
      * 2026-12-11 抓包实测：cities 字段 4 字节 `f5 e0 f4 01` 解出 4010101（成都）。
      */
@@ -189,6 +181,14 @@ function createTravelService(deps: any) {
         return pending.rewards > 0 || pending.cities.length > 0 || pending.events.length > 0 || pending.hidden.length > 0;
     }
 
+    /**
+     * 已领过的结算单标识（进程内缓存）。
+     * 逐帧对照 5 份抓包：领完 ClaimSettle 的回包带 field_1=0x65、status 1→0；
+     * 但运行日志（2026-12-11 17:54~18:50）显示服务端过一段时间仍会下发同一份结算单、
+     * 却不带 0x65，此时再发 ClaimSettle 回 code=1049013「没有可领取的结算」。
+     * 只靠回包标记判定会一直误判成「待领」，自动出游被「先结算再出发」永久卡住，
+     * 所以额外记下结算单的稳定标识（城市 + 归家时刻），标记丢失也不再重复领。
+     */
     const claimedSettleKeys = new Set<string>();
     function settleKey(data: any): string {
         const cities = Array.isArray(data?.settle?.cities) ? data.settle.cities : [];
@@ -238,11 +238,11 @@ function createTravelService(deps: any) {
     const claimedLocal = new Set<number>();
 
     /**
-     * tolerantDecode：网关 error_code=0 就说明服务端已受理并落账；此时回包解不开
+     * tolerantDecodeReply：网关 error_code=0 就说明服务端已受理并落账；此时回包解不开
      * 只是本地 schema 与服务端实际回包不一致，不能再抛错当成「购买失败」。
-     * 解法是返回一个哨兵，由调用方决定怎么展示；解码细节只留一条告警便于后续对协议。
-     */
-    /**
+     * 解法是返回一个哨兵（`__decodeFailed`），由调用方决定怎么展示；
+     * 解码细节只留一条告警便于后续对协议。
+     *
      * 老版 protobufjs（游戏客户端内置）遇到未知字段长度越界时直接跳过，
      * 本项目用的 protobufjs 8 的 Reader.skip 会抛 index out of range。
      * BuyGoods 线上回包实测固定 2 字节 `42 0a`：field 8/wire 2 声明 10 字节却没有
@@ -555,17 +555,6 @@ function createTravelService(deps: any) {
     }
 
     /**
-     * 游历结算是否待领（截图的「游历结算 → 领取」弹窗）。
-     *
-     * 逐帧对照 6 份抓包：TravelData.field 6 的结算单里 cities(field 2) 非空、
-     * 且 field_1 没有 0x65 已领标记 = 待领；领完 ClaimSettle 回包带 field_1=0x65、
-     * status 1→0，旅行途中该字段是空 message。
-     *
-     * 两道兜底（缺一会把已领结算反复判成待领，见运行日志 1049013）：
-     *   - status=0 表示这一程已结算完，不能再领；
-     *   - 已领过的结算单标识（claimedSettleKeys）不再判待领，服务端丢标记也稳。
-     */
-    /**
      * 是否还有行程在路上。
      * TravelData 没有单独的「旅行中」布尔：狗状态 state=2 是权威判据，
      * trip 的出发/结束时刻做兜底（回包里时间缺失时只看狗状态）。
@@ -583,6 +572,17 @@ function createTravelService(deps: any) {
         return end > getServerTimeSec();
     }
 
+    /**
+     * 游历结算是否待领（截图的「游历结算 → 领取」弹窗）。
+     *
+     * 逐帧对照 6 份抓包：TravelData.field 6 的结算单里 cities(field 2) 非空、
+     * 且 field_1 没有 0x65 已领标记 = 待领；领完 ClaimSettle 回包带 field_1=0x65、
+     * status 1→0，旅行途中该字段是空 message。
+     *
+     * 两道兜底（缺一会把已领结算反复判成待领，见运行日志 1049013）：
+     *   - status=0 表示这一程已结算完，不能再领；
+     *   - 已领过的结算单标识（claimedSettleKeys）不再判待领，服务端丢标记也稳。
+     */
     function settleIsPending(data: any): boolean {
         const settle = data?.settle;
         const cities = Array.isArray(settle?.cities) ? settle.cities : [];
@@ -1909,19 +1909,6 @@ function createTravelService(deps: any) {
         return { claimed: true, trip: tripDto(data) };
     }
 
-    /**
-     * 行囊食物购买（TravelService.BuyGoods）。
-     *
-     * 2026-12-11「购买行囊食物2.har」：请求解密后 `08 b1 ea 01 10 01`
-     * = {goods_id: 30001, num: 1}；回包 goods 里仍是同一商品，get_items /
-     * cost_items 分别给出获得的食物与消耗的货币。goods_id 取 Goods.id，
-     * 与 TravelFoodEntry.entry_id 一致；单次上限来自 Goods.one_buy_count。
-     *
-     * 2026-12-13：线上出现 error_code=0 但回包按 shoppb.BuyGoodsReply 解码抛
-     * `index out of range: 777 + 10 > 777`，刷新后食物确实到账。说明服务端回包
-     * 结构与本地 schema 不一致，不能再把解码异常当购买失败（否则自动化会中断）。
-     * 这里以网关错误码为准，回包解不开就只返回 decodeFailed，由前端刷新后的库存兜底。
-     */
     /**
      * 行囊食物购买（TravelService.BuyGoods）。
      *
