@@ -730,6 +730,91 @@ function resolveAccountId(accountId: unknown): string {
     return envId;
 }
 
+// ============ One-off account config migrations (F-31) ============
+
+/**
+ * 一次性迁移：老账号落盘的 `restaurant_auto_seat_customers: true` 改成 false。
+ * 口径（F-31）：只刷「其余 restaurant_auto_* 开关一个都没开」的账号，也就是从没手动
+ * 动过餐厅开关、被旧默认值带开的那批；手动开过任何餐厅开关的账号一律不动。
+ * 幂等靠全局文档里的 accountConfigMigrations 版本标记，重跑不再扫描/写入。
+ */
+const ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS = 'restaurant-seat-customers-default-off';
+const ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS_VERSION = 1;
+const RESTAURANT_AUTO_SWITCH_PREFIX = 'restaurant_auto_';
+const SEAT_CUSTOMERS_SWITCH_KEY = 'restaurant_auto_seat_customers';
+
+/** 纯函数：从**落盘的原始配置**里挑出待迁移账号（不能看归一化后的值，默认值会掩盖旧值）。 */
+function planRestaurantSeatCustomersMigration(
+    rawConfigs: Record<string, any>,
+): Array<{ accountId: string, before: true }> {
+    const plan: Array<{ accountId: string, before: true }> = [];
+    for (const [id, cfg] of Object.entries(rawConfigs || {})) {
+        const accountId = String(id || '').trim();
+        if (!accountId || !cfg || typeof cfg !== 'object') continue;
+        const automation = (cfg as any).automation;
+        if (!automation || typeof automation !== 'object') continue;
+        if (automation[SEAT_CUSTOMERS_SWITCH_KEY] !== true) continue;
+        const otherSwitchOn = Object.keys(automation).some((key) => (
+            key !== SEAT_CUSTOMERS_SWITCH_KEY
+            && key.startsWith(RESTAURANT_AUTO_SWITCH_PREFIX)
+            && automation[key] === true
+        ));
+        if (otherSwitchOn) continue;
+        plan.push({ accountId, before: true });
+    }
+    return plan;
+}
+
+/** 只读干跑：读一遍落盘配置，打印会改哪些账号，不写任何文件。 */
+function describeAccountConfigMigrations(): { marker: number, plan: Array<{ accountId: string, before: true }> } {
+    const data: any = configStorage.load({ migrate: false });
+    const marker = Number(data?.accountConfigMigrations?.[ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS] || 0);
+    return { marker, plan: planRestaurantSeatCustomersMigration(data?.accountConfigs || {}) };
+}
+
+/** 迁移日志：测试用 vm 沙箱里的假 console 可能没有 log，缺了就静默。 */
+function logMigration(message: string): void {
+    try {
+        if (typeof (console as any)?.log === 'function') (console as any).log(message);
+    } catch { /* 沙箱 console 不完整时忽略 */ }
+}
+
+/** 在既有加载路径里跑一次；写 per-account 文件 + 全局版本标记。 */
+function applyAccountConfigMigrations(
+    data: any,
+    rawConfigs: Record<string, any>,
+): { applied: string[], skipped?: string, dryRun?: boolean } {
+    const marker = (data && typeof data.accountConfigMigrations === 'object' && data.accountConfigMigrations)
+        ? data.accountConfigMigrations
+        : {};
+    if (Number(marker[ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS] || 0) >= ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS_VERSION) {
+        return { applied: [], skipped: 'already-migrated' };
+    }
+    const plan = planRestaurantSeatCustomersMigration(rawConfigs);
+    if (String(process.env.FARM_ACCOUNT_CONFIG_MIGRATION_DRY_RUN || '') === '1') {
+        logMigration(`[config-migration] ${ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS} 干跑：待改 ${plan.length} 个账号 ${JSON.stringify(plan)}`);
+        return { applied: [], skipped: 'dry-run', dryRun: true };
+    }
+    const applied: string[] = [];
+    for (const { accountId } of plan) {
+        const next = cloneAccountConfig(globalConfig.accountConfigs[accountId] || rawConfigs[accountId]);
+        // 归一化后仍为 true 才算真要改（落盘缺键时默认已是 false）。
+        if (next.automation[SEAT_CUSTOMERS_SWITCH_KEY] !== true) continue;
+        next.automation[SEAT_CUSTOMERS_SWITCH_KEY] = false;
+        configStorage.saveAccount(accountId, next);
+        globalConfig.accountConfigs[accountId] = next;
+        applied.push(accountId);
+    }
+    // 标记必须最后写：中途抛错就整条重跑，不会留下「改了一半却标记完成」的状态。
+    data.accountConfigMigrations = {
+        ...marker,
+        [ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS]: ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS_VERSION,
+    };
+    configStorage.saveGlobal(data);
+    logMigration(`[config-migration] ${ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS} v${ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS_VERSION} 完成：改动 ${applied.length} 个账号 ${applied.join(', ') || '(无)'}`);
+    return { applied };
+}
+
 function loadGlobalConfig(): void {
     try {
         ensureDataDir();
@@ -746,6 +831,16 @@ function loadGlobalConfig(): void {
                 const sid = String(id || '').trim();
                 if (!sid) continue;
                 globalConfig.accountConfigs[sid] = normalizeAccountConfig(cfg, DEFAULT_ACCOUNT_CONFIG);
+            }
+
+            // F-31：老账号的餐厅开关一次性迁移。worker 进程（FARM_ACCOUNT_ID）不参与，
+            // 避免多进程同时写配置文件；失败只记日志不拦启动——标记最后写，下次启动幂等重跑。
+            if (!process.env.FARM_ACCOUNT_ID) {
+                try {
+                    applyAccountConfigMigrations(data, cfgMap);
+                } catch (e: any) {
+                    console.error('账号配置一次性迁移失败（下次启动会重跑）:', e.message);
+                }
             }
             globalConfig.ui = { ...globalConfig.ui, ...(data.ui || {}) };
             const theme = String(globalConfig.ui.theme || '').toLowerCase();
@@ -865,4 +960,10 @@ module.exports = {
     cloneAccountConfig,
     resolveAccountId,
     loadGlobalConfig,
+    // One-off migrations (F-31)
+    ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS,
+    ACCOUNT_CONFIG_MIGRATION_SEAT_CUSTOMERS_VERSION,
+    planRestaurantSeatCustomersMigration,
+    describeAccountConfigMigrations,
+    applyAccountConfigMigrations,
 };
