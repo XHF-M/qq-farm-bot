@@ -1020,9 +1020,9 @@
       ],
       "dependsOn": [],
       "note": "依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。\n\n【拆分 2026-12-30 21:22】玩法后端已交付四步（c75fe41c / 1d23f20e / 911a2ac2 / 08837925，全量 1137/0）。剩余三块按车道拆出：F-53（活动中心归因，通信协议）、F-54（commerce/mall/skin-shop/warehouse 归因，玩法后端）、F-55（friend/api 归因，社交后端）、F-56（web 流水展示+导出，面板前端）。**F-44 只保留最后一块：操作流水的写入点**——core/src/services/farm/api.ts、core/src/services/ranch/actions.ts、core/src/services/ranch/transport.ts，做完即 done。",
-      "status": "doing",
+      "status": "done",
       "startedAt": "2026-12-30",
-      "doneAt": null,
+      "doneAt": "2026-12-30",
       "crossLane": true
     },
     {
@@ -1204,9 +1204,9 @@
         "F-44"
       ],
       "note": "依据上游 a3d56a49。与 F-53/F-55 同批拆分，只做商业/商城/皮肤店/仓库四个文件的归因声明。排在 F-44 收口之后。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-55",
