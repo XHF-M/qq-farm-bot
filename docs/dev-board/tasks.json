@@ -194,13 +194,14 @@
         "web/src/views/Restaurant.vue",
         "web/src/preview-restaurant-v2.ts"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "面板前端",
       "dependsOn": [
         "C-03",
         "C-01"
       ],
-      "note": "v2…v8 六版效果图以 v8 为准。前置硬要求：RestaurantPanel.vue 是 7745 行单文件（9 分区 overview|business|friends|study|recipes|staff|build|mall|auto + 营业内订单/任务子 tab），先按分区拆组件再对齐效果图，否则每版改动都滚在同一个文件里。MEMORY 记的「5 页签」与实际 9 分区不一致，定稿时统一 docs 口径。另有 activity-center.ts 的 tab 白名单重复两处（detailTarget / gameplayTargets），该抽常量。"
+      "note": "v2…v8 六版效果图以 v8 为准。前置硬要求：RestaurantPanel.vue 是 7745 行单文件（9 分区 overview|business|friends|study|recipes|staff|build|mall|auto + 营业内订单/任务子 tab），先按分区拆组件再对齐效果图，否则每版改动都滚在同一个文件里。MEMORY 记的「5 页签」与实际 9 分区不一致，定稿时统一 docs 口径。另有 activity-center.ts 的 tab 白名单重复两处（detailTarget / gameplayTargets），该抽常量。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-01",
@@ -299,13 +300,14 @@
       "scope": [
         "web/src/components/restaurant/**"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板前端",
       "dependsOn": [
         "F-04"
       ],
       "note": "用户 12-30 11:2x 需求：偷学页面两个模块并排（建议 grid 两列、窄屏回落单列）；rest-panel--history（web/src/components/restaurant/RestaurantPanel.vue:3454 模板 / :4853 样式）表格列表加滚动容器或分页。等 F-04 收工后开工，避免同一人并行两个 UI 任务。",
-      "startedAt": "2026-12-30"
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-08",
