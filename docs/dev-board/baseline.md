@@ -1,4 +1,4 @@
-# 验收基线（2026-12-30 12:56 刷新，F-01 / F-06 用例并入之后）
+# 验收基线（2026-12-30 13:03 复测刷新，F-01 / F-06 用例并入之后）
 
 维护人：质量医生。命令前先切 Node 22：
 
@@ -14,7 +14,7 @@ cd /e/code/me/qq-farm-bot
 | core | `pnpm -C core typecheck` | ✅ 通过（`tsc --noEmit` exit 0） |
 | web | `pnpm -C web typecheck` | ✅ 通过（`vue-tsc -b` exit 0；原 4 个错误已在 C-03 修复） |
 
-两端 typecheck 均在采样时刻（12:56）带着工作区在途改动一起跑的，仍是绿的；不等于纯 HEAD 口径。
+两端 typecheck 均在采样时刻（13:03）带着工作区在途改动一起跑的，仍是绿的；不等于纯 HEAD 口径。
 
 ## 2. 全量测试
 
@@ -24,8 +24,10 @@ cd /e/code/me/qq-farm-bot
 # tests 910
 # pass 910
 # fail 0
-# duration_ms 45527
+# duration_ms 47768
 ```
+
+13:02 在当前工作区（挂着面板后端 admin 路由改造的在途改动）复跑，数字未变，仍 910/910/0。
 
 **0 失败，0 skipped / 0 todo / 0 cancelled。** 12 条历史固定失败已全部清零（commit `1c3fd9a5`，只改 `core/tests/` 下 8 个文件）。
 逐条根因、复现命令与改法见 `docs/dev-board/triage-12.md`（D-01 产出）。
@@ -49,16 +51,22 @@ cd /e/code/me/qq-farm-bot
 # tests 132
 # pass 132
 # fail 0
-# duration_ms 7943
+# duration_ms 5615
 ```
 
 原 `web/tests/purchase-count.test.mjs` 两处「下限 1」期望以 B-01 结论改为 0（commit `bb48304b`）。
 本数字含面板前端在途改动（`RestaurantPanel.vue` / `RestaurantAutomationCard.vue` / `setting.ts`），非纯 HEAD 口径。
 
+> 采样期间的一次瞬时红：12:59 复跑时 `core/tests/restaurant-queue.test.js:69`（无关配置同步不重置商店定时器）报
+> `restaurantCheckIntervalConfigChanged is not a function`，根因是 `core/src/core/worker.ts` 的在途改动引用了
+> `core/src/config/restaurant-automation.ts` 里还没落地的导出，属在途半成品，不是用例过期。该改动随后
+> （commit `0e784e9c`）改为复用 `restaurantAutoConfigChanged(prevAuto, nextAuto)`，13:02 复跑回到 910/910/0。
+
 ## 3. 未采集项
 
 - `pnpm -C core lint` / `pnpm -C web lint`：未跑（`--fix` 会改文件，需要时单独跑并记录）。
-- 会话工作区里的未提交文件属于其他车道在途改动，不纳入本基线判定。本轮采样时刻（12:56）挂着的是：`core/src/controllers/admin/account-routes.ts`、`core/src/controllers/admin/api-error.ts`、`web/src/components/restaurant/RestaurantPanel.vue`、`web/src/components/settings/RestaurantAutomationCard.vue`、`web/src/stores/setting.ts`。工作区变动很快，此清单只代表采样瞬间，复跑请以 `git status` 为准。
+- 会话工作区里的未提交文件属于其他车道在途改动，不纳入本基线判定。本轮采样时刻（13:03）挂着的是：`core/src/controllers/admin/activity-center/context.ts`、`core/src/controllers/admin/activity-center/stellar-routes.ts`、`core/src/controllers/admin/activity-center/weather-routes.ts`、`core/src/controllers/admin/farm-routes.ts`、`core/src/controllers/admin/index.ts`、`core/src/controllers/admin/middleware.ts`、`docs/dev-board/tasks.json`。工作区变动很快，此清单只代表采样瞬间，复跑请以 `git status` 为准。
+- 12:56 那次采样时挂着的 `account-routes.ts` / `api-error.ts` / `RestaurantPanel.vue` / `RestaurantAutomationCard.vue` / `setting.ts` 已在 12:57~13:00 陆续提交（`d786bb46`、`9f84245b`、`b56be247`、`77b12cef`、`0e16a333`），不再是未提交状态。
 
 ## 4. 判定口径
 
