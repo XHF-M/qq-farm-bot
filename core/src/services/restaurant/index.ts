@@ -2512,9 +2512,18 @@ function createRestaurantService(deps: any) {
             sceneRun(() => exposeRestaurantLearner(hostGid, learnerGid, dispatchId))
         ),
         autoDispatchRestaurantStudy: (hostGids?: unknown[]) => sceneRun(() => autoDispatchRestaurantStudy(hostGids)),
-        getRestaurantAutomationSnapshot: (options?: { study?: boolean, research?: boolean }, deadline?: number) => (
-            sceneRun(() => getRestaurantAutomationSnapshot(options), readQuery(deadline))
-        ),
+        /**
+         * 巡查快照入口顺带预热好友基础缓存（F-21）。
+         *
+         * 餐厅巡查里的派学（autoDispatchRestaurantStudy）要用好友 gid，而好友列表平时只有
+         * 用户进过好友页/农场好友轮次才会被拉一次；没预热时那一轮只能拿到数字 GID，
+         * 面板和日志都看不出是谁。ensureFriendsCached() 自带缓存判定，命中时是纯内存读，
+         * 不会每轮都发协议；预热失败也不能挡住巡查本身。
+         */
+        getRestaurantAutomationSnapshot: async (options?: { study?: boolean, research?: boolean }, deadline?: number) => {
+            await require('../friend').ensureFriendsCached().catch(() => null);
+            return sceneRun(() => getRestaurantAutomationSnapshot(options), readQuery(deadline));
+        },
     };
 }
 
