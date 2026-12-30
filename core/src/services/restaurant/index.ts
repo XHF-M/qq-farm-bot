@@ -1129,6 +1129,73 @@ function createRestaurantService(deps: any) {
         };
     }
 
+    /**
+     * 候选雇员（StaffCandidate）→ 前端契约。
+     *
+     * 坑：候选跟在岗 Staff **不是一个形状**，proto 里没有 staff_id / job / hire_state /
+     * hire_cost / tier_id（见 `core/src/proto/restaurantpb.proto:1042-1052`）：
+     *   Profile target = 1;  RestaurantBrief shop = 2;  repeated Buff buffs = 3;
+     *   int32 state = 4;  int64 end_at = 5;  RestaurantBrief employer_shop = 6;
+     *   repeated HireCostPreview hire_costs = 7;  int32 working_job = 8;  int64 cfg_id = 9;
+     * 其中 `HireCostPreview { int64 tier_id = 1; int64 wage = 2; int64 hire_sec = 3; }`
+     * (`restaurantpb.proto:1034-1038`)。之前按 staff_id / profile.job / hire_state /
+     * hire_cost / tier_id 读全是 undefined，而 int64String(undefined) 返回 '0'，面板于是
+     * 整列显示「0 / 未定 / 档位 0 / —」，5 行的 :key 还全撞成 '0'。
+     *
+     * 档位是**雇佣时长档**（`staff_tiers`: 1=6小时 2=12小时 3=24小时），一个候选带 3 档费用；
+     * 前端确认框一次只发一个 tierId，这里取最小档当默认，另外回 hireCosts[] 供以后做档位选择。
+     * HireCostPreview 不带道具 id，itemId 只能按美食金币（COIN_ITEM_ID）填；真正扣什么
+     * 道具以 HireStaffResponse.total_cost 为准（hireStaff 已原样回给前端）。
+     */
+    function staffCandidateDto(candidate: any, index: number) {
+        const target = candidate?.target || null;
+        const gidNum = num(target?.gid);
+        const cfgNum = num(candidate?.cfg_id);
+        const job = num(candidate?.working_job);
+        const costs = (Array.isArray(candidate?.hire_costs) ? candidate.hire_costs : [])
+            .map((cost: any) => {
+                const tierId = num(cost?.tier_id);
+                const tier = staffTierById.get(tierId) || null;
+                return {
+                    tierId,
+                    tierName: tier?.name || '',
+                    wage: str(cost?.wage),
+                    wageNum: num(cost?.wage),
+                    hireSec: num(cost?.hire_sec) || Number(tier?.hireSec) || 0,
+                };
+            })
+            .sort((a: any, b: any) => (a.tierId || 99) - (b.tierId || 99));
+        // 一档都没有的候选（比如服务端没下费用预览）照样要能显示，只是 tierId/tierName 留空。
+        const primary: any = costs[0] || null;
+        return {
+            staffId: gidNum > 0 ? str(target?.gid) : (cfgNum > 0 ? str(candidate?.cfg_id) : `candidate-${index}`),
+            cfgId: cfgNum > 0 ? str(candidate?.cfg_id) : '',
+            gid: gidNum > 0 ? str(target?.gid) : '',
+            name: String(target?.name || ''),
+            avatarUrl: String(target?.avatar_url || ''),
+            avatarId: num(target?.avatar_id),
+            source: num(target?.source),
+            job,
+            jobName: job === STAFF_JOB.COOK ? '厨师' : job === STAFF_JOB.WAITER ? '服务员' : job === STAFF_JOB.GUARD ? '保安' : '未定',
+            hireState: num(candidate?.state),
+            endAt: num(candidate?.end_at) > 0 ? str(candidate?.end_at) : '',
+            tierId: primary?.tierId || 0,
+            tierName: primary?.tierName || '',
+            hireSec: primary?.hireSec || 0,
+            hireCost: primary && primary.wageNum > 0 ? {
+                itemId: COIN_ITEM_ID,
+                count: primary.wage,
+            } : null,
+            hireCosts: costs.map((cost: any) => ({
+                tierId: cost.tierId,
+                tierName: cost.tierName,
+                hireSec: cost.hireSec,
+                itemId: COIN_ITEM_ID,
+                count: cost.wage,
+            })),
+        };
+    }
+
     /** 雇员页：直接用 GetRestaurant 里的 staffs，再补上岗位上限。 */
     async function getRestaurantStaff() {
         const restaurant = await readRestaurant();
@@ -1139,22 +1206,9 @@ function createRestaurantService(deps: any) {
         let overview: any = null;
         try {
             const reply = await rpc(STAFF_SERVICE, 'getStaffCandidates', 'GetStaffCandidatesRequest', 'GetStaffCandidatesResponse', {});
-            candidates = Array.isArray(reply?.candidates) ? reply.candidates.map((candidate: any) => ({
-                staffId: str(candidate?.staff_id),
-                cfgId: str(candidate?.cfg_id),
-                job: num(candidate?.job),
-                name: String(candidate?.profile?.name || ''),
-                gid: str(candidate?.profile?.gid),
-                avatarUrl: String(candidate?.profile?.avatar_url || ''),
-                source: num(candidate?.profile?.source),
-                hireState: num(candidate?.hire_state),
-                hireCost: candidate?.hire_cost ? {
-                    itemId: str(candidate.hire_cost.id),
-                    count: str(candidate.hire_cost.count),
-                } : null,
-                tierId: num(candidate?.tier_id),
-                tierName: staffTierById.get(num(candidate?.tier_id))?.name || '',
-            })) : [];
+            candidates = Array.isArray(reply?.candidates)
+                ? reply.candidates.map((candidate: any, index: number) => staffCandidateDto(candidate, index))
+                : [];
         } catch (error: any) {
             logWarn('餐厅', `餐厅雇员候选读取失败：${error?.message || error}`, { module: 'restaurant', event: '餐厅候选' });
         }
