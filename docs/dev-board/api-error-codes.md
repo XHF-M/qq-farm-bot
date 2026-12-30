@@ -39,7 +39,7 @@
 | `PASSWORD_CHANGE_MISSING_FIELDS` | 400 | 改密缺字段 | `请提供原密码和新密码` | `core/src/controllers/admin/auth-routes.ts:61` |
 | `PASSWORD_INVALID` | 200 (`ok:false`) | 旧密码错 | `当前密码错误` | `core/src/models/admin-store.ts:93` |
 | `PASSWORD_WEAK` | 200 (`ok:false`) | 新密码不合规 | `validation.errors.join('；')`（动态） | `core/src/models/admin-store.ts:95`（校验见 `:94`） |
-| `MISSING_ACCOUNT_ID` | 400 | 缺 `x-account-id`（**60 处**） | `Missing x-account-id` | 首处 `core/src/controllers/admin/restaurant-routes.ts:21`；`farm-routes.ts:26` 是唯一 200 的例外（见 §5 风险 2） |
+| `MISSING_ACCOUNT_ID` | 400 | 缺 `x-account-id`（**73 处**） | `Missing x-account-id` | 首处 `core/src/controllers/admin/restaurant-routes.ts:21`；`farm-routes.ts:26` 原为 200 例外，已在 456191d0 改 400（§5 风险 2 已消） |
 | `MISSING_ACCOUNT_ID`（变体） | 400 | 缺 `accountId` 字段（**5 处**） | `Missing accountId` | 首处 `core/src/controllers/admin/farm-routes.ts:202` |
 | `ACCOUNT_NOT_FOUND` | 404 | 账号 id 不存在 | `Account not found` | `core/src/controllers/admin/account-routes.ts:45`、`:75`、`farm-routes.ts:611`、`:626` |
 | `NOT_FOUND` | 404 | `/api/**` 与 `/game-config/**` 未命中路由 | `Not Found` | `core/src/controllers/admin/index.ts:153` |
@@ -59,7 +59,7 @@
 | `LOGIN_TASK_NOT_FOUND` | 404 | 扫码登录任务不存在/过期 | `Login task not found or expired` | `core/src/controllers/admin/wx-login-routes.ts:23`、`:61` |
 | `INVALID_ARGUMENT` | 400 | 参数校验（35 条文案，见附录 A） | 见附录 A | 见附录 A |
 | `RESTAURANT_FLAG_INVALID` | 400 | `?study=` / `?research=` 取值非法（F-05 新增） | `${name} 取值无效：${raw}（可用 1/0）` | `core/src/controllers/admin/restaurant-routes.ts:44`（模板），命中即 `:66` 的 400 |
-| `RESTAURANT_UPSTREAM_ERROR` | 400（**语义错位**） | 餐厅动作被服务端拒绝，但走了 400 | `e.message`（动态，可能是中文业务原因或 `code=NNN …`） | `core/src/controllers/admin/restaurant-routes.ts:66`（见 §5 风险 3） |
+| `INVALID_ARGUMENT`（餐厅 flag） | 400 | 餐厅 flag 参数解析失败（原 `RESTAURANT_UPSTREAM_ERROR` 错位，d0bd83a7 收口） | `e.message`（`${name} 取值无效：${raw}（可用 1/0）`） | `core/src/controllers/admin/restaurant-routes.ts:66` |
 
 ## 2. 域内已有 code 体系（第 2 步只对齐、不重写）
 
@@ -119,6 +119,29 @@
 3. 按文件替换直接 400：先 `farm-routes.ts`（54 处）、`friend-routes.ts`（23 处）、`account-routes.ts`（15 处），每文件一提交，跑 `pnpm -C core test` 对齐基线 876/864/12。
 4. `activity-center` / `commerce` 两套 map 只做「`errorCode` → `code` + `upstreamCode`」字段改名，中文表一行不动。
 5. 全部替换完再开第 3 步（HTTP 状态归位、`error` 文案淘汰）。
+
+## 7. 落地状态（第 2 步完成 · 2026-12-30）
+
+第 2 步按 §6 全部落地，`error` 文案与 HTTP 状态**逐字未改**（只加字段，不删字段）。提交（均为 panel-api 车道，路径限定，逐条 `pnpm -C core typecheck` + `eslint` + 全量 `core test` 通过）：
+
+| 提交 | 内容 |
+| --- | --- |
+| `456191d0` | 新增 `core/src/controllers/admin/api-error.ts`（§3 判定表 + `sendApiError`），`handleApiError` 改薄封装；`farm-routes.ts:26` 200→400 |
+| `a61bc4e9` | `API_ERRORS` 码表成为唯一真源（`status`/`retryable`/`soft` 派生），`sendApiErrorCode` 默认状态码取表，`isGatewayMessage` 拆两步 |
+| `6442d965` | `farm-routes.ts` 52 处裸 400 收口（`MISSING_ACCOUNT_ID` 39 / `INVALID_ARGUMENT` 13） |
+| `51f5e56b` | `friend-routes.ts` 22 处裸 400 收口（`MISSING_ACCOUNT_ID` 17 / `INVALID_ARGUMENT` 5） |
+| `9f84245b` + `d786bb46` | `sendApiErrorCode` 支持 `data` 透传；`account-routes.ts` 15 处裸 4xx/5xx 收口（`ACCOUNT_NOT_FOUND` 2 / `CONFIG_UNAVAILABLE` 1 / `INVALID_ARGUMENT` 10 / `MISSING_ACCOUNT_ID` 2） |
+| `b56be247` | `activity-center/error-handler.ts`、`commerce-routes.ts` 的 `errorCode` 旁补同值 `code`（`errorCode` 保留，前端 `web/src/stores/activity-center.ts:1697` 仍在读） |
+| `7682162d` | 401 鉴权失败 → `AUTH_UNAUTHORIZED`；`api-error` require 提至 `middleware.ts` 顶部 |
+| `ca9ebc14` | `farm-routes.ts` 两处 404 → `ACCOUNT_NOT_FOUND`；`admin/index.ts:153` SPA fallback 404 补 `code: 'NOT_FOUND'` |
+| `ded05e90` | `activity-center/context.ts` 缺账号 → `MISSING_ACCOUNT_ID`；`weather-routes.ts` / `stellar-routes.ts` 参数校验 → `INVALID_ARGUMENT` |
+| `102c49cd` / `76e2ce11` / `d0bd83a7` | `close-friend-routes.ts` 9 处、`giftcode-routes.ts` 3 处、`restaurant-routes.ts` 5 处收口 |
+| `9c3721a9` / `ac6e4bd7` | `wx-login-routes.ts` 7 处（`LOGIN_TASK_NOT_FOUND` / `INVALID_ARGUMENT` / `UPSTREAM_BAD_GATEWAY`）；`auth-routes.ts` 登录/改密分派补 `LOGIN_*` / `PASSWORD_CHANGE_MISSING_FIELDS`（保留 `errorType`、`remainingMs`） |
+| `2ad5a55f` | 协议错响应补回旧字段 `errorMessage`（与 `error` 同值，兼容既有消费方） |
+
+收口结果：`core/src/controllers/admin/**` 内裸 `res.status(4xx/5xx)` 已清零（仅 `admin/index.ts:153` 显式带 `code` 的 404）；仍保留动态状态分支未动：`account-routes.ts:292`、`farm-routes.ts:73`（202/200 配置确认）、`auth-routes.ts:41`（动态 `statusCode`）、`system-update-routes.ts:10`（`err.statusCode`）、`api-error.ts` 的 202 分支。
+
+**第 3 步（未做，等前端清完 `error.includes()`）**：`toApiError` 仍按旧策略「软错 200 / 其余 500」；HTTP 状态归位（把上表各码改回表里的 `status`）、`error` 文案淘汰、`errorMessage` 字段删除，均留待第 3 步。
 
 ## 附录 A：参数/配置类文案全量清单（33 条单引号文案 + 2 条模板，逐字；重复处已合并计处数）
 
