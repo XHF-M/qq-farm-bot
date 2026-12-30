@@ -278,6 +278,7 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['restaurant_leave_scene', '餐厅离开场景'],
   ['restaurant_scene_restore', '餐厅恢复场景'],
   ['restaurant_scene_decode', '餐厅场景解码'],
+  ['restaurant_decode_degraded', '餐厅场景解码降级'],
   ['restaurant_task_claim', '领取餐厅任务'],
   ['restaurant_task_scan', '餐厅任务扫描'],
   ['restaurant_battle_pass_empty_claim', '餐厅通行证空领'],
