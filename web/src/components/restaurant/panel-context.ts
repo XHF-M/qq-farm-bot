@@ -1,0 +1,63 @@
+/**
+ * 餐厅面板的分区上下文（provide/inject）。
+ *
+ * 拆分区的做法：父组件 RestaurantPanel.vue 仍持有全部状态与动作，用 `provide` 把
+ * 「已经存在的 refs / computeds / 函数」原样收进一个普通对象下发；子分区 `inject` 之后
+ * 按原变量名解构，模板一字不改。这样搬移不引入新 store，也不复制状态。
+ *
+ * 类型只写分区真正用到的那部分（每个分区落地时在这里补自己需要的成员），
+ * 既让 vue-tsc 能查模板里的拼写错误，也不会让接口无限膨胀。
+ */
+import type { ComputedRef, InjectionKey, Ref } from 'vue'
+import type {
+  DishSlot,
+  OpenOrder,
+  RestaurantActivityDto,
+  RestaurantStudyDto,
+  RestaurantTab,
+} from './types'
+
+export interface RestaurantPanelContext {
+  // ---- 数据 ----
+  overview: Ref<RestaurantActivityDto | null>
+  study: Ref<RestaurantStudyDto | null>
+  // ---- 视图状态 ----
+  loading: Ref<boolean>
+  pendingAction: Ref<string>
+  busy: ComputedRef<boolean>
+  restaurantRemainSec: Ref<number | null>
+  // ---- 概览用的派生值 ----
+  patrolCountdown: ComputedRef<string>
+  patrolHint: ComputedRef<string>
+  progressPercent: ComputedRef<number>
+  readyOrders: ComputedRef<OpenOrder[]>
+  effectCount: ComputedRef<number>
+  sortedOrders: ComputedRef<OpenOrder[]>
+  nowGain: ComputedRef<{ orders: number, offlineCoin: number, total: number }>
+  restockSlotCount: ComputedRef<number>
+  slotStats: ComputedRef<{ unlocked: number, total: number, ready: number }>
+  slotGroups: ComputedRef<Array<{ key: string, label: string, type: number, slots: DishSlot[] }>>
+  // ---- 动作 ----
+  load: (force?: boolean) => Promise<void>
+  runAction: (path: string, body?: Record<string, any>, successText?: string) => Promise<void>
+  goSection: (tab: RestaurantTab) => void
+  openBusinessTasks: () => void
+  // ---- 展示小工具 ----
+  isOrderReady: (order: OpenOrder) => boolean
+  orderCountdown: (order: OpenOrder) => string
+  slotRemaining: (slot: DishSlot) => number
+  slotCapacity: (slot: DishSlot) => number
+  slotPercent: (slot: DishSlot) => number
+  slotState: (slot: DishSlot) => 'locked' | 'out' | 'warn' | 'ok'
+  slotStateLabel: (slot: DishSlot) => string
+  slotOrderLabel: (slot: DishSlot) => string
+  slotSellText: (slot: DishSlot) => string
+  slotIconUrl: (slot: DishSlot) => string
+  durText: (ms: number | string | null | undefined) => string
+  timeText: (ms: number | string | null | undefined) => string
+  initialOf: (name: string, fallback?: string) => string
+  assetOk: (url: string) => boolean
+  markAssetBroken: (url: string) => void
+}
+
+export const RESTAURANT_PANEL_KEY: InjectionKey<RestaurantPanelContext> = Symbol('restaurant-panel-context')
