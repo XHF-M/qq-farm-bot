@@ -930,10 +930,10 @@
         "core/src/services/restaurant/"
       ],
       "dependsOn": [],
-      "note": "依据上游 39a7a279（restaurant-automation.ts/actions.ts/auto-budget.ts/round.ts/transport.ts 多点）。本仓无 auto-budget.ts/round.ts，auto-social.ts 与 auto-staff.ts 各自领通知。按看板口径不整文件替换：在单体布局里收敛成单一调度入口 + 同账号互斥。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "note": "commit a6cc5847；auto-claim.ts 通知补领单一入口 + restaurant.claim 互斥 + 60s 节流，auto.ts claimsOnly 只领不花并省读请求；typecheck/eslint 绿，core test 1026/1026/0（新增 14 条）",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-40",
@@ -1057,7 +1057,8 @@
       ],
       "dependsOn": [
         "F-49",
-        "F-51"
+        "F-51",
+        "F-52"
       ],
       "note": "依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156）。数据前提已解决：F-49 把 core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，占格/朝向/层级）取进本仓，字段契约见 docs/dev-board/upstream-gap.md 第八节——注意 RestaurantLevel.json 是等级经验表、与可视化无关，本仓 catalog.levels 已有同值数据，不需要它。前端要拿到 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer 得等 F-51（玩法后端在 DTO 透传）；在那之前只能按上游 RestaurantDecorRoom.vue:39 FALLBACK_FURNITURE_SPECS 按基 id 硬编码兜底。",
       "status": "todo",
@@ -1148,6 +1149,24 @@
         "F-49"
       ],
       "note": "F-46 的数据通路（web 不 import core JSON，避免动 vite server.fs.allow + tsconfig，也不把数据文件打进 bundle）。⚠️ 前提已由 F-49 修正：RestaurantLevel.json 只有 {level,exp}×100 级、与楼层/房间矩形/比例无关，且本仓 core/src/activity-data/restaurant-2026122801.json 的 levels 已有同值数据（见 docs/dev-board/upstream-gap.md 第八节），**不要读它**。该暴露的是 core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，grid_size 占格 + default_direction/direction_mask/place_layer/canDrag，字段契约同上一文档）与 catalog 的 zones（7 条 id/name/allowedFurnitureTypes/allowedDirection，注意 zones 里没有房间矩形/尺寸字段）。做法：新建 core/src/controllers/admin/restaurant-levels.ts，静态 require 这两份数据并做 DTO 归一化（id 统一字符串、中文方向名转 1..4 码、dir=2/4 时宽高互换），在 restaurant-routes.ts 走既有 mountGet 模式与鉴权挂 GET /api/restaurant/levels；不唤醒 worker、不占账号队列、纯静态无 RPC。响应统一 { ok, data }，错误走 F-06 的 { ok, error, code } 口径。\n\n【房间矩形怎么来（F-49 补充证据，别再找 JSON）】上游房间矩形/比例是 .vue 硬编码，不在任何 JSON：RestaurantDecorRoom.vue:578-596 zoneBounds（101厨房 x3..5/y5..rows、102大厅 x7..cols/y3..rows、103出餐区 x6..6/y3..rows、105东北墙 y=2 一行、106西北墙 x=2 一列、107学艺区 x3..5/y3..4）+ :100-107 ZONE_RULES 的 dirMask（105=5 只允许方向 1/3，106=10 只允许 2/4，其余 15）+ :283-334 grid 缩放（tw=min(32,860/sumSpan,580/(sumSpan/2+102/32))、th=tw/2、初始 12×12、STAGE 1000×700）+ :514-520 proj。完整表见 docs/dev-board/upstream-gap.md 8.5-8.7，直接抄成你 controller 里的常量即可（建议放 DTO 构造处，矩形是给 web 的展示常量，无需新建数据文件）。另：catalog.zones 有 7 条但没有 dirMask，104 街区在上游 ZONE_RULES 里不存在（不可编辑）；本仓 expansion 只有 { level, nextLevelCost } 没有格数，按 12×12 兜底。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-52",
+      "type": "feat",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "title": "家具几何字段透传：furniture DTO 补 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer",
+      "scope": [
+        "core/src/services/restaurant/index.ts",
+        "core/src/services/restaurant/model.ts"
+      ],
+      "dependsOn": [
+        "F-49"
+      ],
+      "note": "F-46 的真实前置（通信协议 F-49 核对时发现）：本仓 core/src/services/restaurant/index.ts 的家具 DTO 里 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer 一个都没有，上游是靠 model.ts 的 buildFurnitureGeometryMap()（1d79f394 那条 +307 行 diff 的主体）从 gameConfig 塞进去。数据已就位：core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，F-49 提交 61dc35bd，字段契约见 docs/dev-board/upstream-gap.md 第八节）。要求：按基 id 建几何映射并合进家具 DTO；注意 dir=2/4 时 grid_size 宽高互换（上游 RestaurantDecorRoom.vue:213-220）、default_direction 1..4、direction_mask 取位（105 墙=5 只允许 1/3，106 墙=10 只允许 2/4）；缺失配置时给 FALLBACK（上游 :39 FALLBACK_FURNITURE_SPECS 只覆盖 20 来个基 id）。跨车道若碰 core/src/gameConfig 需报（数据文件已在库，只读）。验证：typecheck + 全量 core test 不新增失败。",
       "status": "todo",
       "startedAt": null,
       "doneAt": null
