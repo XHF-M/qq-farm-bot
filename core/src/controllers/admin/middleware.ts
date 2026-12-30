@@ -30,7 +30,7 @@ function createAuthRequired(ctx: AdminContext) {
     return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
         const token = String(req.headers['x-admin-token'] || '');
         if (!token || !ctx.tokens.has(token)) {
-            res.status(401).json({ ok: false, error: 'Unauthorized' });
+            res.status(401).json({ ok: false, error: 'Unauthorized', code: 'AUTH_UNAUTHORIZED' });
             return;
         }
         req.adminToken = token;
@@ -55,42 +55,19 @@ function getAccountIds(ctx: AdminContext): string[] {
     return getAccountList(ctx).map((account: any) => String(account.id || '')).filter(Boolean);
 }
 
-const isSoftRuntimeError = (err: any): boolean => {
-    const message = String(typeof err === 'string' ? err : err?.message || '');
-    return message === '账号未运行' || message === 'API Timeout';
-};
+// 判定表与响应装配都在 api-error.ts（F-06 第 2 步），这里只保留旧导出名给既有调用方。
+const {
+    isSoftRuntimeError,
+    isGatewayProtocolError,
+    getProtocolErrorMessage,
+    toApiError,
+    sendApiError,
+    sendApiErrorCode,
+} = require('./api-error');
 
-function isGatewayProtocolError(err: any): boolean {
-    const message = String(typeof err === 'string' ? err : err?.message || '').trim();
-    return String(err?.name || '') === 'GatewayError'
-        || typeof err?.errorMessage === 'string'
-        || typeof err?.error_message === 'string'
-        || /^(?:[\w-]+\.)+[\w-]+(?:\s+.*?)?\bcode=\d+(?:\s|$)/.test(message);
-}
-
-function getProtocolErrorMessage(err: any): string {
-    const direct = String(err?.errorMessage || err?.error_message || '').trim();
-    if (direct) return direct;
-
-    const message = String(typeof err === 'string' ? err : err?.message || '').trim();
-    if (!isGatewayProtocolError(err)) return '';
-    return message.match(/\bcode=\d+\b\s*(.*)$/)?.[1]?.trim() || '';
-}
-
+/** 兼容旧签名：100 处 catch 分支都调它，内部走 api-error 的统一出口。 */
 function handleApiError(res: Response, err: any): void {
-    const protocolMessage = getProtocolErrorMessage(err);
-    const payload: any = {
-        ok: false,
-        error: protocolMessage || (typeof err === 'string' ? err : err?.message) || 'Unknown error',
-    };
-    if (protocolMessage) payload.errorMessage = protocolMessage;
-    const errorCode = Number(err?.code);
-    if (Number.isFinite(errorCode) && errorCode !== 0) payload.errorCode = errorCode;
-    if (isSoftRuntimeError(err) || isGatewayProtocolError(err)) {
-        res.json(payload);
-        return;
-    }
-    res.status(500).json(payload);
+    sendApiError(res, err);
 }
 
 function resolveAccId(ctx: AdminContext, rawRef: any): string {
@@ -128,7 +105,10 @@ module.exports = {
     isSoftRuntimeError,
     isGatewayProtocolError,
     getProtocolErrorMessage,
+    toApiError,
     handleApiError,
+    sendApiError,
+    sendApiErrorCode,
     resolveAccId,
     getAccId,
     buildKnownFriendGidSettings,

@@ -15,6 +15,7 @@ const {
     getAccId,
     handleApiError,
     resolveAccId,
+    sendApiErrorCode,
 } = require('./middleware');
 
 function mountFarmRoutes(app: Application, ctx: AdminContext): void {
@@ -23,7 +24,8 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 完整状态
     app.get('/api/status', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.json({ ok: false, error: 'Missing x-account-id' });
+        // 全仓只有这一处把「缺账号」写成了 200：面板按状态码判断会漏，统一成 400。
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = ctx.provider.getStatus(id);
