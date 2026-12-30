@@ -483,3 +483,37 @@ proj(x,y) = { x: cx + (x-y)*tw, y: cy + (x+y-mid)*th }
 图鉴 4 个 `GetIllustrated*` 调用都带 `expectedErrorCodes` 含 1013002、`RefreshShopInfo` 带 1004015、
 网络层 `expectedError` 判据（源码断言）、稀有商店 not_open 静默且同账号同天只记一条日志、
 非未开放码（1002000）仍按 error 落 warn。
+
+## 十、F-50 结论：首屏只读 RPC 改成串行 + 跨调用闸门，不需要「每账号 in-flight 上限」
+
+上游 `buildTravelActivity()` 用 `Promise.all` 并发 7 个只读 RPC，注释里给了事故证据：并发把网关压到
+整段无回包，心跳连续 miss 5 次后账号被 forced offline（2026-12-19 03:54 实测）。
+
+### 10.1 本仓改法（对齐上游，但比上游多一层）
+
+- `core/src/services/activity-center/travel.ts` 的 `buildTravelActivity()` 拆成
+  `buildTravelActivity()`（串行闸门）+ `buildTravelActivityOnce()`（逐条 `await`）。
+- 逐条串行：`GetTravelInfo` → 背包 → `GetDogInfo`（trip）→ `GetDailyQuota`（memory）→ `GetDiaries`（memory）
+  → `GetCardBook`（memory）→ `GetMap`（memory）→ 邀请列表两条。`trip` 分区只走 3 个 RPC。
+- 跨调用闸门（上游没有）：`activityReadTail` 把并发的分区刷新串成一条链。面板总览 + 行程/明信片同时刷新、
+  或面板刷新撞上 `core/src/services/travel-auto.ts:371` 的自动化调用时，网关侧同一时刻仍只有 1 个只读请求在飞。
+  只有逐条 `await` 挡不住这种「两次调用各 7 条、共 14 条」的叠加。
+
+### 10.2 为什么不给 `core/src/utils/request-priority.ts` 加「每账号在途上限」
+
+运行模型里不存在「一个进程多条连接 + 多账号共用一个队列」：每个账号一个 worker 进程
+（`core/src/runtime/worker-manager.ts:134 createWorkerProcess()` → `fork()`），进程内连接是单例
+（`core/src/utils/network.ts:137 let currentConnection: ConnectionContext | null = null`，
+`isCurrentConnection()` 在 `core/src/utils/network.ts:436` 用 `currentConnection === context` 判定）。
+所以在途预算本来就是**进程级 = 账号级**：业务 3 + critical 2（心跳/ACE 各留 1），`farm`/`friend` 各 1，
+`background` 1 且仅在网关空闲时。再叠一层每账号上限只是把同一个数字写两处。
+
+真正的风险是**单个逻辑读的扇出**，修在调用方（travel.ts）而不是排队层；`request-priority.ts` 本次零改动，
+已从 F-50 的 scope 移除。
+
+### 10.3 验证
+
+新增 `core/tests/travel-activity-serial-read.test.js` 3 条（在途计数器锁死峰值）：
+单次 `getTravelActivity()` 的 8 个 RPC 顺序固定且在途峰值 = 1；三个分区并发进来峰值仍 = 1；
+`getTravelTrip()` 只发 `GetTravelInfo`/`GetDogInfo`/两条邀请列表。全量 core test 1133/1133/0，
+`tsc --noEmit` exit 0。串行纪律也写进 `docs/network-concurrency.md` 的「单个业务调用内的扇出」一节。

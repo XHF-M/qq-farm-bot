@@ -114,6 +114,31 @@ Gateway 是一条 WebSocket 长连接，所有业务共用它。这份文档说�
 
 当前已接入互斥的自动入口包括：登录启动序列、每日例行、农场巡检、好友巡查、推送触发巡田、好友申请处理、宠物同步、任务领取、神秘商人、化肥购买与立即施肥、收获后出售、宠物礼包拾取。
 
+## 单个业务调用内的扇出：串行读纪律
+
+队长站在「进程内所有连接共享一个队列」这一层，管不住**一个调用内部**一次扇出多少个请求。分层队列只保证在途总数不超过 3 个业务请求，它管不住「谁把这 3 个槽位一口气占满」。
+
+实测事故（2026-12-19 03:54）：进宠物旅行首屏时 `core/src/services/activity-center/travel.ts` 的 `buildTravelActivity()` 用 `Promise.all` 一次并发发出 7 个只读 RPC（`GetTravelInfo` / `CardBook GetCardBook` / `DogService GetDogInfo` / `CardBook GetDailyQuota` / `GetDiaries` / `GetMap` / 邀请列表两条）。网关整段无回包，心跳连续 miss 5 次后账号被 forced offline——心跳有独立保留槽位也救不回来，因为服务端侧是同一账号的限流窗口被打满，而不是客户端没发心跳。
+
+所以补一条调用方纪律：**一个逻辑读操作同一时刻只允许 1 个 RPC 在途**。
+
+- `buildTravelActivity()` 拆成「串行闸门 + 逐条 `await`」两层：
+  - 函数体内不再用 `Promise.all`，7 个读一条一条发，顺序按「重→轻」排（`GetTravelInfo` 先发，`trip` 分区只走 3 个 RPC，不读日记/卡册/地图）；
+  - `buildTravelActivity()` 外面套一层 promise 链（`activityReadTail`），把**跨调用**的并发也串起来：面板总览 + 行程/明信片两个分区同时刷新、或面板刷新撞上自动化的 `getTravelActivity()`（`core/src/services/travel-auto.ts:371`）时，网关侧同一时刻仍只有 1 个在途只读请求。
+- 契约测试 `core/tests/travel-activity-serial-read.test.js` 用「在途计数器」锁死这条纪律：单次首屏的在途峰值必须为 1，三个分区并发进来也必须为 1，`trip` 分区不得读日记/卡册/地图。
+
+新加活动服务（明信片、藏品、慈善红花等）时照同样口径写：先串行 `await`，再做跨调用闸门；不要用 `Promise.all` 把多个只读 RPC 一起打出去——`Promise.allSettled` 更糟，它会把限流失败静默当空数组，界面上直接变成「数据没了」。
+
+### 关于「每账号 in-flight 上限」的结论：不需要单独加
+
+看板 F-50 原本假设要在 `core/src/utils/request-priority.ts` 里补一个「每账号在途上限」。核对后确认**不需要**，理由是运行模型里不存在「一个进程多条连接、多个账号同抢一个队列」：
+
+- 每个账号一个 worker 进程（`core/src/runtime/worker-manager.ts:134 createWorkerProcess()` → `fork()`），面板 HTTP / Socket.IO 只通过 `callWorkerApi` 转发到对应账号的进程；
+- 每个 worker 进程里连接是单例：`core/src/utils/network.ts:137 let currentConnection: ConnectionContext | null = null`，`isCurrentConnection()`（`core/src/utils/network.ts:436`）拿 `currentConnection === context` 判定；
+- 因此在途预算是**进程级**的、也就是**账号级**的：业务 3（`MAX_BUSINESS_IN_FLIGHT`）+ critical 2，`farm` / `friend` 各 1，`background` 1 且仅空闲时。再叠一层「每账号上限」只是把同一个数字写在两个地方，出问题时反而不知道该信哪个。
+
+真正的风险在扇出（上面的 7 并发事故）而不是在账号维度，所以修在调用方（travel.ts）而不是修在排队层。
+
 ## 相关文件
 
 - `core/src/utils/request-priority.ts` — 班次、容量、调度选择（纯函数）
@@ -125,3 +150,4 @@ Gateway 是一条 WebSocket 长连接，所有业务共用它。这份文档说�
 - `core/tests/request-priority.test.js` — 分层与容量的契约测试
 - `core/tests/low-priority-gate.test.js` — 让路闸门与定时任务退避的契约测试
 - `core/tests/low-priority-gate.test.js` — 空闲判定与让路错误分类
+- `core/tests/travel-activity-serial-read.test.js` — 首屏只读 RPC 串行与跨调用闸门的契约测试
