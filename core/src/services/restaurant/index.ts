@@ -1987,6 +1987,72 @@ function createRestaurantService(deps: any) {
         };
     }
 
+    /**
+     * 结清偷师待缴学费（F-35，依据上游 bdd1a070 / 7a15698c）。
+     *
+     * RecallStudy 在学习者还欠着学费时会直接拒（1054111「有待缴学费」），上游的做法是降级成
+     * PayStudyTuition 把 pending 的熟练度落账后继续召回。学费理论上可能是钻石（ItemInfo 1004），
+     * 钻石不是自动化的常规消耗 —— 必须显式 allowDiamond 才付，否则抛 RESTAURANT_DIAMOND_PROTECTED。
+     * 结不清（读不到金额 / RPC 失败）就进阻塞终态：快照把这条从 recalling / payable / studyEndAtMs
+     * 里摘掉，免得每轮巡查对着不可能的召回反复打 RPC、极速模式还一直准点唤醒。
+     */
+    const STUDY_TUITION_DUE_CODE = 1054111;
+    /** 钻石（ItemInfo 1004）：学费是它时不能自动结清。 */
+    const DIAMOND_ITEM_ID = '1004';
+    /** dispatchId → 阻塞原因（结不清学费的那几条）。 */
+    const studyTuitionBlocked = new Map<string, string>();
+    function clearStudyTuitionBlock(dispatchId?: unknown) {
+        if (dispatchId == null || dispatchId === '') studyTuitionBlocked.clear();
+        else studyTuitionBlocked.delete(str(dispatchId));
+    }
+    function isStudyTuitionDueError(error: any): boolean {
+        const code = Number(error?.code)
+            || Number(String(error?.message || error || '').match(/\bcode=(\d+)\b/)?.[1] || 0);
+        return code === STUDY_TUITION_DUE_CODE || String(error?.message || error || '').includes('有待缴学费');
+    }
+    /** 读一条派遣当前待缴的学费（GetStudyDispatches 的 tuition 字段）；没有/读不到返回 null。 */
+    async function readStudyTuition(dispatchId: string) {
+        const reply = await rpc(STUDY_SERVICE, 'getStudyDispatches', 'GetStudyDispatchesRequest', 'GetStudyDispatchesReply');
+        const raw = (Array.isArray(reply?.records) ? reply.records : [])
+            .find((record: any) => str(record?.dispatch_id) === dispatchId);
+        if (!raw?.tuition) return null;
+        const tuition = itemDto(raw.tuition);
+        return Number(tuition?.count) > 0 ? tuition : null;
+    }
+    /**
+     * 结清一条派遣的待缴学费：PayStudyTuition 结算 pending 熟练度。
+     * 返回与召回同形的 gain，外加 cost / paidTuition，调用方日志能说清「这条是交完学费才结算的」。
+     */
+    async function settleStudyTuition(dispatchId: string, options: { allowDiamond?: boolean } = {}) {
+        const tuition = await readStudyTuition(dispatchId).catch(() => null);
+        const tuitionItemId = str(tuition?.id);
+        const tuitionCount = Number(tuition?.count) || 0;
+        if (tuitionItemId === DIAMOND_ITEM_ID && tuitionCount > 0 && options.allowDiamond !== true) {
+            const reason = `偷师任务 #${dispatchId} 待缴学费为钻石 ×${tuitionCount}，不在自动结清范围（需要显式 allowDiamond）`;
+            studyTuitionBlocked.set(dispatchId, reason);
+            fail(reason, 'RESTAURANT_DIAMOND_PROTECTED');
+        }
+        try {
+            const reply = await rpc(STUDY_SERVICE, 'payStudyTuition', 'PayStudyTuitionRequest', 'PayStudyTuitionReply', {
+                dispatch_id: dispatchId,
+            });
+            clearStudyTuitionBlock(dispatchId);
+            return {
+                endReason: 0,
+                learnedSec: '',
+                gain: studyGainDto(reply?.gain_result),
+                cost: reply?.cost ? itemDto(reply.cost) : null,
+                abandonedProficiency: str(reply?.abandoned_proficiency),
+                paidTuition: true,
+            };
+        } catch (error: any) {
+            if (error?.code === 'RESTAURANT_DIAMOND_PROTECTED') throw error;
+            const reason = `偷师任务 #${dispatchId} 待缴学费自动结清失败：${error?.message || error}，请进游戏结清后再召回`;
+            studyTuitionBlocked.set(dispatchId, reason);
+            fail(reason, 'RESTAURANT_STUDY_TUITION_BLOCKED');
+        }
+    }
+
     /** StudyState：1=LEARNING，2=DONE（已学完待结算），3=SETTLED（已结算落账）。 */
     const STUDY_STATE_DONE = 2;
     const STUDY_STATE_SETTLED = 3;
@@ -2250,28 +2316,53 @@ function createRestaurantService(deps: any) {
         });
     }
 
-    /** 召回：结算已学熟练度。 */
-    async function recallRestaurantStudy(dispatchId: unknown) {
+    /**
+     * 召回：结算已学熟练度。
+     *
+     * F-35：服务端回 1054111（有待缴学费）时不再直接失败 —— 降级成 PayStudyTuition 结清后继续，
+     * 返回值带 paidTuition=true 让日志说清「这条是交完学费才结算的」。学费是钻石时抛
+     * RESTAURANT_DIAMOND_PROTECTED；结不清就进阻塞态（快照会把它摘出召回清单）。
+     */
+    async function recallRestaurantStudy(dispatchId: unknown, options: { allowDiamond?: boolean } = {}) {
         return serializeMutation(async () => {
             if (dispatchId == null) fail('召回需要 dispatchId', 'RESTAURANT_BAD_REQUEST');
-            const reply = await rpc(STUDY_SERVICE, 'recallStudy', 'RecallStudyRequest', 'RecallStudyReply', {
-                dispatch_id: str(dispatchId),
-            });
-            return {
-                endReason: num(reply?.end_reason),
-                learnedSec: str(reply?.learned_sec),
-                gain: studyGainDto(reply?.gain_result),
-            };
+            const id = str(dispatchId);
+            const blocked = studyTuitionBlocked.get(id);
+            // 已确认结不清的派遣不再打 RPC：每轮重复调用只会刷失败日志。
+            if (blocked) fail(blocked, 'RESTAURANT_STUDY_TUITION_BLOCKED');
+            try {
+                const reply = await rpc(STUDY_SERVICE, 'recallStudy', 'RecallStudyRequest', 'RecallStudyReply', {
+                    dispatch_id: id,
+                });
+                clearStudyTuitionBlock(id);
+                return {
+                    endReason: num(reply?.end_reason),
+                    learnedSec: str(reply?.learned_sec),
+                    gain: studyGainDto(reply?.gain_result),
+                    paidTuition: false,
+                };
+            } catch (error: any) {
+                if (!isStudyTuitionDueError(error)) throw error;
+                return settleStudyTuition(id, { allowDiamond: options.allowDiamond === true });
+            }
         });
     }
 
-    /** 补交学费：把 pending 的熟练度真正落账。 */
-    async function payRestaurantStudyTuition(dispatchId: unknown) {
+    /** 补交学费：把 pending 的熟练度真正落账。学费是钻石时同样要显式 allowDiamond（F-35）。 */
+    async function payRestaurantStudyTuition(dispatchId: unknown, options: { allowDiamond?: boolean } = {}) {
         return serializeMutation(async () => {
             if (dispatchId == null) fail('交学费需要 dispatchId', 'RESTAURANT_BAD_REQUEST');
+            const id = str(dispatchId);
+            const tuition = await readStudyTuition(id).catch(() => null);
+            if (str(tuition?.id) === DIAMOND_ITEM_ID && Number(tuition?.count) > 0 && options.allowDiamond !== true) {
+                const reason = `偷师任务 #${id} 待缴学费为钻石 ×${Number(tuition?.count)}，不在自动结算范围（需要显式 allowDiamond）`;
+                studyTuitionBlocked.set(id, reason);
+                fail(reason, 'RESTAURANT_DIAMOND_PROTECTED');
+            }
             const reply = await rpc(STUDY_SERVICE, 'payStudyTuition', 'PayStudyTuitionRequest', 'PayStudyTuitionReply', {
-                dispatch_id: str(dispatchId),
+                dispatch_id: id,
             });
+            clearStudyTuitionBlock(id);
             return {
                 cost: reply?.cost ? itemDto(reply.cost) : null,
                 gain: studyGainDto(reply?.gain_result),
@@ -2359,18 +2450,30 @@ function createRestaurantService(deps: any) {
         if (options?.study) {
             const state = await readStudyState();
             const nowSec = state.nowSec;
-            const finishedDispatches = state.dispatches.filter(isStudyDispatchFinished);
-            const staleDispatches = state.dispatches.filter((d: any) => isStudyDispatchStale(d, nowSec));
-            const tuitionDue = studyTuitionDue(state.dispatches);
+            // 阻塞终态清理（F-35）：用户可能在游戏里把学费结了，不在列表里的记录就别再挡着。
+            for (const blockedId of [...studyTuitionBlocked.keys()]) {
+                if (!state.dispatches.some((d: any) => d.dispatchId === blockedId)) studyTuitionBlocked.delete(blockedId);
+            }
+            // 结不清学费的派遣不再参与自动召回/交学费，也不再驱动极速模式的准点唤醒。
+            const blockedDispatches = state.dispatches.filter((d: any) => studyTuitionBlocked.has(d.dispatchId));
+            const activeDispatches = state.dispatches.filter((d: any) => !studyTuitionBlocked.has(d.dispatchId));
+            const finishedDispatches = activeDispatches.filter(isStudyDispatchFinished);
+            const staleDispatches = activeDispatches.filter((d: any) => isStudyDispatchStale(d, nowSec));
+            const tuitionDue = studyTuitionDue(activeDispatches);
             study = {
-                recallingCount: state.dispatches.filter((d: any) => d.canRecall).length,
-                recalling: state.dispatches.filter((d: any) => d.canRecall)
+                recallingCount: activeDispatches.filter((d: any) => d.canRecall).length,
+                recalling: activeDispatches.filter((d: any) => d.canRecall)
                     .map((d: any) => ({ dispatchId: d.dispatchId, dishId: d.dishId, dishName: d.dishName })),
                 /** 待交学费：我在学的 dispatch 里 pending_proficiency > 0 且召回不掉的那些（F-17）。 */
                 payableCount: tuitionDue.length,
                 payable: tuitionDue.map((d: any) => ({
                     dispatchId: d.dispatchId, dishId: d.dishId, dishName: d.dishName,
                     pendingProficiency: d.pendingProficiency, tuition: d.tuition,
+                })),
+                /** 学费结不清、等用户处理的条数与原因（F-35）：只用于日志，不参与自动动作。 */
+                tuitionBlockedCount: blockedDispatches.length,
+                tuitionBlocked: blockedDispatches.map((d: any) => ({
+                    dispatchId: d.dispatchId, dishName: d.dishName, reason: studyTuitionBlocked.get(d.dispatchId) || '',
                 })),
                 exposableCount: state.learners.filter((l: any) => l.canExpose).length,
                 exposable: state.learners.filter((l: any) => l.canExpose)
@@ -2383,13 +2486,13 @@ function createRestaurantService(deps: any) {
                  * GetStudyDispatches 会连历史记录一起返回，而已中断/已结算的记录永远 !canRecall，
                  * 用反推法会被当成「一直有偷学在进行」，自动派学永久不触发（F-08 根因）。
                  */
-                studyingCount: state.dispatches.filter((d: any) => isStudyDispatchStudying(d, nowSec)).length,
+                studyingCount: activeDispatches.filter((d: any) => isStudyDispatchStudying(d, nowSec)).length,
                 /** 已学过（已结算 / 已中断）的条数：只用于日志说明，不参与派学判定。 */
                 finishedCount: finishedDispatches.length,
                 /** 卡住的历史记录条数（学时过完还没学满）：同样不占派学名额，只用于日志说明。 */
                 staleCount: staleDispatches.length,
                 /** 最早需要唤醒结算的时间（本地毫秒），0 = 没有进行中/待结算的派驻（F-22 准点唤醒）。 */
-                studyEndAtMs: studyActiveEndMs(state.dispatches),
+                studyEndAtMs: studyActiveEndMs(activeDispatches),
             };
         }
         // 自动研发：开了研发开关，或前端带 research=1 查「可研发」清单时，才读菜谱（GetAllRecipeProgress 一个 RPC，按需才花流量）。
@@ -2663,8 +2766,14 @@ function createRestaurantService(deps: any) {
         dispatchRestaurantStudy: (hostGid: unknown, dishId: unknown, hostType: unknown = 0) => (
             sceneRun(() => dispatchRestaurantStudy(hostGid, dishId, hostType))
         ),
-        recallRestaurantStudy: (dispatchId: unknown) => sceneRun(() => recallRestaurantStudy(dispatchId)),
-        payRestaurantStudyTuition: (dispatchId: unknown) => sceneRun(() => payRestaurantStudyTuition(dispatchId)),
+        recallRestaurantStudy: (dispatchId: unknown, options?: { allowDiamond?: boolean }) => (
+            sceneRun(() => recallRestaurantStudy(dispatchId, options || {}))
+        ),
+        payRestaurantStudyTuition: (dispatchId: unknown, options?: { allowDiamond?: boolean }) => (
+            sceneRun(() => payRestaurantStudyTuition(dispatchId, options || {}))
+        ),
+        /** 学费阻塞态清理（F-35）：用户手动结清后清掉，自动召回下一轮就能重新尝试。 */
+        clearStudyTuitionBlock: (dispatchId?: unknown) => clearStudyTuitionBlock(dispatchId),
         exposeRestaurantLearner: (hostGid: unknown, learnerGid: unknown, dispatchId: unknown) => (
             sceneRun(() => exposeRestaurantLearner(hostGid, learnerGid, dispatchId))
         ),

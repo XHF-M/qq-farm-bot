@@ -375,6 +375,14 @@ function createRestaurantAutomation(deps: {
                                 }
                                 await sleep(RESTAURANT_STEP_SPACER_MS);
                             }
+                        } else if (Number(study.tuitionBlockedCount) > 0) {
+                            // F-35：有记录卡在「待缴学费结不清」的阻塞态，快照已经把它们摘出召回清单。
+                            // 这里必须把原因写进日志，否则面板只会看到「没有到召回点的偷学」，用户不知道要手动结清。
+                            const reasons = (study.tuitionBlocked || [])
+                                .map((row: any) => row?.reason)
+                                .filter(Boolean)
+                                .join('；');
+                            skip('偷学召回', reasons || '有待缴学费未结清，请进游戏结清后再召回');
                         } else {
                             skip('偷学召回', '没有到召回点的偷学');
                         }
