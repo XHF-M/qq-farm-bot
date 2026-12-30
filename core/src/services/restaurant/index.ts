@@ -776,23 +776,32 @@ function createRestaurantService(deps: any) {
     }
 
     /** 雇员（Staff）：job 1 厨子 / 2 服务员 / 3 保安。 */
+    /**
+     * 特长（Buff）→ 前端/自动雇佣共用视图。
+     *
+     * 自动雇佣（F-23）按 `type` 去重、按 `grade`/`effectValue` 比增益，按 `scopeRole`/`scopeKind`
+     * 判岗位对口，所以这几个字段必须原样保留数字语义（effect_value 服务端是 int64，这里转成字符串
+     * 给前端，自动雇佣侧自己 Number()）。
+     */
+    function buffDto(buff: any) {
+        const meta = buffById.get(Number((buff as any)?.cfg_id) || 0) || null;
+        return {
+            cfgId: str(buff?.cfg_id),
+            type: num(buff?.type),
+            grade: num(buff?.grade),
+            effectValue: str(buff?.effect_value),
+            dayStart: str(buff?.day_start),
+            endTime: str(buff?.end_time),
+            name: meta?.name || String(buff?.name || ''),
+            desc: meta?.desc || '',
+            scopeKind: num(buff?.scope_kind),
+            scopeRole: num(buff?.scope_role),
+        };
+    }
+
     function staffDto(staff: any) {
         const job = num(staff?.job);
-        const buffs = Array.isArray(staff?.buffs) ? staff.buffs.map((buff: any) => {
-            const meta = buffById.get(Number((buff as any)?.cfg_id) || 0) || null;
-            return {
-                cfgId: str(buff?.cfg_id),
-                type: num(buff?.type),
-                grade: num(buff?.grade),
-                effectValue: str(buff?.effect_value),
-                dayStart: str(buff?.day_start),
-                endTime: str(buff?.end_time),
-                name: meta?.name || String(buff?.name || ''),
-                desc: meta?.desc || '',
-                scopeKind: num(buff?.scope_kind),
-                scopeRole: num(buff?.scope_role),
-            };
-        }) : [];
+        const buffs = Array.isArray(staff?.buffs) ? staff.buffs.map(buffDto) : [];
         const profile = staff?.profile || null;
         return {
             staffId: str(staff?.staff_id),
@@ -1205,6 +1214,10 @@ function createRestaurantService(deps: any) {
                 itemId: COIN_ITEM_ID,
                 count: cost.wage,
             })),
+            /** 特长（自动雇佣按品阶/岗位对口打分，F-23）。之前没暴露，面板也看不到候选人特长。 */
+            buffs: Array.isArray(candidate?.buffs) ? candidate.buffs.map(buffDto) : [],
+            /** 候选是否已在别人店里上班（好友候选被别家雇佣时不能再雇）。 */
+            employerShop: !!candidate?.employer_shop,
         };
     }
 
@@ -1235,6 +1248,43 @@ function createRestaurantService(deps: any) {
             overview,
             tiers: catalog.staff_tiers,
         };
+    }
+
+    /**
+     * 雇主状态（自动雇佣用，F-23）：`max_staffs` 与 `quotas` 只在
+     * `GetEmployOverviewReply.employer_state` 里（`restaurantpb.proto:940-951`），
+     * `Restaurant` 消息本身没有这两个字段，所以自动雇佣不能只靠巡查快照。
+     *
+     * `StaffQuota.max === 0` 的含义是「该岗位无单岗上限，只受 max_staffs 总人数限制」，
+     * 不是「没有位置」——判定逻辑在 services/restaurant/auto-staff.ts 的 staffVacancy。
+     */
+    async function getRestaurantEmployerState() {
+        const overview = await rpc(STAFF_SERVICE, 'getEmployOverview', 'GetEmployOverviewRequest', 'GetEmployOverviewResponse');
+        const employer = overview?.employer_state || null;
+        return {
+            capacity: num(employer?.max_staffs),
+            staffs: Array.isArray(employer?.staffs) ? employer.staffs.map(staffDto) : [],
+            quotas: Array.isArray(employer?.quotas) ? employer.quotas.map((quota: any) => ({
+                job: num(quota?.job),
+                count: num(quota?.count),
+                max: num(quota?.max),
+            })) : [],
+            /** 今日已激活特长（跨雇员全局，自动雇佣去重时要用）。 */
+            todayBuffs: Array.isArray(overview?.active_buffs) ? overview.active_buffs.map(buffDto) : [],
+        };
+    }
+
+    /** 人才市场候选（自动雇佣视图）；读失败降级成空列表，不影响巡查本身。 */
+    async function getRestaurantHireCandidates() {
+        try {
+            const reply = await rpc(STAFF_SERVICE, 'getStaffCandidates', 'GetStaffCandidatesRequest', 'GetStaffCandidatesResponse', {});
+            return Array.isArray(reply?.candidates)
+                ? reply.candidates.map((candidate: any, index: number) => staffCandidateDto(candidate, index))
+                : [];
+        } catch (error: any) {
+            logWarn('餐厅', `餐厅雇佣候选读取失败：${error?.message || error}`, { module: 'restaurant', event: '餐厅候选' });
+            return [];
+        }
     }
 
     /**
@@ -2602,6 +2652,10 @@ function createRestaurantService(deps: any) {
             hostGids?: unknown[],
             options?: { fast?: boolean, deadline?: number, myLevel?: number },
         ) => sceneRun(() => autoDispatchRestaurantStudy(hostGids, options)),
+        /** 雇主状态（岗位配额/总人数/今日特长），自动雇佣用（F-23）。 */
+        getRestaurantEmployerState: () => sceneRun(() => getRestaurantEmployerState()),
+        /** 人才市场候选（含特长与费用档位），自动雇佣用（F-23）。 */
+        getRestaurantHireCandidates: () => sceneRun(() => getRestaurantHireCandidates()),
         /**
          * 巡查快照入口顺带预热好友基础缓存（F-21）。
          *

@@ -970,6 +970,36 @@ function runRestaurantTick(): Promise<void> {
             ),
             dispatchStudy: (options?: any) => restaurant.autoDispatchRestaurantStudy(undefined, options),
             scheduleStudyWake: (endAtMs: number) => scheduleRestaurantStudyWake(endAtMs),
+            // 自动雇佣（F-23）：席位/配额/候选都在 auto-staff.ts 里算，这里只注入 RPC。
+            // availableCoins 直接用本轮巡查快照的 coin（不再为查余额多发一次协议）。
+            autoHire: async (snapshot: any) => {
+                const {
+                    autoHireStaff,
+                } = require('../services/restaurant/auto-staff');
+                const {
+                    restaurantHireRoles, restaurantHireHours, restaurantHireLimit,
+                } = require('../config/restaurant-automation');
+                return autoHireStaff({
+                    readEmployState: () => restaurant.getRestaurantEmployerState(),
+                    readCandidates: () => restaurant.getRestaurantHireCandidates(),
+                    availableCoins: async () => Number(snapshot?.coin) || 0,
+                    hire: (plan: any) => restaurant.operateRestaurantAction('hire', {
+                        source: plan.source,
+                        job: plan.role,
+                        tierId: plan.tierId,
+                        cfgId: plan.source === 1 ? plan.cfgId : undefined,
+                        targetId: plan.source === 2 ? plan.targetId : undefined,
+                    }),
+                    log,
+                }, {
+                    roles: restaurantHireRoles(automation.restaurant_hire_roles),
+                    hours: restaurantHireHours(automation.restaurant_hire_hours),
+                    coinLimit: restaurantHireLimit(automation.restaurant_hire_limit),
+                    allowFriend: automation.restaurant_hire_friend === true,
+                    // 自己不能雇自己（服务端也拒），顺手挡在候选筛选之前。
+                    blockedGids: [String((getUserState() || {}).gid || '0')],
+                });
+            },
             log,
         });
     }
@@ -989,6 +1019,7 @@ function runRestaurantTick(): Promise<void> {
         studyExpose: automation.restaurant_auto_study_expose === true,
         studyDispatch: automation.restaurant_auto_study_dispatch === true,
         studyFast: automation.restaurant_auto_study_fast === true,
+        hire: automation.restaurant_auto_hire === true,
     }).then(() => undefined);
 }
 

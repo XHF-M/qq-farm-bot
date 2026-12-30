@@ -217,24 +217,35 @@ function createRestaurantActions(ctx: any) {
 
     async function hireStaff(payload: any) {
         return serializeMutation(async () => {
-            const cfgId = intValue(payload.cfgId ?? payload.staffCfgId ?? payload.staff_cfg_id ?? payload.cfg_id, '员工编号', 1);
             const tierId = intValue(payload.tierId ?? payload.optionId ?? payload.tier_id ?? 1, '雇佣档位', 1, 99);
             const job = intValue(payload.job ?? payload.role ?? 2, '职位', 1, 3);
             const source = intValue(payload.source ?? 1, '候选来源', 1, 3);
+            const rawCfgId = payload.cfgId ?? payload.staffCfgId ?? payload.staff_cfg_id ?? payload.cfg_id;
+            const rawTargetId = Number(payload.targetId ?? payload.target_id ?? payload.gid ?? 0);
+            const targetId = Number.isSafeInteger(rawTargetId) && rawTargetId > 0 ? rawTargetId : 0;
+            // source=1 是系统 NPC（按 cfg_id 认人，cfg_id 必须 ≥1）；
+            // source=2 是好友（**没有 cfg_id**，只按 target.gid 认人）——原来这里对 cfgId 一律要求 ≥1，
+            // 好友候选的 cfg_id 是 0，于是面板的「雇佣」按钮永远过不了校验（F-23 修的缺口）。
+            if (source === 2 && !targetId) fail('雇佣好友需要候选 gid', 'RESTAURANT_BAD_REQUEST');
+            const cfgId = source === 2
+                ? Math.max(0, Number(rawCfgId) || 0)
+                : intValue(rawCfgId, '员工编号', 1);
             const target: any = { source, tier_id: tierId, job, cfg_id: cfgId };
-            const targetId = Number(payload.targetId ?? payload.target_id ?? payload.gid ?? 0);
-            if (Number.isSafeInteger(targetId) && targetId > 0) target.target_id = targetId;
+            if (targetId > 0) target.target_id = targetId;
             const reply = await rpc(STAFF_SERVICE, 'hireStaff', 'HireStaffRequest', 'HireStaffResponse', { targets: [target] });
             const result = (reply?.results || [])[0] || null;
             if (result && num(result.code) > 0) fail(`雇佣失败（错误码 ${num(result.code)}）`, 'RESTAURANT_HIRE_FAILED');
             const staff = result?.staff || null;
-            const name = String(staff?.profile?.name || '') || `员工 ${cfgId}`;
+            const name = String(staff?.profile?.name || '')
+                || (source === 2 ? `好友 ${targetId}` : `员工 ${cfgId}`);
             return {
                 action: 'hire',
                 hired: true,
                 staff: staff ? {
                     staffId: str(staff.staff_id),
                     cfgId: str(staff.cfg_id),
+                    gid: str(staff.profile?.gid),
+                    source: num(staff.profile?.source) || source,
                     job: num(staff.job),
                     name,
                 } : null,

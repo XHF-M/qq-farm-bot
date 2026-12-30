@@ -38,6 +38,7 @@ const RESTAURANT_AUTOMATION_KEYS = [
     'restaurant_auto_study_expose',
     'restaurant_auto_study_dispatch',
     'restaurant_auto_study_fast',
+    'restaurant_auto_hire',
 ] as const;
 
 /** 首跑延后 240 秒，避开登录后农场主循环与其它活动首轮同步。 */
@@ -64,6 +65,12 @@ function createRestaurantAutomation(deps: {
     restockAll: () => Promise<any>;
     cleanTrash: () => Promise<any>;
     claimWage: () => Promise<any>;
+    /**
+     * 自动雇佣（F-23，实现在 ./auto-staff.ts）：按岗位配额 + 候选人特长品阶挑最优的一单，
+     * 单轮最多雇 HIRE_MAX_ROUNDS_PER_TICK 个。模块自己处理「没岗位 / 钱不够 / 没候选人」，
+     * 只回 { changed, detail }，不抛错。
+     */
+    autoHire?: (snapshot: any) => Promise<{ changed: boolean, detail: string }>;
     claimOffline: () => Promise<any>;
     /** 每日分享状态（share_id=204 的本地缓存快照，不发 RPC）。缺省时按「未知 → 照常尝试」处理。 */
     dailyShareState?: () => any;
@@ -92,7 +99,7 @@ function createRestaurantAutomation(deps: {
     const {
         getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, placeOrders, processOrders,
         researchDish, listDish, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
-        dailyShareState, claimDailyShare, giftDecor, scheduleStudyWake,
+        dailyShareState, claimDailyShare, giftDecor, scheduleStudyWake, autoHire,
     } = deps;
     const sleep = deps.sleep || ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
     /** 同一原因一天只记一次日志，避免每轮刷屏。 */
@@ -271,6 +278,7 @@ function createRestaurantAutomation(deps: {
 
             if (flags.claimWage) {
                 if (Number(snapshot.staffCount) <= 0) {
+                    // 没有雇员时不禁用自动雇佣：自动雇佣本身就是为了招到第一个雇员。
                     skip('领工资', '没有雇员');
                 } else {
                     // unclaimedWage 为 null/undefined 表示快照拿不到工资概览，按「可领」照常尝试；
@@ -285,6 +293,20 @@ function createRestaurantAutomation(deps: {
                         skip('领工资', '没有可领工资');
                     }
                 }
+            }
+
+            // ---------- 自动雇佣（F-23） ----------
+            // 放在领工资之后：先把能领的工资领了，再用金币去雇人。
+            // 不按快照的 staffCount/canHire 预判（快照的 employeeLimit 来自等级配置，
+            // 服务端真正卡的是 max_staffs + StaffQuota，只能在 GetEmployOverview 里看到），
+            // 由 auto-staff 自己按配额判定空位；本轮没有空位它会回 detail 说明。
+            if (flags.hire && autoHire) {
+                let hireResult: any = null;
+                if (await step('自动雇佣', async () => { hireResult = await autoHire(snapshot); })) {
+                    if (hireResult?.changed) done('自动雇佣', hireResult.detail);
+                    else skip('自动雇佣', hireResult?.detail || '本轮没有可雇佣对象');
+                }
+                await sleep(RESTAURANT_STEP_SPACER_MS);
             }
 
             // ---------- 自动研发 ----------

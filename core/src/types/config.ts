@@ -193,6 +193,16 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_study_expose: boolean;
   /** 餐厅：偷学 — 自动派学（挑好友的菜去学，默认关闭） */
   restaurant_auto_study_dispatch: boolean;
+  /** 餐厅：自动雇佣（按特长品阶与岗位对口挑最优候选人，默认关闭） */
+  restaurant_auto_hire: boolean;
+  /** 餐厅：自动雇佣要招的岗位（1=厨师 2=服务员 3=保安，默认三岗全招） */
+  restaurant_hire_roles: number[];
+  /** 餐厅：自动雇佣的雇佣时长档（6 / 12 / 24 小时，默认 6） */
+  restaurant_hire_hours: number;
+  /** 餐厅：自动雇佣的单次工资上限（美食金币，0 = 不限） */
+  restaurant_hire_limit: number;
+  /** 餐厅：自动雇佣是否允许雇好友（source=2，默认关闭） */
+  restaurant_hire_friend: boolean;
   /**
    * 餐厅：偷学 — 极速偷师（跨好友择优 + 学完准点唤醒，默认关闭）。
    * 打开后派学扫描上限 4→8、按等级/熟练度/学费择优，并在最早结束时间准点唤醒巡查。

@@ -141,10 +141,72 @@ function clampMinutes(value: unknown, fallback: number): number {
     return Math.min(RESTAURANT_CHECK_MINUTES_MAX, Math.max(RESTAURANT_CHECK_MINUTES_MIN, number));
 }
 
-export function normalizeRestaurantSetting(key: string, value: unknown): boolean | number | string[] {
+/**
+ * 自动雇佣（F-23）的配置口径。
+ *
+ * `restaurant_hire_roles`：要招的岗位，1=厨师 2=服务员 3=保安，默认三个都招；
+ * `restaurant_hire_hours`：雇佣时长档，服务端只认 6/12/24 小时（对应 `hire_sec`）；
+ * `restaurant_hire_limit`：**单次工资上限**（美食金币），0 = 不限，超过上限的候选人跳过；
+ * `restaurant_hire_friend`：是否允许雇好友（source=2）。默认关——雇好友要花自己的工资
+ *   给好友发钱，属于社交动作，和雇系统 NPC 不是一回事，让用户显式开。
+ */
+export const RESTAURANT_HIRE_ROLES_KEY = 'restaurant_hire_roles';
+export const RESTAURANT_HIRE_ROLES_DEFAULT = [1, 2, 3];
+export const RESTAURANT_HIRE_HOURS_KEY = 'restaurant_hire_hours';
+export const RESTAURANT_HIRE_HOURS_DEFAULT = 6;
+export const RESTAURANT_HIRE_LIMIT_KEY = 'restaurant_hire_limit';
+export const RESTAURANT_HIRE_LIMIT_DEFAULT = 0;
+export const RESTAURANT_HIRE_LIMIT_MAX = 10_000_000;
+export const RESTAURANT_HIRE_FRIEND_KEY = 'restaurant_hire_friend';
+export const RESTAURANT_HIRE_HOURS_OPTIONS = [6, 12, 24];
+
+/** 归一化岗位列表：只留 1/2/3、去重、升序；非法或空回落到默认三岗。 */
+export function restaurantHireRoles(value: unknown): number[] {
+    const rows = Array.isArray(value)
+        ? value
+        : (typeof value === 'string' ? value.split(/[,\s]+/) : []);
+    const roles = [...new Set(rows
+        .map((row: any) => Number(row))
+        .filter((role: number) => [1, 2, 3].includes(role)))]
+        .sort((a, b) => a - b);
+    return roles.length ? roles : [...RESTAURANT_HIRE_ROLES_DEFAULT];
+}
+
+/** 归一化雇佣时长：只认 6/12/24，其他一律回落到默认 6 小时。 */
+export function restaurantHireHours(value: unknown): number {
+    const hours = Number(value);
+    return RESTAURANT_HIRE_HOURS_OPTIONS.includes(hours) ? hours : RESTAURANT_HIRE_HOURS_DEFAULT;
+}
+
+/** 归一化单次工资上限：非负整数，0 = 不限；非法回落默认 0。 */
+export function restaurantHireLimit(value: unknown): number {
+    const limit = Number(value);
+    if (!Number.isFinite(limit) || limit <= 0) return RESTAURANT_HIRE_LIMIT_DEFAULT;
+    return Math.min(RESTAURANT_HIRE_LIMIT_MAX, Math.floor(limit));
+}
+
+export function normalizeRestaurantSetting(key: string, value: unknown): boolean | number | string[] | number[] {
     if (key === RESTAURANT_DECOR_GIFT_GIDS_KEY) {
         // 好友列表：只保留合法 gid，非法项静默丢弃（保存面板表单时不该因为一个错 gid 整单失败）。
         return restaurantDecorGiftGids(value);
+    }
+    if (key === RESTAURANT_HIRE_ROLES_KEY) {
+        // 岗位列表：静默过滤非法项；全非法时回落到默认三岗，别把「一个都没选」存成空数组。
+        return restaurantHireRoles(value);
+    }
+    if (key === RESTAURANT_HIRE_HOURS_KEY) {
+        const hours = Number(value);
+        if (!RESTAURANT_HIRE_HOURS_OPTIONS.includes(hours)) {
+            throw Object.assign(new Error('餐厅雇佣时长只支持 6 / 12 / 24 小时'), { code: 'INVALID_CONFIG' });
+        }
+        return hours;
+    }
+    if (key === RESTAURANT_HIRE_LIMIT_KEY) {
+        const limit = typeof value === 'boolean' || value === null || value === '' ? Number.NaN : Number(value);
+        if (!Number.isInteger(limit) || limit < 0 || limit > RESTAURANT_HIRE_LIMIT_MAX) {
+            throw Object.assign(new Error('餐厅单次雇佣工资上限必须是 0（不限）或正整数'), { code: 'INVALID_CONFIG' });
+        }
+        return limit;
     }
     if (key === 'restaurant_check_minutes' || key === 'restaurant_check_max_minutes') {
         // 布尔值不能被 Number() 悄悄转成 0/1，直接判非法。
@@ -193,3 +255,4 @@ export function restaurantCheckIntervalMs(
 ): number {
     return restaurantCheckIntervalMinutes(automation, random) * 60_000;
 }
+
