@@ -212,3 +212,18 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
   访客视图只是只读快照。下一步只能抓包真实客户端「进好友餐厅」的完整调用序列（餐厅 UI 在运行时下载的子包里，100 包只解出 main 子包，静态找不到调用点）。
   现状处理：`withVisit` 两条都失败时抛第一次的 1054114（比访客视图的 1054003 更贴近真实原因），自动派学按 host 打冷却跳过，UI 提示「这位好友暂时学不了」。
 - `ProcessOrders` 请求体已补 `timestamp`、回包改读 `receipts / rejected_checkouts`，真机验证 `1000020` 已消失（返 `processed:0`，因当前无在座订单）。
+
+## 8. 活动 122（成长基金）子字段 f12 解码修正（F-18）
+
+- 现象：`ActivityListReply` 里活动 122 的 `growth_fund` 子字段整块降级，`pending_gifts` 全丢，日志报
+  `invalid wire type 6 at offset 3`（我们的复现体首字符不同时报 `wire type 7`，同一类错误）。
+- 根因：`core/src/proto/milk-tea.proto` 的 `GrowthFundPendingGift.gift_id` 原标 `int64`，但实机 f12 形态是
+  `msg(1:2,5:0,6:2,7:0,8:0,9:0)` —— field 1 的 tag 是 `(1<<3)|2`，**wire type 2 = string**。标 int64 后解码器把字符串的
+  长度与正文当成 varint/tag 继续往后读，偏移 3 处读到非法 wire type，整个子消息解失败并降级。
+- 修正：`string gift_id = 1;`（与上游 `muyuewang/qq-farm-bot-404` d3dfc1c7 一致，同一抓包样本）。
+- 影响面：全仓无消费点（`gift_id` / `pending_gifts` 在 `core/src`、`web/src` 内零引用），只影响解码，不需要把数值当字符串改写。
+- 验证：最小构造体 `f12:w2:msg(1:2 "gift_6f1234…", 5:0 1798650000, 6:2 "note", 7:0 1, 8:0 1, 9:0 1220537209)`
+  用 `gamepb.activitypb.ActivityBodyGrowthFund` 解码 → `level=8`、`pending_gifts.length=1`、
+  `gift_id='gift_6f1234567890abcdef1234567890'`（typeof string）、`confirm_deadline_at=1798650000`、`state=1`；
+  同一字节用 `int64 gift_id` 的临时 schema 解码则抛 `invalid wire type ... at offset 3`（反向对照）。
+- 待补用例（交质量医生 qa 车道）：把上面的最小构造体固化成仓库用例，锁 `gift_id` 为 string 且 `pending_gifts` 不降级。
