@@ -475,10 +475,13 @@
         "core/src/services/restaurant/auto.ts",
         "core/src/config/restaurant-automation.ts"
       ],
-      "status": "blocked",
+      "status": "todo",
       "owner": "玩法后端",
-      "dependsOn": [],
-      "note": "F-01 核对发现缺口：core/src/services/restaurant/share.ts 只有手动入口（share_id=204，固定奖 80041:1 餐厅外卖×1），无自动化开关；牧场侧有每日自动分享流程可参照。状态 blocked=待用户确认是否要做，确认后 claim 开工。 【F-27 补充】真机 ReportShare{share_id:204, doc_id:3005}，而 core/src/services/restaurant/share.ts:20 默认 DEFAULT_DOC_ID=3001；204 回包是全量 share_infos 快照（204/1/102/28 四条），不是单条增量。若要做，doc_id 改 3005 且 ReportShare 回包按 F-30 的 map 修正后解析。"
+      "dependsOn": [
+        "F-30"
+      ],
+      "note": "用户 15:16 拍板：做。原 F-01 发现：core/src/services/restaurant/share.ts 只有手动入口（share_id=204，固定奖 80041:1 餐厅外卖×1），无自动化开关；牧场侧有每日自动分享流程可参照。【F-27 真机证据，tools/capture-20261230/README.md §⑥】客户端发的是 ReportShare{share_id:204, doc_id:3005}，而我们 core/src/services/restaurant/share.ts:20 的 DEFAULT_DOC_ID=3001（3001–3007 同在 ShareDoc 文案批次里，服务端是否认 doc_id 未知，先改 3005 再实机打一次）；204 的回包是全量 share_infos 快照（204/1/102/28 四条），不是本 share_id 的增量——解析依赖 F-30 把 sharepb 的 ReportShareReply 改成 map<int64,ShareInfo> share_infos=1。做：新增餐厅每日分享自动化开关（参照牧场每日自动分享流程与命名），doc_id 改 3005，share.ts 消费侧按 F-30 后的字段结构改（不再用 field_1/field_4），失败不阻断其他自动化步骤并记日志；加开关配置项到 core/src/config/restaurant-automation.ts（core/src/types/config.ts 属 panel-api，跨车道只加字段）。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-17",
@@ -618,14 +621,15 @@
       "type": "chore",
       "lane": "web-panel",
       "owner": "面板前端",
-      "status": "todo",
+      "status": "doing",
       "title": "偷师 banner 文案与状态：进行中显示已积累熟练度，status=2 显示「已完成，待召回」",
       "scope": [
         "web/src/components/restaurant/RestaurantPanel.vue",
         "web/tests/restaurant-ui.test.mjs"
       ],
       "dependsOn": [],
-      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 ffe76c1c + a727ca01，同时覆盖 7563ff1e 的面板部分。要点：「我在学」banner 用 pendingMastery 显示「已积累熟练度 N/M」而不是 gainedMastery；活跃派驻判定从 status===1 放宽到 [1,2]，status=2 时文案「已完成，待召回」且进度条 100%；岗位配额里 max=0 显示「不限」；候选 key 从 staffCfgId 改为 cfgId/uid 复合键（好友雇佣无 cfgId）。先与 F-03 的九分区拆分并行不冲突时再做，改完 typecheck + test + build 三绿。"
+      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 ffe76c1c + a727ca01，同时覆盖 7563ff1e 的面板部分。要点：「我在学」banner 用 pendingMastery 显示「已积累熟练度 N/M」而不是 gainedMastery；活跃派驻判定从 status===1 放宽到 [1,2]，status=2 时文案「已完成，待召回」且进度条 100%；岗位配额里 max=0 显示「不限」；候选 key 从 staffCfgId 改为 cfgId/uid 复合键（好友雇佣无 cfgId）。先与 F-03 的九分区拆分并行不冲突时再做，改完 typecheck + test + build 三绿。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-26",
@@ -707,6 +711,22 @@
         "F-27"
       ],
       "note": "F-27 解析时发现的同一车道缺陷：core/src/proto/sharepb.proto 的 ReportShareRequest/ReportShareReply 与真机包不符——请求缺 params(2)/channel(3)，回包把 map<int64,ShareInfo> 误写成 bytes result=1（protobufjs 只保留最后一条 share_info，另外三条静默丢掉，真机 204 回包是全量 share_infos 快照 204/1/102/28 四条）。对照 core/src/proto/ranchpb.proto 里的同名定义（那边是对的）与 tools/capture-20261230/ 的 204 实测，把 sharepb 修正并对齐消费方。注意：ShareService 的回包结构改动会影响所有消费 ReportShareReply.result 的代码（core/src/services/restaurant/share.ts、close-friend 等），需要 grep 全仓消费点；只改 proto 文件与必要消费点由通信协议做，跨车道消费点列清单交给对应 owner。",
+      "startedAt": "2026-12-30"
+    },
+    {
+      "id": "F-31",
+      "type": "chore",
+      "lane": "panel-api",
+      "owner": "面板后端",
+      "status": "todo",
+      "title": "老账号 restaurant_auto_seat_customers:true 一次性迁移（仅刷其余餐厅开关全 false 的账号，先备份）",
+      "scope": [
+        "core/src/models/store/shared-state.ts",
+        "core/src/models/store/account-config.ts",
+        "core/src/runtime/"
+      ],
+      "dependsOn": [],
+      "note": "用户 15:16 拍板：迁移。背景：F-01 把 12 个 restaurant_auto_* 开关默认改成全关（提交 9969da2c 把 restaurant_auto_seat_customers 默认 true→false），但老账号已落盘的 core/data/account-configs/1.json:135 仍是 true。迁移口径（按 Chief 建议、用户同意）：只刷「其余 restaurant_auto_* 全为 false、即从没手动改过餐厅开关」的账号，把 restaurant_auto_seat_customers 改为 false；其它账号不动。要求：① 迁移前先备份 core/data/account-configs/（可打 zip 到 core/data/backup/ 或同目录 .bak-20261230）；② 一次性且幂等（写迁移版本标记，重跑不重复改）；③ 迁移放在启动/读取账号配置的既有加载路径里，不新增常驻任务；④ 写一段只读的干跑输出（会改哪些账号 id、改前值），先在真机数据上跑干跑看清单，再落盘；⑤ 不改 core/src/services/**（backend-gameplay 车道）。提交路径限定 `-- core/src/models/... core/src/runtime/...`，typecheck + core test 不低于基线 914/914/0，群里报干跑清单与结果。",
       "startedAt": "2026-12-30"
     }
   ]
