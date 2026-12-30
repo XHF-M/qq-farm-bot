@@ -151,12 +151,36 @@ test('送花：本周亲密度已满就不进好友餐厅、不消耗道具', as
     assert.ok(logs.some(row => row.message.includes('本周大麦亲密度已满')));
 });
 
-test('送花：查不到余量也跳过（保守，不白扔花）', async () => {
+test('送花：查不到余量仍照送，由 Use 回包判定（普通好友不在密友服务里）', async () => {
     reset();
     const { deps: d } = deps(bagOf([[6021, 3, 11]]), async () => { throw new Error('boom'); });
     const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, d);
+    assert.deepEqual(result, { changed: true, detail: '送出 1 束' });
+    const sequence = rpcCalls.map(call => call.method);
+    assert.deepEqual(sequence, ['EnterScene', 'Use', 'LeaveScene']);
+    assert.equal(Number(types.UseRequest.decode(rpcCalls[1].payload).target.use_config_id), 602106);
+});
+
+test('送花：没有余量查询函数（密友服务不可用）也照送', async () => {
+    reset();
+    const logs = [];
+    const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, {
+        getBag: async () => bagOf([[6021, 3, 11]]),
+        fetchWeeklyIntimacy: null,
+        log: (module, message) => logs.push({ module, message }),
+    });
+    assert.equal(result.changed, true);
+    assert.equal(rpcCalls.filter(call => call.method === 'Use').length, 1);
+});
+
+test('送花：查不到余量照送时，服务端回 1005030（本周亲密度满）只跳过该好友', async () => {
+    reset();
+    useErrorFor = () => Object.assign(new Error('本周亲密度已满'), { code: 1005030 });
+    const { deps: d, logs } = deps(bagOf([[6021, 3, 11]]), async () => { throw new Error('boom'); });
+    const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, d);
     assert.equal(result.changed, false);
-    assert.equal(rpcCalls.filter(call => call.method === 'Use').length, 0);
+    assert.match(result.detail, /部分好友摆不下/);
+    assert.ok(logs.some(row => row.message.includes('仍尝试送花，由服务端判定')));
 });
 
 test('送花：进好友餐厅 → Use 带 use_config_id → 退场景，每轮最多 3 束', async () => {

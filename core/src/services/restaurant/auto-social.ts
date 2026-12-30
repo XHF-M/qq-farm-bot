@@ -172,7 +172,10 @@ async function useFlowerOnFriend(hostGid: string, stack: { itemId: number, uid: 
  * （懒加载，避免 restaurant 模块化时就把好友服务整套拉进来）。
  */
 function resolveWeeklyFetcher(deps: any): ((gid: string, itemId: number) => Promise<any>) | null {
-    if (typeof deps.fetchWeeklyIntimacy === 'function') return deps.fetchWeeklyIntimacy;
+    // 显式注入了（哪怕是 null，表示「本环境没有这个查询」）就用注入的，不去碰真实服务。
+    if (deps && Object.prototype.hasOwnProperty.call(deps, 'fetchWeeklyIntimacy')) {
+        return typeof deps.fetchWeeklyIntimacy === 'function' ? deps.fetchWeeklyIntimacy : null;
+    }
     try {
         const { fetchWeeklyIntimacy } = require('../close-friend');
         return typeof fetchWeeklyIntimacy === 'function' ? fetchWeeklyIntimacy : null;
@@ -213,7 +216,8 @@ export interface GiftDecorResult {
  * 判定顺序（每束都重来一遍，因为亲密度/次数是按人算的）：
  *   1. 配置里没有好友 → 直接返回「未配置」，不动任何 RPC。
  *   2. 包里没有可送的花 → 返回「没有可送的道具」。
- *   3. 周亲密度余量 ≤ 0（或查不到）→ 这个好友本轮跳过。
+ *   3. 周亲密度余量 ≤ 0 → 这个好友本轮跳过（明确满额）；查不到（普通好友可能不在密友服务里）
+ *      → 记一条 warn 后照常进场景 Use，由服务端回包裁决（同 close-friend-auto 的口径）。
  *   4. 进好友餐厅 → Use（带 use_config_id）→ 退场景。
  *
  * 不抛错：失败只降级成 detail 文案，自动化下一步照跑（跟 auto.ts 的 step 口径一致）。
@@ -251,11 +255,10 @@ async function runGiftDecor(snapshot: any, automation: any = {}, deps: any = {})
         const itemName = (RESTAURANT_DECOR_GIFT_ITEMS as any)[stack.itemId].name;
         const remaining = await weeklyRemaining(fetchWeekly, hostGid, stack.itemId);
         if (remaining === null) {
-            writeLog(LOG_TAG, `查不到好友 ${hostGid} 的${itemName}周亲密度余量，跳过`);
-            reason = '查不到周亲密度余量';
-            continue;
-        }
-        if (remaining <= 0) {
+            // CheckIntimacyWeeklyLimit 属于密友服务，普通好友可能查不到额度。
+            // 查不到不等于不能送：照常进好友餐厅发 Use，由服务端回包裁决（满额会回 1005030，走 SKIP_USE_CODES）。
+            writeLog(LOG_TAG, `查不到好友 ${hostGid} 的${itemName}周亲密度余量，仍尝试送花，由服务端判定`);
+        } else if (remaining <= 0) {
             writeLog(LOG_TAG, `好友 ${hostGid} 本周${itemName}亲密度已满，跳过`);
             reason = '部分好友本周亲密度已满';
             continue;
