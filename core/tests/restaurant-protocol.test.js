@@ -105,3 +105,156 @@ test('同一份实机字节用 int64 schema 解仍在 field 1 抛 invalid wire t
         /^Error: invalid wire type 7 at offset 9$/,
     );
 });
+
+// ---- F-33：活动 122 子字段逐字段降级容错 --------------------------------------
+//
+// 现场：服务端在 activity 122 的某个子字段换了 wire type，protobufjs 的整包
+// `Type.decode` 抛错，整个 `ActivityListReply` 就解不出来 —— 面板上「爆单计划」
+// 整块消失，而真正坏掉的只是一条礼品记录。
+// 这里锁两件事：① 整包 decode 确实会抛（证明样本是真的坏包）；② 降级解码后
+// growth_fund.level / pending_gifts 里能解的字段仍在，且记了一条 warn。
+
+const { decodeReplyIsolated } = require('../dist/services/restaurant/transport');
+const { setLogHook } = require('../dist/utils/utils');
+
+/** 活动回包要用 activitypb（ActivityListReply / ActivityData 都在这里）。 */
+async function loadActivityRoot() {
+    const root = new protobuf.Root();
+    await root.load([path.join(PROTO_DIR, 'activitypb.proto')], { keepCase: true });
+    return root;
+}
+
+/** 好礼品：f1 字符串 + f7/f8 数值，任何 schema 下都解得出。 */
+function goodPendingGiftBytes() {
+    return protobuf.Writer.create()
+        .uint32((1 << 3) | 2).string('gift_good_1')
+        .uint32((7 << 3) | 0).int32(1)
+        .uint32((8 << 3) | 0).int32(1)
+        .finish();
+}
+
+/** 坏礼品：f1 正常，末尾追加 tag 0x0f（field 1 + wire type 7）—— skipType 直接抛。 */
+function badPendingGiftBytes() {
+    const body = protobuf.Writer.create()
+        .uint32((1 << 3) | 2).string('gift_broken_2')
+        .uint32((7 << 3) | 0).int32(2)
+        .finish();
+    return Buffer.concat([Buffer.from(body), Buffer.from([0x0F])]);
+}
+
+function growthFundBytesWithBrokenTail() {
+    return protobuf.Writer.create()
+        .uint32((1 << 3) | 0).bool(true)
+        .uint32((4 << 3) | 0).int64(1234)
+        .uint32((5 << 3) | 0).int32(8)
+        .uint32((12 << 3) | 2).bytes(goodPendingGiftBytes())
+        .uint32((12 << 3) | 2).bytes(badPendingGiftBytes())
+        .finish();
+}
+
+function activityListReplyBytes() {
+    const headBytes = protobuf.Writer.create()
+        .uint32((1 << 3) | 0).int64(122)
+        .uint32((4 << 3) | 2).string('爆单计划')
+        .uint32((6 << 3) | 0).int64(1798650000)
+        .uint32((7 << 3) | 0).int64(1801242000)
+        .finish();
+    const activityDataBytes = protobuf.Writer.create()
+        .uint32((1 << 3) | 2).bytes(headBytes)
+        .uint32((122 << 3) | 2).bytes(growthFundBytesWithBrokenTail())
+        .finish();
+    return protobuf.Writer.create()
+        .uint32((1 << 3) | 2).bytes(activityDataBytes)
+        .finish();
+}
+
+test('坏字段让整包 ActivityListReply.decode 抛错（F-33 样本真实性）', async () => {
+    const root = await loadActivityRoot();
+    const replyType = root.lookupType('gamepb.activitypb.ActivityListReply');
+    assert.throws(() => replyType.decode(activityListReplyBytes()), /index out of range|invalid wire type/);
+});
+
+test('f12 单条礼品坏掉时，降级解码仍保住 activity 头、level、score 和好礼品（F-33）', async () => {
+    const root = await loadActivityRoot();
+    const replyType = root.lookupType('gamepb.activitypb.ActivityListReply');
+
+    const warns = [];
+    setLogHook((tag, msg, isWarn, meta) => {
+        if (isWarn) warns.push({ tag, msg, meta });
+    });
+    let decoded;
+    try {
+        decoded = decodeReplyIsolated(replyType, activityListReplyBytes(), 'activitypb.ActivityService.List');
+    } finally {
+        setLogHook(() => {});
+    }
+
+    assert.equal(decoded.activities.length, 1);
+    const entry = decoded.activities[0];
+    // 兄弟字段全在
+    assert.equal(String(entry.activity.activity_id), '122');
+    assert.equal(entry.activity.name, '爆单计划');
+    assert.equal(String(entry.activity.begin_time), '1798650000');
+    // growth_fund 的 level / score / unlocked 都在
+    assert.equal(entry.growth_fund.unlocked, true);
+    assert.equal(entry.growth_fund.level, 8);
+    assert.equal(String(entry.growth_fund.score), '1234');
+    // 好礼品完整，坏礼品至少保住 f1（f7/f8 之后的字节按坏帧丢弃）
+    assert.equal(entry.growth_fund.pending_gifts.length, 2);
+    assert.equal(entry.growth_fund.pending_gifts[0].gift_id, 'gift_good_1');
+    assert.equal(entry.growth_fund.pending_gifts[0].gift_rule_id, 1);
+    assert.equal(entry.growth_fund.pending_gifts[1].gift_id, 'gift_broken_2');
+
+    // 记了一条降级 warn，模块标签走餐厅
+    assert.equal(warns.length, 1);
+    assert.equal(warns[0].meta.event, 'restaurant_decode_degraded');
+    assert.equal(warns[0].meta.module, 'restaurant');
+});
+
+test('正常回包不降级：decodeReplyIsolated 结果与原生 decode 完全一致，且不记 warn（F-33）', async () => {
+    const root = await loadActivityRoot();
+    const replyType = root.lookupType('gamepb.activitypb.ActivityListReply');
+    const healthyBytes = protobuf.Writer.create()
+        .uint32((1 << 3) | 2).bytes(protobuf.Writer.create()
+            .uint32((1 << 3) | 2).bytes(protobuf.Writer.create()
+                .uint32((1 << 3) | 0).int64(122)
+                .uint32((4 << 3) | 2).string('爆单计划')
+                .finish())
+            .uint32((122 << 3) | 2).bytes(protobuf.Writer.create()
+                .uint32((5 << 3) | 0).int32(8)
+                .uint32((12 << 3) | 2).bytes(goodPendingGiftBytes())
+                .finish())
+            .finish())
+        .finish();
+
+    const warns = [];
+    setLogHook((tag, msg, isWarn) => { if (isWarn) warns.push(msg); });
+    let decoded;
+    try {
+        decoded = decodeReplyIsolated(replyType, healthyBytes, 'activitypb.ActivityService.List');
+    } finally {
+        setLogHook(() => {});
+    }
+    assert.deepEqual(decoded, replyType.decode(healthyBytes));
+    assert.deepEqual(warns, []);
+});
+
+test('同样的坏字段窗口内只记一次 warn，不随面板轮询刷屏（F-33）', async () => {
+    const root = await loadActivityRoot();
+    const replyType = root.lookupType('gamepb.activitypb.ActivityListReply');
+    // 用独立 label，避免和上面那条用例共用去重键（去重键 = label + 诊断内容）。
+    const label = 'activitypb.ActivityService.List#dedupe';
+    const warns = [];
+    setLogHook((tag, msg, isWarn) => { if (isWarn) warns.push(msg); });
+    let first;
+    let second;
+    try {
+        first = decodeReplyIsolated(replyType, activityListReplyBytes(), label);
+        second = decodeReplyIsolated(replyType, activityListReplyBytes(), label);
+    } finally {
+        setLogHook(() => {});
+    }
+    // 两次拿到同样的降级结果，但只在第一次记 warn
+    assert.deepEqual(first, second);
+    assert.equal(warns.length, 1);
+});

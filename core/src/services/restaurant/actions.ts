@@ -17,6 +17,7 @@ export {};
 const RPC_STEP_GAP_MS = 180;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const { logWarn } = require('../../utils/utils');
+const { decodeReplyIsolated } = require('./transport');
 
 const RECIPE_SERVICE = 'gamepb.restaurantpb.RestaurantRecipeService';
 const RESTAURANT_SERVICE = 'gamepb.restaurantpb.RestaurantService';
@@ -101,7 +102,13 @@ function createRestaurantActions(ctx: any) {
         if (!respType) fail(`协议类型缺失: ${replyType}`, 'RESTAURANT_PROTO_MISSING');
         const payload = Buffer.from(reqType.encode(reqType.fromObject(input || {})).finish());
         const { body } = await sender(service, method, payload);
-        return respType.decode(body);
+        try {
+            return respType.decode(body);
+        } catch {
+            // 服务端某个子字段换了 wire type 会让整包 decode 抛错（F-33），
+            // 别把整个餐厅活动列表/商城回包丢掉，逐字段降级解出来。
+            return decodeReplyIsolated(respType, body, `${service}.${method}`);
+        }
     }
 
     function mergeRewards(list: any[]): any[] {
