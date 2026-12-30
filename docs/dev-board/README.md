@@ -72,6 +72,8 @@ node tools/dev-board/board.mjs board            # 重新生成 BOARD.md
 
 - 分发、开工、收工回执、验收反馈**统一发在群聊「qq-farm-bot 开发」**，不要只在私聊或只写 tasks.json，避免消息遗漏。
 - 看板 `docs/dev-board/BOARD.md` 是状态事实来源，群聊是沟通记录，两边都要有。
+- 群里还有一份**共享待办清单**（群详情里可随时查看），是看板的镜像：每条 `【进行中】/【阻塞】/【待办】/【完成】+ 任务ID + 一句话 + 负责人`，完成的打勾。tasks.json 变更后由我同步，看到不一致以 BOARD.md 为准。
+
 
 ## 5. 提交约定
 
