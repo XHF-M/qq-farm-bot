@@ -12,11 +12,15 @@ import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type {
   ActiveTab,
   DishSlot,
+  HostLearner,
   OpenOrder,
   RecipeRow,
   RestaurantActivityDto,
   RestaurantStudyDto,
   RestaurantTab,
+  StudyCandidate,
+  StudyDispatch,
+  StudyFriend,
 } from './types'
 
 export interface RestaurantPanelContext {
@@ -67,6 +71,35 @@ export interface RestaurantPanelContext {
   current: (id: string, version: number) => boolean
   slotIsEmpty: (slot: DishSlot) => boolean
   slotNeedsRestock: (slot: DishSlot) => boolean
+  // ---- 偷学分区 ----
+  tabLoading: ComputedRef<boolean>
+  activeDispatches: ComputedRef<StudyDispatch[]>
+  finishedDispatches: ComputedRef<StudyDispatch[]>
+  studyDueHint: ComputedRef<string>
+  studyFriends: Ref<StudyFriend[]>
+  studyFriendsLoading: Ref<boolean>
+  studyFriendsError: Ref<string>
+  studyCandidates: Ref<StudyCandidate[]>
+  studyCandidatesLoading: Ref<boolean>
+  studyCandidatesError: Ref<string>
+  studyHostGid: Ref<string>
+  studyTarget: Ref<StudyCandidate | null>
+  exposeTarget: Ref<HostLearner | null>
+  loadStudyFriends: (forceSync?: boolean) => Promise<void>
+  pickStudyHost: (gid: number | string, hostType?: number) => Promise<void>
+  openStudyConfirm: (candidate: StudyCandidate) => void
+  confirmStudyDispatch: () => void
+  openExposeConfirm: (learner: HostLearner) => void
+  confirmExpose: () => void
+  refreshStudySilently: () => Promise<void>
+  focusDispatchPanel: () => void
+  friendNameOf: (gid: string) => string
+  candidateTuition: (candidate: StudyCandidate) => string
+  exposeThresholdText: (learner: HostLearner) => string
+  studyEndReasonText: (reason?: number) => string
+  studyBarWidth: (learnedSec: string | number | null | undefined, planSec: string | number | null | undefined) => number
+  recallRemainShortText: (record: StudyDispatch) => string
+  dishIconUrl: (dishId: string | number | null | undefined) => string
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string
