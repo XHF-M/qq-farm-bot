@@ -10,7 +10,10 @@ const { types, loadProto } = require('../dist/utils/proto');
  *   VisitService.EnterScene{host_gid, global_scene_id=3, reason=2, host_type=0}
  *   → ItemService.Use{item:{id, uid?, count:1}, target:{host_gid, use_config_id}}
  *   → VisitService.LeaveScene
- * 每束前查 CheckIntimacyWeeklyLimit，余量 ≤ 0 或查不到就跳过（不白扔花）。
+ * 每束前查 CheckIntimacyWeeklyLimit：余量 0 跳过；查不到（普通好友可能不在密友服务里）
+ * 仍照送，由 Use 回包裁决（1054003 摆满 / 1005030 亲密满）。
+ * 摆放成功的判据看 UseReply：used_items 有量，或 restaurant(restaurantpb.RestaurantItemUseResult)
+ * 的 social_items / remaining_capacity（该字段是「剩余摆放次数」，不是菜品份量）。
  */
 
 // 打桩 transport：被测模块只通过 inScene/send 碰网络。必须先塞 require.cache 再 require 被测模块。
@@ -36,8 +39,11 @@ require.cache[transportPath] = {
                 const plan = useReplyFor(call);
                 const body = { };
                 if (plan.used) body.used_items = [{ id: '6021', count: '1' }];
-                if (plan.remainingCapacity !== undefined && plan.remainingCapacity !== null) {
-                    body.restaurant = { remaining_capacity: String(plan.remainingCapacity) };
+                if (plan.socialItems || (plan.remainingCapacity !== undefined && plan.remainingCapacity !== null)) {
+                    body.restaurant = types.RestaurantItemUseResult.fromObject({
+                        social_items: plan.socialItems || [],
+                        remaining_capacity: plan.remainingCapacity === undefined ? 0 : plan.remainingCapacity,
+                    });
                 }
                 return { body: Buffer.from(types.UseReply.encode(types.UseReply.fromObject(body)).finish()) };
             }
@@ -208,14 +214,27 @@ test('送花：进好友餐厅 → Use 带 use_config_id → 退场景，每轮�
     assert.equal(Number(use.target.use_config_id), 602106);
 });
 
-test('送花：好友餐厅摆满（余量 0）就停手，不继续试下一个人', async () => {
+test('送花：回包 remaining_capacity=0 也不当跳过依据（语义未验证，能送就送）', async () => {
     reset();
     useReplyFor = () => ({ used: true, remainingCapacity: 0 });
     const { deps: d } = deps(bagOf([[6021, 10, 11]]));
     const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209', '1224669173'] }, d);
-    assert.equal(result.changed, true);
-    assert.match(result.detail, /送出 1 束（有的好友餐厅摆满了）/);
-    assert.equal(rpcCalls.filter(call => call.method === 'Use').length, 1);
+    assert.deepEqual(result, { changed: true, detail: '送出 2 束' });
+    assert.equal(rpcCalls.filter(call => call.method === 'Use').length, 2);
+});
+
+test('送花：回包带 social_items（每餐厅每 placer 3 条）不影响扣花计数', async () => {
+    reset();
+    useReplyFor = () => ({
+        used: true,
+        remainingCapacity: 2,
+        socialItems: [
+            { instance_id: 1, item_id: 6021, placer_gid: '100000000000000001', use_config_id: 602106 },
+        ],
+    });
+    const { deps: d } = deps(bagOf([[6021, 10, 11]]));
+    const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, d);
+    assert.deepEqual(result, { changed: true, detail: '送出 1 束' });
 });
 
 test('送花：摆不下/次数用尽这类业务错误只跳过该好友，接着送下一个', async () => {

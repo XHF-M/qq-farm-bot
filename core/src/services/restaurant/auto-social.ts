@@ -11,6 +11,20 @@ export {};
  * 真机证据（tools/capture-20261230/README.md §⑤）：送花不在 CloseFriendService，
  * 链路是「VisitService.EnterScene 进好友餐厅 → ItemService.Use 带 use_config_id →
  * VisitService.LeaveScene」，每周余量查 CheckIntimacyWeeklyLimit（intimacy/intimacy_next）。
+ *
+ * 真机校准（17:33 那批抓包，§⑧）：
+ * - 摆放成功的判定看 `UseReply`（core/src/proto/itempb.proto:42-54）：
+ *   `used_items` 有量，或 `restaurant`（= restaurantpb.RestaurantItemUseResult，
+ *   itempb.proto:51）里有 `social_items` / `remaining_capacity`（proto 注释写明是「剩余摆放次数」）。
+ *   注意别拿餐厅快照的 `restaurant.remaining`/`capacity` 当花位——那是
+ *   `dish_slots.main_slot[]` 的菜品份量（实测 2039/2050）。
+ * - `GetRestaurantVisitorView` 的 `social` 只有 `mooch_status`/`trashes`/`social_items`/
+ *   `can_clean_trash`，没有 `remaining_capacity`。`social_items` 条目结构
+ *   `{instance_id,item_id,placer_gid,expires_at,use_config_id,x,y,placer_avatar_url}`，
+ *   同一个 placer 在同一个餐厅实测恒为 3 条（≈ 每人每餐厅 3 束的硬上限），`expires_at` ≈ 摆放时刻 +6.7 小时。
+ * - 每日次数不是限制：`itempb.ItemUseDailyNotify` 按 use_config_id 分组
+ *   （`{type:"602106", item_ids:["602106","602206","602306"], current:"3", limit:"1000"}`）。
+ *   「送不出去」只会是背包里没有 6021/6022/6023，或亲密度/花位满了，与每日次数无关。
  */
 
 const network = require('../../utils/network');
@@ -37,7 +51,11 @@ const HOST_TYPE_PLAYER = 0;
 
 /** uid 过期（道具已不在包里）/ 网关繁忙：换个不带 uid 的候选再试一次，不算真失败。 */
 const RETRY_USE_CODES = new Set([1000020, 1020001]);
-/** 好友餐厅摆满了 / 本周亲密度满了 / 不是同玩好友：这类是「这个人这次送不了」，跳过换下一个。 */
+/**
+ * 只跳过「这个人这次送不了」的明确拒绝码，换下一个好友继续：
+ * 1005030 = 本周亲密度满了；1054003 = 真实语义尚未真机验证（早期按「摆满」猜的），先按跳过处理。
+ * 送花不看花的有效期、也不数对方餐厅已有的束数——用户口径：能送出去就送，重复送允许。
+ */
 const SKIP_USE_CODES = new Set([1054003, 1005030]);
 
 function num(value: any): number {
@@ -140,7 +158,10 @@ async function leaveFriendScene(hostGid: string): Promise<void> {
  * 回包必须能证明真的消耗/摆放了：used_items 有量，或餐厅侧回了 RestaurantItemUseResult。
  * 两者都没有就当成「没送出去」抛错，避免下轮重复扣花。
  */
-async function useFlowerOnFriend(hostGid: string, stack: { itemId: number, uid: number }): Promise<{ remainingCapacity: number | null }> {
+async function useFlowerOnFriend(
+    hostGid: string,
+    stack: { itemId: number, uid: number },
+): Promise<void> {
     const config = (RESTAURANT_DECOR_GIFT_ITEMS as any)[stack.itemId];
     const candidates: any[] = [];
     if (stack.uid > 0) {
@@ -158,7 +179,9 @@ async function useFlowerOnFriend(hostGid: string, stack: { itemId: number, uid: 
             if (used <= 0 && !restaurant) {
                 throw businessError('送花回包未确认消耗', 'RESTAURANT_GIFT_UNCONFIRMED');
             }
-            return { remainingCapacity: restaurant ? num(restaurant.remaining_capacity) : null };
+            // 回包里的 remaining_capacity / social_items 只用来看「确实摆上了」，不参与后续判断：
+            // 语义（proto 注释写「剩余摆放次数」）尚未真机验证，且用户口径是能送就送、允许重复。
+            return;
         } catch (error: any) {
             lastError = error;
             if (!RETRY_USE_CODES.has(num(error?.code))) throw error;
@@ -211,7 +234,8 @@ export interface GiftDecorResult {
 }
 
 /**
- * 一轮送花：给配置里的好友逐个送，最多 MAX_DECOR_GIFTS_PER_ROUND 束。
+ * 一轮送花：给配置里的好友逐个送，单轮最多尝试 MAX_DECOR_GIFTS_PER_ROUND 束
+ * （这是本仓库自己的节流常量，不是服务端上限，服务端上限尚未验证）。
  *
  * 判定顺序（每束都重来一遍，因为亲密度/次数是按人算的）：
  *   1. 配置里没有好友 → 直接返回「未配置」，不动任何 RPC。
@@ -219,6 +243,10 @@ export interface GiftDecorResult {
  *   3. 周亲密度余量 ≤ 0 → 这个好友本轮跳过（明确满额）；查不到（普通好友可能不在密友服务里）
  *      → 记一条 warn 后照常进场景 Use，由服务端回包裁决（同 close-friend-auto 的口径）。
  *   4. 进好友餐厅 → Use（带 use_config_id）→ 退场景。
+ *
+ * 成功判定只看回包：`used_items` 有量（或等价成功标志）就算送出；只有明确拒绝码
+ * （RETRY_USE_CODES 换参数再试一次、SKIP_USE_CODES 跳过该好友）才算这次没送成。
+ * 不按 `expires_at`、也不按对方餐厅已有 `social_items` 条数做跳过判断。
  *
  * 不抛错：失败只降级成 detail 文案，自动化下一步照跑（跟 auto.ts 的 step 口径一致）。
  */
@@ -264,7 +292,7 @@ async function runGiftDecor(snapshot: any, automation: any = {}, deps: any = {})
             continue;
         }
         try {
-            const outcome = await inScene(async () => {
+            await inScene(async () => {
                 await enterFriendScene(hostGid);
                 try {
                     return await useFlowerOnFriend(hostGid, stack);
@@ -276,10 +304,6 @@ async function runGiftDecor(snapshot: any, automation: any = {}, deps: any = {})
             stack.count -= 1;
             if (stack.count <= 0) stacks = stacks.slice(1);
             else stacks = giftStacks({ items: stacks.map((s) => ({ id: s.itemId, uid: s.uid, count: s.count })) });
-            if (outcome?.remainingCapacity === 0) {
-                reason = '有的好友餐厅摆满了';
-                break;
-            }
         } catch (error: any) {
             const code = num(error?.code);
             const message = error?.message || String(error);
