@@ -3,6 +3,11 @@ import catalog from '../../activity-data/restaurant-2026122801.json';
 const { logWarn, serverTimeToLocalMs } = require('../../utils/utils');
 const { inScene, send: sendRaw, restaurantFromScene, RESTAURANT_SCENE } = require('./transport');
 const { createRestaurantActions } = require('./actions');
+const {
+    restaurantRestockThresholdPercent,
+    dishSlotFillPercent,
+    isRestockNeeded,
+} = require('../../config/restaurant-automation');
 
 export {};
 
@@ -2070,8 +2075,29 @@ function createRestaurantService(deps: any) {
         });
     }
 
+    /**
+     * 本轮补货阈值百分比。默认从账号配置读（与 worker 用的同一份 automation），
+     * 也允许调用方显式传入（快照预览 / 单测）；配置读不到就按 0「不满就补」，
+     * 不能因为一次读失败就让自动补货彻底不动。
+     */
+    function resolveRestockThresholdPercent(options: { restockThresholdPercent?: number } = {}): number {
+        if (options?.restockThresholdPercent !== undefined) {
+            return restaurantRestockThresholdPercent(options.restockThresholdPercent);
+        }
+        try {
+            const automation = (typeof deps.getAutomation === 'function'
+                ? deps.getAutomation()
+                : require('../models/store').getAutomation()) || {};
+            return restaurantRestockThresholdPercent(automation.restaurant_restock_threshold_percent);
+        } catch {
+            return restaurantRestockThresholdPercent(undefined);
+        }
+    }
+
     /** 自动化用：一次读全，判断哪些动作可做。 */
-    async function getRestaurantAutomationSnapshot(options: { study?: boolean, research?: boolean } = {}) {
+    async function getRestaurantAutomationSnapshot(
+        options: { study?: boolean, research?: boolean, restockThresholdPercent?: number } = {},
+    ) {
         const restaurant = await readRestaurant();
         if (!restaurant) return { created: false };
         const dto = restaurantDto(restaurant, { coin: '0', bpPoint: '0', takeout: [] }, null);
@@ -2084,11 +2110,25 @@ function createRestaurantService(deps: any) {
             const checkout = Number(str(order?.checkout_at_ms));
             return checkout > 0 && serverTimeToLocalMs(checkout) <= nowMs;
         });
-        // 补货预检：已解锁、已上架且有容量的槽位里，库存没满的才需要补（全满就别发 RestockDish）。
-        const restockSlots = (dto.dishSlots.all || []).filter((slot: any) => (
-            slot.unlocked && slot.dishId && slot.dishId !== '0'
-            && Number(slot.capacity) > 0 && Number(slot.remaining) < Number(slot.capacity)
-        ));
+        /**
+         * 补货预检：已解锁、已上架且有容量的槽位参与判定，再按 `restaurant_restock_threshold_percent` 过滤。
+         * 阈值 0（默认）= 旧行为「不满就补」；阈值 N = 库存百分比 <= N 才补（补货量仍补满到容量）。
+         * 快照与 auto.ts 的跳过日志用同一份阈值，避免「预检说不用补、RPC 前又补」的口径分裂。
+         */
+        const restockThresholdPercent = resolveRestockThresholdPercent(options);
+        const restockSlots = (dto.dishSlots.all || [])
+            .filter((slot: any) => slot.unlocked && slot.dishId && slot.dishId !== '0' && Number(slot.capacity) > 0)
+            .map((slot: any) => ({
+                slotId: slot.slotId,
+                dishId: slot.dishId,
+                name: slot.name,
+                remaining: slot.remaining,
+                capacity: slot.capacity,
+                /** 库存百分比（整数）；用它解释「为什么这轮不补」。 */
+                percent: dishSlotFillPercent(slot.remaining, slot.capacity),
+                needsRestock: isRestockNeeded(slot.remaining, slot.capacity, restockThresholdPercent),
+            }));
+        const restockNeededSlots = restockSlots.filter((slot: any) => slot.needsRestock);
         // 未领工资按 GetEmploymentRecords.pending_rewards 判定；读失败返回 null，
         // 自动化按「未知 → 照常尝试」处理，不能因为一次读失败就永远不领。
         let unclaimedWage: string | null = '0';
@@ -2168,14 +2208,14 @@ function createRestaurantService(deps: any) {
             freePlaceCount: tables.filter((id: string) => !occupiedPlaces.has(id)).length,
             trashCount: dto.social.trashes.length,
             unclaimedWage,
-            restockSlotCount: restockSlots.length,
-            restockSlots: restockSlots.map((slot: any) => ({
-                slotId: slot.slotId,
-                dishId: slot.dishId,
-                name: slot.name,
-                remaining: slot.remaining,
-                capacity: slot.capacity,
-            })),
+            /** 本轮要到补货阈值的槽位数（阈值 0 时等价于「没满的槽位数」）。 */
+            restockSlotCount: restockNeededSlots.length,
+            /** 实际要补的槽位。 */
+            restockSlots: restockNeededSlots,
+            /** 参与判定的全部槽位（含本轮到阈值的），auto.ts 用它解释「为什么这轮不补」。 */
+            dishSlotFills: restockSlots,
+            /** 本轮生效的补货阈值百分比，日志与面板都用它说明口径。 */
+            restockThresholdPercent,
             hasOfflineSettlement: !!restaurant?.offline_settlement && !restaurant.offline_settlement.claimed,
             staffCount: dto.staffs.length,
             staffLimit: dto.limits.employeeLimit,

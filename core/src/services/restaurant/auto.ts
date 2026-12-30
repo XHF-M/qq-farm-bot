@@ -174,7 +174,7 @@ function createRestaurantAutomation(deps: {
             }
 
             if (flags.restock) {
-                // restockSlotCount 由快照给出；老快照没有这个字段时按「需要补货」处理，不做静默跳过。
+                // restockSlotCount 由快照按补货阈值算好；老快照没有这个字段时按「需要补货」处理，不做静默跳过。
                 const needRestock = snapshot.restockSlotCount;
                 if (needRestock === undefined || Number(needRestock) > 0) {
                     if (await step('全部补货', restockAll)) {
@@ -182,7 +182,16 @@ function createRestaurantAutomation(deps: {
                     }
                     await sleep(RESTAURANT_STEP_SPACER_MS);
                 } else {
-                    skip('全部补货', '所有槽位都已满仓');
+                    // 阈值生效后「不用补」有两种原因（满仓 / 都还没降到阈值），日志必须能区分，
+                    // 所以把生效阈值和每个槽位的库存百分比都写出来（skip 一天只记一次，不刷屏）。
+                    const threshold = Number(snapshot.restockThresholdPercent) || 0;
+                    const fills = Array.isArray(snapshot.dishSlotFills) ? snapshot.dishSlotFills : [];
+                    const detail = fills
+                        .map((slot: any) => `${slot.name || slot.slotId} ${slot.percent == null ? '?' : slot.percent}%(${slot.remaining}/${slot.capacity})`)
+                        .join('、');
+                    skip('全部补货', threshold > 0
+                        ? `没有槽位降到补货阈值 ${threshold}% 以下${detail ? `：${detail}` : ''}`
+                        : `所有槽位都已满仓${detail ? `：${detail}` : ''}`);
                 }
             }
 

@@ -12,6 +12,54 @@ export const RESTAURANT_CHECK_MINUTES_MAX = 60;
 
 export const RESTAURANT_CHECK_KEYS = ['restaurant_check_minutes', 'restaurant_check_max_minutes'] as const;
 
+/**
+ * 补货阈值百分比 `restaurant_restock_threshold_percent`（0-99）。
+ *
+ * 语义：0（默认）= 旧行为「槽位不满就补」，行为完全不变；
+ * N（1-99）= 仅当某槽位 剩余/容量*100 <= N 时才补（补货量仍然补满到容量）。
+ * 阈值只在「触发条件」上起作用，用户要的是别每轮巡查都补一次。
+ */
+export const RESTAURANT_RESTOCK_THRESHOLD_KEY = 'restaurant_restock_threshold_percent';
+export const RESTAURANT_RESTOCK_THRESHOLD_DEFAULT = 0;
+export const RESTAURANT_RESTOCK_THRESHOLD_MIN = 0;
+export const RESTAURANT_RESTOCK_THRESHOLD_MAX = 99;
+
+/**
+ * 归一化补货阈值：缺省/非法值一律落回 0（不满就补），
+ * 不能因为配置键缺失或写坏就变成「永远不补货」。
+ */
+export function restaurantRestockThresholdPercent(value: unknown): number {
+    if (value === undefined || value === null || value === '' || typeof value === 'boolean') {
+        return RESTAURANT_RESTOCK_THRESHOLD_DEFAULT;
+    }
+    const number = Math.round(Number(value));
+    if (!Number.isFinite(number)) return RESTAURANT_RESTOCK_THRESHOLD_DEFAULT;
+    return Math.min(RESTAURANT_RESTOCK_THRESHOLD_MAX, Math.max(RESTAURANT_RESTOCK_THRESHOLD_MIN, number));
+}
+
+/** 槽位库存百分比（整数 0-100）；容量缺失/为 0 时回 null，表示该槽位不参与补货判定。 */
+export function dishSlotFillPercent(remaining: unknown, capacity: unknown): number | null {
+    const cap = Number(capacity);
+    if (!Number.isFinite(cap) || cap <= 0) return null;
+    const rest = Math.max(0, Number(remaining) || 0);
+    return Math.round(Math.min(rest, cap) / cap * 100);
+}
+
+/**
+ * 该槽位这一轮要不要补：先要求已上架且有容量且未满，再按阈值过滤。
+ * 阈值 0 = 旧行为「不满就补」（哪怕只少 1 份）；阈值 N = 库存百分比 <= N 才补。
+ */
+export function isRestockNeeded(remaining: unknown, capacity: unknown, thresholdPercent: unknown = 0): boolean {
+    const percent = dishSlotFillPercent(remaining, capacity);
+    if (percent === null) return false;
+    const rest = Math.max(0, Number(remaining) || 0);
+    const cap = Number(capacity);
+    if (rest >= cap) return false;
+    const limit = restaurantRestockThresholdPercent(thresholdPercent);
+    if (limit <= 0) return true;
+    return percent <= limit;
+}
+
 function clampMinutes(value: unknown, fallback: number): number {
     const number = Math.round(Number(value));
     if (!Number.isFinite(number) || number <= 0) return fallback;
@@ -29,6 +77,14 @@ export function normalizeRestaurantSetting(key: string, value: unknown): boolean
             throw Object.assign(new Error(message), { code: 'INVALID_CONFIG' });
         }
         // 允许上限先小于下限：运行时按下限处理（等于固定间隔）。
+        return number;
+    }
+    if (key === RESTAURANT_RESTOCK_THRESHOLD_KEY) {
+        // 同样是数值档位：不能被布尔兜底写成 true。
+        const number = typeof value === 'boolean' || value === null || value === '' ? Number.NaN : Number(value);
+        if (!Number.isInteger(number) || number < RESTAURANT_RESTOCK_THRESHOLD_MIN || number > RESTAURANT_RESTOCK_THRESHOLD_MAX) {
+            throw Object.assign(new Error('餐厅补货阈值必须是 0–99 的整数百分比'), { code: 'INVALID_CONFIG' });
+        }
         return number;
     }
     return !!value;

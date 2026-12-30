@@ -164,8 +164,13 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_seat_customers: boolean;
   /** 餐厅：自动结算到点订单（唯一真正落金币/经验的入口，默认关闭） */
   restaurant_auto_process_orders: boolean;
-  /** 餐厅：自动全部补货（消耗食材，默认关闭） */
-  restaurant_auto_restock: boolean;
+    /** 餐厅：自动全部补货（消耗食材，默认关闭） */
+    restaurant_auto_restock: boolean;
+    /**
+     * 餐厅：补货阈值百分比（0-99，默认 0）。
+     * 0 = 不满就补（旧行为）；N = 仅当槽位 剩余/容量*100 <= N 时才补（补货量仍补满到容量）。
+     */
+    restaurant_restock_threshold_percent: number;
   /** 餐厅：自动清垃圾拿奖励（默认关闭） */
   restaurant_auto_clean_trash: boolean;
   /** 餐厅：自动领工资（默认关闭） */
