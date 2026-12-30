@@ -24,6 +24,7 @@ import type {
   RevealResult,
   RestaurantActivityDto,
   RestaurantBuildDto,
+  RestaurantFriend,
   RestaurantMallDto,
   RestaurantStaffDto,
   RestaurantRecipesDto,
@@ -177,6 +178,16 @@ export interface RestaurantPanelContext {
   mallActiveTab: ComputedRef<RestaurantMallDto['tabs'][number] | null>
   refreshMall: () => Promise<void>
   buyMallProduct: (product: MallProductDto) => Promise<void>
+  // ---- 好友分区 ----
+  friends: Ref<RestaurantFriend[]>
+  friendsLoading: Ref<boolean>
+  friendsError: Ref<string>
+  friendsCachedAt: Ref<number>
+  friendsWithStore: ComputedRef<RestaurantFriend[]>
+  friendsWithoutStore: ComputedRef<RestaurantFriend[]>
+  loadFriends: (force?: boolean) => Promise<void>
+  studyAt: (friend: RestaurantFriend) => void
+  visitFriendRestaurant: (friend: RestaurantFriend) => Promise<void>
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string
