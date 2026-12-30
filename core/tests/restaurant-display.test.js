@@ -263,6 +263,12 @@ test('偷学：可召回 / 待交学费 / 可曝光 三个计数按记录实际�
                         { dispatch_id: 1, host_gid: 9001, dish_id: 1900402, learned_sec: 3600, plan_study_sec: 3600, recall_ready_at: now - 10 },
                         // recall_ready_at 还没到、也没学满 → 不可召回
                         { dispatch_id: 2, host_gid: 9002, dish_id: 1900403, learned_sec: 60, plan_study_sec: 3600, recall_ready_at: now + 600 },
+                        // 还在学但已攒了待结算熟练度 → 唯一该交学费的一条（F-17）
+                        { dispatch_id: 3, host_gid: 9003, dish_id: 1900404, state: 1, learned_sec: 60, plan_study_sec: 3600, recall_ready_at: now + 600, pending_proficiency: 5 },
+                        // 已学完（DONE）且到召回点 → 交给 RecallStudy 结算，不再进待交学费
+                        { dispatch_id: 4, host_gid: 9004, dish_id: 1900405, state: 2, learned_sec: 3600, plan_study_sec: 3600, recall_ready_at: now - 10, pending_proficiency: 4 },
+                        // 已结算（SETTLED）→ 既不可召回也不算待交学费，避免每轮巡查刷失败日志
+                        { dispatch_id: 5, host_gid: 9005, dish_id: 1900406, state: 3, learned_sec: 3600, plan_study_sec: 3600, recall_ready_at: now - 10, pending_proficiency: 3 },
                     ],
                 }),
             };
@@ -294,15 +300,20 @@ test('偷学：可召回 / 待交学费 / 可曝光 三个计数按记录实际�
     }));
 
     const study = await service.getRestaurantStudy();
-    assert.equal(study.dispatches.length, 2);
-    assert.equal(study.recallingCount, 1);
+    assert.equal(study.dispatches.length, 5);
+    assert.equal(study.recallingCount, 2, '到召回点的两条（含 state=2 已学完）');
     assert.equal(study.dispatches[0].canRecall, true);
     assert.equal(study.dispatches[1].canRecall, false);
+    assert.equal(study.dispatches[3].canRecall, true, 'state=2 已学完到点仍走召回结算');
+    assert.equal(study.dispatches[4].canRecall, false, 'state=3 已结算不再召回');
     assert.ok(study.dispatches[0].dishName, '菜品名要按配置补出来');
 
     assert.equal(study.learners.length, 2);
     assert.equal(study.exposableCount, 1);
-    assert.equal(study.payableCount, 1, '只有第一条有 payable_tuition');
+    // F-17：待交学费按「我在学的 dispatch」算，learners 的 payable_tuition 是待收学费，不能再计入。
+    assert.equal(study.payableCount, 1, '只有 dispatch 3 是「待交学费」');
+    assert.deepEqual(study.learners.map(l => l.payableTuition && l.payableTuition.count), ['120', null],
+        '待收学费仍保留给 learners 展示，但不参与 payableCount');
     assert.equal(study.learners[0].learnerName, '好友A');
     assert.equal(study.learners[0].payableTuition.count, '120');
 });

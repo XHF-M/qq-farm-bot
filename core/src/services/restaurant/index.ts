@@ -1848,16 +1848,21 @@ function createRestaurantService(deps: any) {
         };
     }
 
+    /** StudyState：1=LEARNING，2=DONE（已学完待结算），3=SETTLED（已结算落账）。 */
+    const STUDY_STATE_DONE = 2;
+    const STUDY_STATE_SETTLED = 3;
+
     /** StudyDispatchView：我在学的记录。 */
     function studyDispatchDto(raw: any, nowSec: number) {
         if (!raw) return null;
         const dishId = str(raw.dish_id);
+        const state = num(raw.state);
         const recallReadyAt = Number(str(raw.recall_ready_at)) || 0;
         const planStudySec = Number(str(raw.plan_study_sec)) || 0;
         const learnedSec = Number(str(raw.learned_sec)) || 0;
         return {
             dispatchId: str(raw.dispatch_id),
-            state: num(raw.state),
+            state,
             hostGid: str(raw.host_gid),
             hostType: num(raw.host_type),
             dishId,
@@ -1874,8 +1879,14 @@ function createRestaurantService(deps: any) {
             recallReadyAt: String(recallReadyAt),
             tuition: raw.tuition ? itemDto(raw.tuition) : null,
             endReason: num(raw.end_reason),
-            /** 到召回点（或学满）才自动召回，避免打断还在涨的熟练度。 */
-            canRecall: recallReadyAt > 0 ? recallReadyAt <= nowSec : (planStudySec > 0 && learnedSec >= planStudySec),
+            /**
+             * 到召回点（或学满）才自动召回，避免打断还在涨的熟练度。
+             * SETTLED(3) 是已经结算落账的历史记录，再发 RecallStudy 服务端必拒 —— 一律不算可召回，
+             * 否则每轮巡查都会对它产生一条无意义的失败日志。
+             */
+            canRecall: state === STUDY_STATE_SETTLED
+                ? false
+                : (recallReadyAt > 0 ? recallReadyAt <= nowSec : (planStudySec > 0 && learnedSec >= planStudySec)),
         };
     }
 
@@ -1890,8 +1901,6 @@ function createRestaurantService(deps: any) {
      * 判定口径与面板 `isStudyFinished`（web/src/components/restaurant/RestaurantPanel.vue:915）一致：
      * 还能召回的一律不算结束；其余按 state=STUDY_STATE_DONE(2)/SETTLED(3) 或 end_reason>0 判定。
      */
-    const STUDY_STATE_DONE = 2;
-    const STUDY_STATE_SETTLED = 3;
     /** 卡死判定宽限：计划学时过了这么久还没学满，就按「服务端不会再推进的历史记录」处理。 */
     const STUDY_STALE_GRACE_SEC = 600;
     function isStudyDispatchFinished(record: any): boolean {
@@ -1925,6 +1934,29 @@ function createRestaurantService(deps: any) {
         if (!record || record.canRecall) return false;
         if (isStudyDispatchFinished(record)) return false;
         return !isStudyDispatchStale(record, nowSec);
+    }
+
+    /**
+     * 待交学费的偷学记录（F-17）。
+     *
+     * PayStudyTuition 的请求体只有 dispatch_id（core/src/proto/restaurantpb.proto:1349-1351），
+     * 结算的是「我作为学习者欠下的那笔学费」，所以数据源只能是 GetStudyDispatches 里的 dispatch；
+     * 而 HostLearner.payable_tuition（getHostLearners）是「别人在我这儿学时我该收的钱」——
+     * 旧代码把后者当 payable，于是「已学完待结算」的 dispatch 永远不在清单里，
+     * 自动交学费从不触发（日志只会写「没有待交学费」）。两者不是一回事，不能混用。
+     *
+     * 真机口径（tools/capture-20261230/README.md §②）：待结算只体现在 state=DONE(2) 上，
+     * 该记录 pending_proficiency=4、gained_proficiency 缺省；SETTLED(3) 的 20 条反过来 pending 清零。
+     * 已到召回点的记录交给 studyRecall 结算（真机对 state=2 也是走 RecallStudy 拿到 gained），
+     * 这里只挑召回不掉的，避免同一轮对同一条记录既召回又交学费。
+     */
+    function studyTuitionDue(dispatches: any[]): any[] {
+        return (Array.isArray(dispatches) ? dispatches : []).filter((record: any) => {
+            if (!record || !record.dispatchId || record.dispatchId === '0') return false;
+            if (Number(record.pendingProficiency) <= 0) return false;
+            if (record.canRecall) return false;
+            return Number(record.state) !== STUDY_STATE_SETTLED;
+        });
     }
 
     /** HostLearner：别人在我这儿学（我的菜被偷学）。 */
@@ -1998,7 +2030,8 @@ function createRestaurantService(deps: any) {
             hasRedDot: state.hasRedDot,
             recallingCount: state.dispatches.filter((d: any) => d.canRecall).length,
             exposableCount: state.learners.filter((l: any) => l.canExpose).length,
-            payableCount: state.learners.filter((l: any) => Number(l.payableTuition?.count || 0) > 0).length,
+            // 待交学费按「我在学的 dispatch」算，不是 learners 的待收学费（见 studyTuitionDue / F-17）。
+            payableCount: studyTuitionDue(state.dispatches).length,
         };
     }
 
@@ -2158,16 +2191,17 @@ function createRestaurantService(deps: any) {
             const nowSec = state.nowSec;
             const finishedDispatches = state.dispatches.filter(isStudyDispatchFinished);
             const staleDispatches = state.dispatches.filter((d: any) => isStudyDispatchStale(d, nowSec));
+            const tuitionDue = studyTuitionDue(state.dispatches);
             study = {
                 recallingCount: state.dispatches.filter((d: any) => d.canRecall).length,
                 recalling: state.dispatches.filter((d: any) => d.canRecall)
                     .map((d: any) => ({ dispatchId: d.dispatchId, dishId: d.dishId, dishName: d.dishName })),
-                payableCount: state.learners.filter((l: any) => Number(l.payableTuition?.count || 0) > 0).length,
-                payable: state.learners.filter((l: any) => Number(l.payableTuition?.count || 0) > 0)
-                    .map((l: any) => ({
-                        dispatchId: l.dispatchId, learnerGid: l.learnerGid,
-                        dishName: l.dishName, tuition: l.payableTuition,
-                    })),
+                /** 待交学费：我在学的 dispatch 里 pending_proficiency > 0 且召回不掉的那些（F-17）。 */
+                payableCount: tuitionDue.length,
+                payable: tuitionDue.map((d: any) => ({
+                    dispatchId: d.dispatchId, dishId: d.dishId, dishName: d.dishName,
+                    pendingProficiency: d.pendingProficiency, tuition: d.tuition,
+                })),
                 exposableCount: state.learners.filter((l: any) => l.canExpose).length,
                 exposable: state.learners.filter((l: any) => l.canExpose)
                     .map((l: any) => ({

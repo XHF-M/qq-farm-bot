@@ -199,3 +199,69 @@ test('偷学派学没成时，跳过日志要带真实原因（冷却/无学空�
     assert.ok(row);
     assert.match(row.message, /可学的好友都在冷却中/);
 });
+
+// F-17：用户报「偷学已经学完，但不会自动交学费」。
+//   根因：快照的 payable/payableCount 建在 GetHostLearners 的 learners[].payable_tuition 上（那是「待收学费」），
+//         而 PayStudyTuition 只吃 dispatch_id，结算的是「我作为学习者待交的学费」—— 数据源取错，
+//         已学完/待结算的 dispatch 永远不在清单里，自动交学费从不触发。
+test('偷学快照：待交学费按 dispatch.pending_proficiency 算，learners 的待收学费不再冒充（F-17）', async () => {
+    const types = await buildTypes();
+    const { createRestaurantService } = require('../dist/services/restaurant');
+    /** 还在学、但已经攒下 6 点待结算熟练度：只有这种才该交学费。 */
+    const PENDING_RECORD = {
+        dispatch_id: 2001, host_gid: 9006, dish_id: 1900407,
+        state: 1, end_reason: 0, start_at: NOW_SEC - 120,
+        learned_sec: 120, plan_study_sec: 3600, recall_ready_at: 0,
+        pending_proficiency: 6,
+    };
+    const service = createRestaurantService(createDeps(types, async (_service, method) => {
+        if (method === 'GetRestaurant') {
+            return { body: encode(types, 'RestaurantGetRestaurantReply', { restaurant: { status: 2 } }) };
+        }
+        if (method === 'GetStudyDispatches') {
+            return {
+                body: encode(types, 'RestaurantGetStudyDispatchesReply', {
+                    records: [LEARNING_RECORD, RECALLABLE_RECORD, PENDING_RECORD],
+                }),
+            };
+        }
+        if (method === 'GetHostLearners') {
+            return {
+                body: encode(types, 'RestaurantGetHostLearnersReply', {
+                    learners: [{
+                        learner: {
+                            profile: { gid: 8101, name: '来学者' },
+                            dispatch_id: 3001, dish_id: 1900402, learned_sec: 100, plan_study_sec: 3600,
+                        },
+                        payable_tuition: { id: '1034', count: '500' },
+                    }],
+                }),
+            };
+        }
+        return { body: Buffer.alloc(0) };
+    }, NOW_SEC));
+
+    const snapshot = await service.getRestaurantAutomationSnapshot({ study: true });
+    assert.equal(snapshot.study.payableCount, 1, '只有 dispatch 侧 pending_proficiency>0 的那条算待交学费');
+    assert.equal(snapshot.study.payable[0].dispatchId, '2001');
+    assert.equal(snapshot.study.payable[0].pendingProficiency, '6');
+    assert.ok(!snapshot.study.payable.some((item) => item.learnerGid), '待收学费不能混进待交学费');
+    assert.equal(snapshot.study.recallingCount, 1, '到召回点的那条仍走召回结算');
+
+    const { createRestaurantAutomation } = require('../dist/services/restaurant/auto');
+    const calls = [];
+    const automation = createRestaurantAutomation({
+        getSnapshot: async () => snapshot,
+        processOrders: async () => {},
+        restockAll: async () => {},
+        cleanTrash: async () => {},
+        claimWage: async () => {},
+        claimOffline: async () => {},
+        recallStudy: async (dispatchId) => { calls.push(`recall:${dispatchId}`); },
+        payStudyTuition: async (dispatchId) => { calls.push(`tuition:${dispatchId}`); },
+        log: () => {},
+        sleep: async () => {},
+    });
+    await automation.run({ studyRecall: true, studyTuition: true });
+    assert.deepEqual(calls, ['recall:1004', 'tuition:2001'], '先召回再交学费，且只付 dispatch 侧的待交');
+});

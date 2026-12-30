@@ -290,6 +290,8 @@ function createRestaurantAutomation(deps: {
                     }
 
                     if (flags.studyTuition && payStudyTuition) {
+                        // payable 是「我在学的 dispatch 里 pending_proficiency > 0 且召回不掉的」（见 index.ts studyTuitionDue）；
+                        // 召回得到点的那些会先在 studyRecall 里结算，结算后 pending 清零，不再进这张单子。
                         if (Number(study.payableCount) > 0) {
                             for (const record of study.payable || []) {
                                 if (await step('偷学交学费', () => payStudyTuition(record.dispatchId))) {
@@ -298,7 +300,7 @@ function createRestaurantAutomation(deps: {
                                 await sleep(RESTAURANT_STEP_SPACER_MS);
                             }
                         } else {
-                            skip('偷学交学费', '没有待交学费');
+                            skip('偷学交学费', '没有待交学费的偷学记录');
                         }
                     }
 
