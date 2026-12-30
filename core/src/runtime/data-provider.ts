@@ -7,6 +7,8 @@ interface DataProviderOptions {
     workers: Record<string, any>;
     globalLogs: any[];
     accountLogs: any[];
+    /** 低频场景（餐厅/牧场）日志的独立留存；未注入时按场景读取返回空。 */
+    sceneLogs?: { list: (accountId: string, scene: string) => any[], clear: (accountId?: string) => void };
     store: any;
     getAccounts: () => any;
     callWorkerApi: (accountId: string, method: string, ...args: any[]) => Promise<any>;
@@ -29,6 +31,7 @@ function createDataProvider(options: DataProviderOptions) {
         workers,
         globalLogs,
         accountLogs,
+        sceneLogs,
         store,
         getAccounts,
         callWorkerApi,
@@ -87,6 +90,8 @@ function createDataProvider(options: DataProviderOptions) {
             }
             if (!accountId) return [];
             const accId = String(accountId || '');
+            // 场景日志从独立留存里取：共用缓冲里的早被农场日志挤掉了。
+            if (opts.scene) return filterLogs(sceneLogs ? sceneLogs.list(accId, String(opts.scene)) : [], opts).slice(-max);
             return filterLogs(globalLogs.filter(l => String(l.accountId || '') === accId), opts).slice(-max);
         },
 
@@ -103,6 +108,7 @@ function createDataProvider(options: DataProviderOptions) {
 
             if (!rawRef || rawRef === 'all') {
                 globalLogs.length = 0;
+                sceneLogs?.clear();
                 return { cleared: 'all' };
             }
 
@@ -116,6 +122,7 @@ function createDataProvider(options: DataProviderOptions) {
                 }
             }
             const after = globalLogs.length;
+            sceneLogs?.clear(accId);
             return { cleared: before - after, accountId };
         },
 
