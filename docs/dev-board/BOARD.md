@@ -17,7 +17,9 @@ _空_
 | F-42 | 新建 scene-log-store 场景日志存储并接 runtime-engine/data-provider/account-routes | 面板后端 | - | 依据上游 21ab0907。本仓 core/src/runtime/scene-log-store.ts 不存在；上游 184 行等价物 + runtime-engine.ts(5)/data-provider.ts(8)/account-routes.ts(2)。只搬存储，不搬共享侧栏布局（那是既定选择，见 upstream-gap.md 第四节）。 |
 | F-43 | 餐厅查询排队超时后前端不再转圈（transport 超时口径 + store 收敛） | 面板后端 | - | 依据上游 f3619589 / 81f41ee9。core/src/services/automation-lock.ts 已在本仓（107 行上游改动），缺 core/tests/restaurant-queue.test.js(135)、web/src/stores/restaurant.ts(31)、transport.ts(41) 的排队超时改造。跨 web/ 需报跨车道或改派。 |
 | F-44 | 流水归因修正 + 经营/未归因拆分 + 筛选导出（currency-ledger/ledger-export） | 面板后端 | - | 依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。 |
-| F-46 | 装修房间可视化比例/朝向渲染 + RestaurantLevel.json 楼层数据 | 面板前端 | - | 依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156），缺 RestaurantLevel.json（上游 402 行）。数据文件在 core/src/gameConfig/ 属通信协议车道，需一起提跨车道。 |
+| F-46 | 装修房间可视化比例/朝向渲染 + RestaurantLevel.json 楼层数据 | 面板前端 | F-49 | 依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156），缺 RestaurantLevel.json（上游 402 行）。数据文件在 core/src/gameConfig/ 属通信协议车道，需一起提跨车道。 |
+| F-49 | 新增 core/src/gameConfig/restaurant/RestaurantLevel.json 楼层数据（上游 1d79f394，402 行） | 通信协议 | - | F-46 的前置：面板前端做装修房间可视化比例/朝向要用这份楼层数据，本仓缺失。从上游 1d79f394 / bf77238c 取该文件并核字段（楼层、房间尺寸/比例、朝向）。只取数据文件，不搬上游 RestaurantDecorRoom.vue。提交路径限定 -- core/src/gameConfig/restaurant/RestaurantLevel.json；做完 F-46 dependsOn 自动解除。 |
+| F-50 | buildTravelActivity 串行读：并发 7 个只读 RPC 把网关压到 forced offline | 通信协议 | - | 通信协议在 F-48 核对时发现：本仓 core/src/services/activity-center/travel.ts:888 buildTravelActivity 仍是 Promise.all 并发发 7 个只读 RPC，上游同一函数已改串行读；上游注释给的证据是并发把网关压到整段无回包、心跳连续 miss 5 次后账号 forced offline（2026-12-19 03:54 实测）。本仓 core/src/utils/request-priority.ts 没有每账号 in-flight 上限。归通信协议（有上游 diff 与网关上下文），travel.ts 属玩法后端车道需 crossLane 声明。 |
 
 ## 阻塞
 
