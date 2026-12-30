@@ -884,19 +884,41 @@ function createTravelService(deps: any) {
         throw lastError;
     }
 
+    /**
+     * 面板分区刷新的串行闸门。
+     *
+     * 一次首屏（section='all'）要读 7 个只读 RPC；两个面板（总览 + 行程/明信片）同时刷新，
+     * 或者面板刷新撞上自动化的 `getTravelActivity()`，就会有 7~14 个只读请求一起挤网关。
+     * 逐条 await 只能保证「单次调用内不并发」，跨调用还得串起来：
+     * 排在一条队上，网关侧同一时刻只会看到 1 个在途只读 RPC。
+     */
+    let activityReadTail: Promise<any> = Promise.resolve();
+    function buildTravelActivity(section: 'all' | 'trip' | 'memory') {
+        const run = () => buildTravelActivityOnce(section);
+        const result = activityReadTail.then(run, run);
+        activityReadTail = result.then(() => undefined, () => undefined);
+        return result;
+    }
+
     /** 面板分区刷新：trip 只读行程相关数据，memory 只读明信片/日记相关数据。 */
-    async function buildTravelActivity(section: 'all' | 'trip' | 'memory') {
+    async function buildTravelActivityOnce(section: 'all' | 'trip' | 'memory') {
         const needTrip = section !== 'memory';
         const needMemory = section !== 'trip';
-        const [data, bagItems, guardDogId, cardQuota, diaries, bookOwned, travelMap] = await Promise.all([
-            readInfo(),
-            readBagItems(),
-            needTrip ? readGuardDogId() : Promise.resolve(''),
-            needMemory ? readCardQuota() : Promise.resolve(null),
-            needMemory ? readDiaries() : Promise.resolve([]),
-            needMemory ? readCardBookOwned() : Promise.resolve({ owned: new Set<string>(), counts: new Map<string, number>(), fresh: new Set<string>(), claimed: new Set<number>() }),
-            needMemory ? getTravelMap() : Promise.resolve({ ok: true, cities: [] as any[] }),
-        ]);
+        // 串行读取，不要用 Promise.all 把这些只读 RPC 并发打出去：
+        // 一次进宠物旅行首屏如果同时发 GetTravelInfo / CardBook / GetDogInfo / GetDailyQuota /
+        // GetDiaries / GetMap，网关会整段无回包，心跳连续 miss 5 次后账号被 forced offline
+        // （2026-12-19 03:54 实测）。串行后每次只发一个，心跳/ACE 有窗口插队。
+        // 顺序也是挑过的：先 GetTravelInfo（最重、界面最先要），再轻量补数据；
+        // trip 分区不读日记/卡册/地图，首屏只走 3 个 RPC。
+        const data = await readInfo();
+        const bagItems = await readBagItems();
+        const guardDogId = needTrip ? await readGuardDogId() : '';
+        const cardQuota = needMemory ? await readCardQuota() : null;
+        const diaries = needMemory ? await readDiaries() : [];
+        const bookOwned = needMemory
+            ? await readCardBookOwned()
+            : { owned: new Set<string>(), counts: new Map<string, number>(), fresh: new Set<string>(), claimed: new Set<number>() };
+        const travelMap = needMemory ? await getTravelMap() : { ok: true, cities: [] as any[] };
         // 背包与卡册取并集：卡册是权威来源，背包对已落袋的道具再做一层兜底。
         const owned = ownedCardIds(bagItems);
         for (const id of bookOwned.owned)
