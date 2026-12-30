@@ -1051,21 +1051,18 @@
       "type": "feat",
       "lane": "web-panel",
       "owner": "面板前端",
-      "title": "装修房间可视化比例/朝向渲染 + RestaurantLevel.json 楼层数据",
+      "title": "装修房间可视化比例/朝向渲染（数据已由 F-49 备好）",
       "scope": [
-        "web/src/components/restaurant/partitions/BuildPartition.vue",
-        "core/src/gameConfig/restaurant/RestaurantLevel.json"
+        "web/src/components/restaurant/partitions/BuildPartition.vue"
       ],
       "dependsOn": [
-        "F-49"
+        "F-49",
+        "F-51"
       ],
-      "note": "依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156），缺 RestaurantLevel.json（上游 402 行）。数据文件在 core/src/gameConfig/ 属通信协议车道，需一起提跨车道。",
+      "note": "依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156）。数据前提已解决：F-49 把 core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，占格/朝向/层级）取进本仓，字段契约见 docs/dev-board/upstream-gap.md 第八节——注意 RestaurantLevel.json 是等级经验表、与可视化无关，本仓 catalog.levels 已有同值数据，不需要它。前端要拿到 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer 得等 F-51（玩法后端在 DTO 透传）；在那之前只能按上游 RestaurantDecorRoom.vue:39 FALLBACK_FURNITURE_SPECS 按基 id 硬编码兜底。",
       "status": "todo",
       "startedAt": null,
-      "doneAt": null,
-      "crossLane": [
-        "proto-net"
-      ]
+      "doneAt": null
     },
     {
       "id": "F-47",
@@ -1109,13 +1106,14 @@
       "owner": "通信协议",
       "title": "新增 core/src/gameConfig/restaurant/RestaurantLevel.json 楼层数据（上游 1d79f394，402 行）",
       "scope": [
-        "core/src/gameConfig/restaurant/RestaurantLevel.json"
+        "core/src/gameConfig/restaurant/RestaurantFurniture.json"
       ],
       "dependsOn": [],
-      "note": "F-46 的前置：面板前端做装修房间可视化比例/朝向要用这份楼层数据，本仓缺失。从上游 1d79f394 / bf77238c 取该文件并核字段（楼层、房间尺寸/比例、朝向）。只取数据文件，不搬上游 RestaurantDecorRoom.vue。提交路径限定 -- core/src/gameConfig/restaurant/RestaurantLevel.json；做完 F-46 dependsOn 自动解除。",
+      "note": "【核对结论：该取的是 RestaurantFurniture.json，不是 RestaurantLevel.json】RestaurantLevel.json 只有 {level,exp}×100 级，本仓 core/src/activity-data/restaurant-2026122801.json 的 levels 逐级 exp 全等（0 差异，lv100=2930429600）且已被 core/src/services/restaurant/index.ts:157 levelProgress 消费，再取一份=双份真相，故不取。F-46 要的占格/朝向/比例在 RestaurantFurniture.json（72 条）：已逐字节取自上游 1d79f394/bf77238c（sha256 0f96a2ab…），与 catalog.furniture 交叉验证 72/72 id 对齐、default_direction/direction_mask/place_layer 全等，增量=grid_size+canDrag(+points/stateMap/default_block_mask)。字段契约与坑（中文方向名、isNoraml 拼写、stateMap/points 是字符串、dir=2/4 宽高互换）写进 docs/dev-board/upstream-gap.md 第八节。打包无需改配置（pkg.assets 已通配 src|dist/gameConfig/**）。遗留：本仓餐厅 DTO 无 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer，需玩法后端按上游 model.ts buildFurnitureGeometryMap 透传后 F-46 才能真跑（面板前端在那之前按上游 FALLBACK_FURNITURE_SPECS 兜底）。 【追加要求（Chief）】顺带把上游 web/src/components/RestaurantDecorRoom.vue 里 direction 0..9 → 朝向/角度的映射抠出来，作为证据贴在本 note 里。面板前端做 F-46 要用，禁止它按 dir×45° 硬猜——硬猜会画反。只需贴映射与出处行号，不要搬那个 .vue 文件。",
       "status": "doing",
       "startedAt": "2026-12-30",
-      "doneAt": null
+      "doneAt": null,
+      "scopeNote": "scope 由 RestaurantLevel.json 改为 RestaurantFurniture.json（原因见 note：前者与 catalog.levels 重复且与 F-46 无关）"
     },
     {
       "id": "F-50",

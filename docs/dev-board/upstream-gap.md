@@ -275,3 +275,80 @@ git show <hash> --format="" -U2 -- core/src/proto     # 协议类看具体正负
 并发发 7 个只读 RPC；上游同一函数已改成**串行读**，注释给的证据是并发会把网关压到整段无回包、
 心跳连续 miss 5 次后账号 forced offline（2026-12-19 03:54 实测）。本仓 `request-priority.ts`
 不做每账号 in-flight 上限，这条建议单独立项（网关并发，归口通信协议 + 玩法后端）。
+
+---
+
+## 八、F-49 核对结论：该取的是 `RestaurantFurniture.json`，不是 `RestaurantLevel.json`
+
+**一句话：`RestaurantLevel.json` 是等级经验表，本仓已有同值数据且在用它，不取；F-46 要的
+「楼层 / 占格 / 朝向 / 比例」在 `RestaurantFurniture.json` 里，这份才是缺口。**
+
+上游 `1d79f394` / `bf77238c`（同一份内容，后者是 PR166 合并）在
+`core/src/gameConfig/restaurant/` 下加了两个数据文件，性质完全不同。
+
+### 8.1 `RestaurantLevel.json`（402 行）：不取
+
+- 内容只有 `{level, exp}` 两列 × 100 级。
+- 本仓 `core/src/activity-data/restaurant-2026122801.json` 的 `levels` 已经是 100 行，
+  **逐级 exp 完全相同**（0 处不一致、0 处缺失，lv100 = 2930429600），另外还多了
+  `totalLimit / employeeLimit / takeoutSales / baseWagePerHour / diningTimeMs / seatPatienceMs /
+  spawnIntervalMs / enterIntervalMs`。
+- 消费点也已存在：上游 `core/src/services/restaurant/model.ts:175 computeRestaurantLevelProgress(level, totalExp)`，
+  本仓对应 `core/src/services/restaurant/index.ts:157 levelProgress(level, exp)`，数据来自
+  `index.ts:1` 的 catalog import 与 `index.ts:113 levelByLevel`。
+- 再放一份同样内容 = 双份真相，早晚漂移；F-46 的「比例 / 朝向」也不会因为这份文件到位而解锁。
+
+### 8.2 `RestaurantFurniture.json`（1233 行 / 25606 字节 / 72 条）：已取进本仓
+
+`core/src/gameConfig/restaurant/RestaurantFurniture.json`，与上游 sha256 逐字节一致
+（`0f96a2ab8e196bc84985b925517761c6b57400c4622a95cf3b8d256f07ddcc61`），无 BOM、结尾带换行。
+
+字段契约（照着上游 `model.ts` 的 `buildFurnitureGeometryMap` 与
+`web/src/components/RestaurantDecorRoom.vue` 反推，踩坑点已标）：
+
+| 字段 | 类型 | 语义 / 坑 |
+| --- | --- | --- |
+| `id` | number | 18010001 这种**数字**；本仓 `catalog.furniture` 的 id 是**字符串**，合并时必须两边 `String()` |
+| `furniture_type` | string | 中文 11 类：桌椅/灶台/出餐台/地板/墙纸/门/学艺台/地毯/摆件/墙饰/招牌（映射见上游 `model.ts:54 FURNITURE_TYPE_CODES`） |
+| `default_direction` | string | **中文**「右上 / 右下 / 左下 / 左上」，不是 1..4；上游按 `DIRECTION_NAME_TO_CODE` 转码（右上=1、右下=2、左下=3、左上=4） |
+| `direction_mask` | number | 位掩码，`1 << (dir - 1)`；缺省时按 `default_direction` 补 |
+| `grid_size` | object | `{width, height}`，**按 dir=1（右上）定义**；`dir=2 或 4` 时宽高互换（`RestaurantDecorRoom.vue:212 itemFootprint`） |
+| `canDrag` | boolean | 58 条可拖、5 条不可拖 |
+| `isNoraml` | boolean | 上游字段名本身拼错（Normal → Noraml），**按原样保留**，别自作主张改名 |
+| `place_layer` | number | 层级，实测取值 1..7（地板/墙纸/门等层级不同） |
+| `default_block_mask` | number | 遮挡位掩码 |
+| `stateMap` | string | 里面是 JSON 文本（`"{\"601\":601,...}"`），要再 `JSON.parse` 一次；只有 3 条有 |
+| `points` | string | `行:列:?` 分号分隔（如 `7:3:0:0;6:3:0:1`），只有 4 条有 |
+| `score` / `default_skins` | number / string | 装饰分；皮肤 id 用 `;` 分隔 |
+
+`grid_size` 分布：1×1 38 条、2×1 21 条、2×2 4 条、1×2 2 条、3×2 2 条、3×3 3 条、4×4 2 条。
+
+与本仓现有数据的交叉验证（这才是取这份文件的理由）：
+
+- 72 条 id **全部**能在 `catalog.furniture` 里找到（0 缺失）；
+- `default_direction` 中文转码后与 `catalog.furniture.defaultDirection` **全等**（0 差异）；
+- `direction_mask` 与 `catalog.furniture.directionMask` 全等（0 差异）；
+- `place_layer` 与 `catalog.furniture.placeLayer` 全等（0 差异）；
+- 增量就两项：**`grid_size`（占格）和 `canDrag`**（另有 4 条 `points`、3 条 `stateMap`、`default_block_mask`）。
+  本仓这份抓取快照当初漏了占格，所以可视化目前无法还原真实占地。
+
+### 8.3 落地与打包
+
+- `core/package.json` 的 `pkg.assets` 与 `files` 已经是 `src|dist/gameConfig/**/*` 通配，新增子目录
+  `restaurant/` **不需要改打包配置**。
+- 由 TS 静态 import（上游写法 `import restaurantFurnitureRows from '../../gameConfig/restaurant/RestaurantFurniture.json'`）
+  时 `resolveJsonModule` 会把 JSON 一起产出到 `dist/gameConfig/restaurant/`（dist 已 gitignore）。
+- 运行时 `getResourceRoot()`（`core/src/config/runtime-paths.ts:11`）在 dist/打包后仍指回 `src`，
+  所以 `getResourcePath('gameConfig')` 也能读到它。
+
+### 8.4 还没接上的一环（F-46 的真实前置，不属 F-49）
+
+本仓 `core/src/services/restaurant/index.ts` 的家具 DTO 目前**没有** `gridWidth / gridHeight /
+defaultDirection / directionMask / canDrag / placeLayer` 任何一个字段，只有 `catalog.furniture`
+的 `defaultDirection / directionMask / placeLayer` 原始条目。上游是靠 `model.ts` 的
+`buildFurnitureGeometryMap()`（那条 +307 行 diff 的主体）把这份 JSON 转成 `gridWidth/gridHeight/
+defaultDirection/defaultDirectionName/directionMask/canDrag/placeLayer` 塞进 DTO 的。
+
+所以 F-46 的可视化要真跑起来，还需要**玩法后端**在 DTO 里透传这组几何字段；面板前端在那之前
+只能照上游 `RestaurantDecorRoom.vue:39 FALLBACK_FURNITURE_SPECS` 的写法按家具基 id 硬编码兜底
+（那份兜底表只覆盖 20 来个基 id）。
