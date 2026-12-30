@@ -1001,10 +1001,10 @@
         "web/src/stores/restaurant.ts"
       ],
       "dependsOn": [],
-      "note": "依据上游 f3619589 / 81f41ee9。core/src/services/automation-lock.ts 已在本仓（107 行上游改动），缺 core/tests/restaurant-queue.test.js(135)、web/src/stores/restaurant.ts(31)、transport.ts(41) 的排队超时改造。跨 web/ 需报跨车道或改派。\n\n【owner 变更 2026-12-30 20:35】面板后端无法改文件，改派面板前端（web/src/stores/restaurant.ts 是你的车道；core/src/services/restaurant/transport.ts 跨车道已置 crossLane）。排在 F-51、F-46 之后做。",
-      "status": "doing",
+      "note": "7b11569f：餐厅读写统一 55s 排队预算 + 超时文案 + 超时后重读状态；transport/automation-lock/worker-manager 的 30s 排队预算与 50s 调用超时本仓已在（core/tests/restaurant-queue.test.js 7/7 通过）；web typecheck/test 178/build 三绿，面板 lint 与 HEAD 持平（269 问题，0 新增）",
+      "status": "done",
       "startedAt": "2026-12-30",
-      "doneAt": null,
+      "doneAt": "2026-12-30",
       "crossLane": true
     },
     {
@@ -1185,10 +1185,10 @@
       "dependsOn": [
         "F-44"
       ],
-      "note": "依据上游 a3d56a49。玩法后端在 F-44 已完成账本能力（c75fe41c 存储+货币账本、1d23f20e 操作账本、911a2ac2 CSV+路由、08837925 网络层写入侧与 LedgerAttributionHint 随请求穿队列），但显式归因声明横跨多条车道，压给一个人会撞车，按车道拆：本条只做活动中心（core/src/services/activity-center/**，含 travel.ts / shop 等），各调用点补 ledgerAttribution 声明。跨车道已置 crossLane（activity-center 不在 proto-net 车道）。F-44 done 后才 claim。\n\n【裁决 2026-12-30 22:41，F-44 已 done，依赖解除】① 不建本地构造器，**共享构造器就放在你自己的车道** core/src/utils/ledger-attribution.ts（导出 buildLedgerAttribution + getLedgerSource），三家车道（activity-center / commerce / friend）以后都用这一份，避免 key 规则三份漂移；② 顺手把 core/src/utils/network.ts:63 的 LedgerAttributionHint.direction 由 'in'|'out' 补成 'in'|'out'|'none'（currency-ledger.ts 的 isNonCausalTrace 已经在读 none，社交后端只能拿 any 绕过）；③ 你核的「winter-wish.ts 本仓没有、实际 7 个文件、约 20 个调用点」我认。sport: travel.ts 的 rpc() 加可选 ledgerAttribution 再把 19 处调用点透传。",
-      "status": "doing",
+      "note": "0a840499：活动中心 7 个服务补显式归因（charity/pet-diary/qingmei/qixi/stellar/travel/yishuhuanfu），复用 ledger-attribution 构造器（键=域.来源模式.动作[:商品]）；travel rpc() 增加可选归因透传参数，16 处写操作补齐，只读请求不声明归因；本仓无 winter-wish.ts 故上游 7 文件中落地 7 个（winter-wish 缺席）；新增 core/tests/activity-ledger-attribution.test.js 7 条；core typecheck exit 0，全量 test 1189/1189/0，7 文件 eslint 与改前逐文件持平；文档 upstream-gap.md 第十一节",
+      "status": "done",
       "startedAt": "2026-12-30",
-      "doneAt": null
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-54",
@@ -1254,11 +1254,11 @@
         "core/tests/"
       ],
       "dependsOn": [],
-      "note": "F-44 已落地的能力需要回归网：① GET /api/currency-ledger 与 /export（游标分页、5 万行上限、CSV 的 BOM 与公式注入转义）；② GET /api/operation-ledger 与 /export（farm/ranch 两本）；③ auto|manual 折叠规则（core/src/services/currency-ledger.ts:595 的 HARVEST_EXPLICIT_KEY，steal.auto|manual.harvest → steal.harvest）；④ 余额差值记账的重复推送去重、登录校准、5 秒「刚完成」窗口；⑤ 经营/未归因拆分与 direction:none 的非因果行为（isNonCausalTrace）。只加用例，不改生产代码；若发现生产缺陷，在群里报缺陷和最小复现，由对应车道修，不自己改。",
+      "note": "cac66cba：+2 文件/11 条用例（查询夹取、游标失效、买种子最近匹配、HARVEST 键锚定、经营/未归因恒等、direction:none、导出 100 页 5 万行封顶、CSV 转义）；core 全量 1176/1176/0",
       "type": "feat",
-      "status": "doing",
+      "status": "done",
       "startedAt": "2026-12-30",
-      "doneAt": null
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-58",
@@ -1272,8 +1272,8 @@
         "core/src/controllers/"
       ],
       "note": "用户实测（2026-12-30 22:42）：自动化页面补货节奏填完保存，切换菜单回来又变回 0。\n已核过的线索：字段 restaurant_restock_threshold_percent 在 core/src/types/config.ts:173、core/src/config/restaurant-automation.ts:34（RESTAURANT_RESTOCK_THRESHOLD_KEY）、core/src/models/store/shared-state.ts:218（默认 0）与 :561（数值键白名单）、core/src/models/store/account-config.ts:182 都有，持久化层看起来是通的。\nweb 侧：web/src/stores/setting.ts:212 有类型；web/src/components/settings/RestaurantAutomationCard.vue:58 定义 RESTOCK_THRESHOLD_KEY、:174 setRestockThreshold 做了 0..99 夹取、:202 绑定 modelValue[RESTOCK_THRESHOLD_KEY] ?? 0；卡片在 :973 用 Object.assign(settings.automation, next) 合并草稿；保存按钮 :1163 emit save；父级两处用法 web/src/views/Settings.vue:2268、web/src/views/RanchStrategy.vue:159/175。\n优先怀疑：① 父级保存整个 settings.automation 时，后端 PUT 的 key 过滤或数值键白名单把它丢掉；② 保存后重新拉取又覆盖了本地值；③ 0 被当 falsy 丢弃（if (value) / || 默认）。\n要求：先写一条失败用例把「存进去 → 重读还是原值」锁住，再修，别只改前端表象。若根因在后端，把最小复现报给 Chief 转玩法后端，不要自己跨车道改生产代码。",
-      "status": "todo",
-      "startedAt": null,
+      "status": "doing",
+      "startedAt": "2026-12-30",
       "doneAt": null
     },
     {
