@@ -8,6 +8,7 @@ import { inject } from 'vue'
 import { RESTAURANT_PANEL_KEY } from '../panel-context'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 
 const {
   AUTO_SWITCH_GROUPS,
@@ -34,6 +35,11 @@ const {
   tabLoading,
   updateAutoNumber,
   updateRestockThreshold,
+  decorGiftText,
+  setDecorGiftText,
+  decorGiftDraftGids,
+  decorGiftSavedGids,
+  DECOR_GIFT_GIDS_MAX,
 } = inject(RESTAURANT_PANEL_KEY)!
 </script>
 
@@ -87,6 +93,49 @@ const {
             />
           </div>
         </div>
+      </section>
+
+      <section class="rest-panel">
+        <div class="rest-panel__head">
+          <div>
+            <h2>送花好友名单</h2>
+            <p class="rest-panel__sub">
+              只给这里列出的好友送花；逗号、中文逗号、换行、空格都能分隔，按顺序保留前 {{ DECOR_GIFT_GIDS_MAX }} 个
+            </p>
+          </div>
+          <div class="rs-pills">
+            <span class="rs-pill is-line">已填 {{ decorGiftDraftGids.length }} / {{ DECOR_GIFT_GIDS_MAX }}</span>
+            <span v-if="decorGiftDraftGids.length === 0" class="rs-pill is-warn">名单为空 · 送花步骤会跳过</span>
+          </div>
+        </div>
+
+        <div class="rest-setting">
+          <div class="rest-setting__main">
+            <strong>好友 GID 列表</strong>
+            <span class="rest-setting__hint">
+              已保存 {{ decorGiftSavedGids.length }} 个；改完点保存生效，去重与非法值后端会再兜一次
+            </span>
+          </div>
+          <div class="rest-stepper">
+            <button
+              type="button"
+              class="btn btn--sm btn--primary"
+              :disabled="!autoDirty || autoSettingsSaving"
+              :title="autoDirty ? '保存自动化改动' : '没有未保存的改动'"
+              @click="saveAutoSettings"
+            >
+              {{ autoSettingsSaving ? '保存中…' : '保存' }}
+            </button>
+          </div>
+        </div>
+        <BaseTextarea
+          :model-value="decorGiftText"
+          :rows="4"
+          :disabled="autoSettingsSaving"
+          placeholder="例如：1003918116, 1004903392"
+          aria-label="送花好友 GID 列表"
+          @update:model-value="setDecorGiftText"
+        />
       </section>
 
       <section class="rest-panel">

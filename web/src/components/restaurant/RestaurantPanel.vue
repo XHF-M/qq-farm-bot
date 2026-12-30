@@ -37,6 +37,7 @@ import MallPartition from './partitions/MallPartition.vue'
 import FriendsPartition from './partitions/FriendsPartition.vue'
 import AutoPartition from './partitions/AutoPartition.vue'
 import { RESTAURANT_PANEL_KEY } from './panel-context'
+import { DECOR_GIFT_GIDS_MAX, decorGiftGidsText, isDecorGiftGidsEqual, normalizeDecorGiftGids } from '@/utils/restaurant-gift-gids.mjs'
 // 面板样式已搬到 restaurant-panel.css（选择器统一 .rest 前缀，等效原 scoped），
 // 这样后续拆到 partitions/*.vue 的子组件内部 DOM 才能吃到样式。
 import './restaurant-panel.css'
@@ -790,6 +791,8 @@ const recipeFilterLabel = computed(() => RECIPE_FILTERS.find(item => item.key ==
 const RESTAURANT_AUTOMATION_SWITCH_KEYS = [
   // 每日分享（全局 ShareService，share_id=204）：每天一次，默认关
   'restaurant_auto_daily_share',
+  // 指定好友送花（F-24）：只送名单里的好友，花材来自店内库存，默认关
+  'restaurant_auto_gift_decor',
   'restaurant_auto_claim_offline',
   'restaurant_auto_seat_customers',
   'restaurant_auto_process_orders',
@@ -820,6 +823,22 @@ const RESTOCK_THRESHOLD_KEY = 'restaurant_restock_threshold_percent'
 const RESTOCK_THRESHOLD_MIN = 0
 const RESTOCK_THRESHOLD_MAX = 99
 
+/**
+ * 送花好友名单（restaurant_decor_gift_gids）的文本框草稿。
+ * 归一化规则跟后端 restaurantDecorGiftGids() 一致，放在 utils 里以便单测直接跑：
+ * 逗号 / 中文逗号 / 换行 / 空格都算分隔，去重保序、丢 0 与非数字、最多 100 个。
+ */
+const DECOR_GIFT_GIDS_KEY = 'restaurant_decor_gift_gids'
+const decorGiftText = ref('')
+const decorGiftDraftGids = computed(() => normalizeDecorGiftGids(decorGiftText.value))
+const decorGiftSavedGids = computed(() => normalizeDecorGiftGids(autoSettings.value[DECOR_GIFT_GIDS_KEY]))
+const decorGiftTextDirty = computed(() => !isDecorGiftGidsEqual(decorGiftText.value, autoSettings.value[DECOR_GIFT_GIDS_KEY]))
+
+/** 只改草稿；保存时统一归一化后落盘，跟其它自动化项一致。 */
+function setDecorGiftText(value: string | null | undefined) {
+  decorGiftText.value = String(value ?? '')
+}
+
 const autoSettings = ref<Record<string, any>>({})
 const autoSettingsSaved = ref<Record<string, any>>({})
 const autoSettingsLoading = ref(false)
@@ -832,10 +851,11 @@ const autoDirty = computed(() => RESTAURANT_AUTOMATION_SWITCH_KEYS.some(
 ) || RESTAURANT_CHECK_NUMBER_KEYS.some(
   key => Number(autoSettings.value[key]) !== Number(autoSettingsSaved.value[key]),
 )
-  || Number(autoSettings.value[RESTOCK_THRESHOLD_KEY] ?? 0) !== Number(autoSettingsSaved.value[RESTOCK_THRESHOLD_KEY] ?? 0),
+  || Number(autoSettings.value[RESTOCK_THRESHOLD_KEY] ?? 0) !== Number(autoSettingsSaved.value[RESTOCK_THRESHOLD_KEY] ?? 0)
+  || decorGiftTextDirty.value,
 )
 
-/** 把 9 个布尔开关 + 2 个巡查间隔分钟数 + 1 个补货阈值从账号配置里摘出来，缺省值跟后端一致（10 / 20 / 0）。 */
+/** 把布尔开关 + 2 个巡查间隔分钟数 + 1 个补货阈值 + 送花名单从账号配置里摘出来，缺省值跟后端一致（10 / 20 / 0 / []）。 */
 function pickRestaurantAutomation(source: Record<string, any> | null | undefined) {
   const picked: Record<string, any> = {}
   for (const key of RESTAURANT_AUTOMATION_SWITCH_KEYS) {
@@ -849,6 +869,7 @@ function pickRestaurantAutomation(source: Record<string, any> | null | undefined
     ? Math.min(60, Math.max(picked.restaurant_check_minutes, max))
     : Math.max(picked.restaurant_check_minutes, 20)
   picked[RESTOCK_THRESHOLD_KEY] = clampRestockThreshold(source?.[RESTOCK_THRESHOLD_KEY])
+  picked[DECOR_GIFT_GIDS_KEY] = normalizeDecorGiftGids(source?.[DECOR_GIFT_GIDS_KEY])
   return picked
 }
 
@@ -877,6 +898,15 @@ const AUTO_SWITCH_GROUPS: Array<{
     desc: '每天一次，先上报分享再领奖；默认关闭',
     items: [
       { key: 'restaurant_auto_daily_share', label: '每日分享礼包', hint: '今日餐厅分享礼包尚未领取（本地缓存显示已领则跳过）' },
+    ],
+  },
+  {
+    key: 'gift',
+    title: '送花给好友',
+    desc: '只送名单里列出的好友；道具是店里现有的大麦 / 满堂红 / 彩蝶迎宾',
+    note: '花材来自店内库存',
+    items: [
+      { key: 'restaurant_auto_gift_decor', label: '自动给指定好友送餐厅鲜花', hint: '名单里有好友且店里有可送的鲜花；每人每周亲密度满了自动跳过，每轮最多送 3 束' },
     ],
   },
   {
@@ -943,6 +973,8 @@ const autoChangedItems = computed(() => {
     labels.push('巡查间隔')
   if (Number(autoSettings.value[RESTOCK_THRESHOLD_KEY] ?? 0) !== Number(autoSettingsSaved.value[RESTOCK_THRESHOLD_KEY] ?? 0))
     labels.push('补货阈值')
+  if (decorGiftTextDirty.value)
+    labels.push('送花好友名单')
   return labels
 })
 
@@ -963,6 +995,7 @@ function updateAutoNumber(key: string, value: string | number | null | undefined
 
 function resetAutoSettings() {
   autoSettings.value = { ...autoSettingsSaved.value }
+  decorGiftText.value = decorGiftGidsText(autoSettingsSaved.value[DECOR_GIFT_GIDS_KEY])
 }
 
 /**
@@ -1086,6 +1119,7 @@ async function loadAutoSettings() {
     const picked = pickRestaurantAutomation(data.data?.automation)
     autoSettings.value = picked
     autoSettingsSaved.value = { ...picked }
+    decorGiftText.value = decorGiftGidsText(picked[DECOR_GIFT_GIDS_KEY])
     autoSettingsLoaded.value = true
   }
   catch (cause: any) {
@@ -1102,7 +1136,11 @@ async function saveAutoSettings() {
   autoSettingsSaving.value = true
   autoSettingsError.value = ''
   try {
-    const automation = pickRestaurantAutomation(autoSettings.value)
+    // 送花名单按文本框草稿归一化后一起落盘，后端 restaurantDecorGiftGids() 还会再兜一次
+    const automation = pickRestaurantAutomation({
+      ...autoSettings.value,
+      [DECOR_GIFT_GIDS_KEY]: normalizeDecorGiftGids(decorGiftText.value),
+    })
     const { data } = await api.post('/api/settings/save', { automation }, {
       headers: { 'x-account-id': id },
       skipErrorToast: true,
@@ -1113,6 +1151,7 @@ async function saveAutoSettings() {
     // 草稿同步归一化后的值：空输入 / 小数 / 越界值保存时会被兜回合法值，
     // 不同步草稿的话 autoDirty 会一直为 true，保存条不消失。
     autoSettings.value = { ...automation }
+    decorGiftText.value = decorGiftGidsText(automation[DECOR_GIFT_GIDS_KEY])
     toast.success('自动化开关已保存')
     // 保存后重拉一次快照：自动研发开关会影响可研发清单的读取
     refreshAutomationResearchable()
@@ -2375,6 +2414,12 @@ provide(RESTAURANT_PANEL_KEY, {
   updateAutoNumber,
   updateRestockThreshold,
   RESTOCK_THRESHOLD_KEY,
+  decorGiftText,
+  setDecorGiftText,
+  decorGiftDraftGids,
+  decorGiftSavedGids,
+  DECOR_GIFT_GIDS_KEY,
+  DECOR_GIFT_GIDS_MAX,
 })
 
 </script>

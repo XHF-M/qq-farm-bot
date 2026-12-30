@@ -168,6 +168,10 @@ export interface AutomationConfig {
   restaurant_auto_claim_offline?: boolean
   /** 餐厅：自动领每日分享礼包（每天一次，先上报分享再领奖；默认关闭） */
   restaurant_auto_daily_share?: boolean
+  /** 餐厅：自动给指定好友送餐厅鲜花（花材来自店内库存；默认关闭） */
+  restaurant_auto_gift_decor?: boolean
+  /** 餐厅送花目标好友 GID 名单（最多 100 个；后端 restaurantDecorGiftGids() 会去重、丢非法值） */
+  restaurant_decor_gift_gids?: string[]
   /** 餐厅：自动结算到点订单 */
   restaurant_auto_process_orders?: boolean
   /** 餐厅：自动全部补货 */

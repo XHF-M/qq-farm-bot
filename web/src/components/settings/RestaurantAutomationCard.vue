@@ -5,9 +5,11 @@
  * 农场空间（设置 → 自动控制）和餐厅空间（自动化分区）共用同一组开关与巡查间隔，
  * 抽出来避免两处各写一遍导致文案/默认值不同步。纯展示组件，状态由父级持有。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import BaseTextarea from '@/components/ui/BaseTextarea.vue'
+import { DECOR_GIFT_GIDS_MAX, decorGiftGidsText, normalizeDecorGiftGids } from '@/utils/restaurant-gift-gids.mjs'
 
 const props = withDefaults(defineProps<{
   modelValue: Record<string, any>
@@ -25,6 +27,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: Record<string, any>] }>(
 
 const SWITCHES: Array<[string, string]> = [
   ['restaurant_auto_daily_share', '每日分享礼包'],
+  ['restaurant_auto_gift_decor', '自动给指定好友送餐厅鲜花'],
   ['restaurant_auto_claim_offline', '自动领离线收益'],
   ['restaurant_auto_process_orders', '自动结算到点订单'],
   ['restaurant_auto_restock', '自动全部补货'],
@@ -43,6 +46,24 @@ const STUDY_SWITCHES: Array<[string, string]> = [
 const CHECK_MIN_KEY = 'restaurant_check_minutes'
 const CHECK_MAX_KEY = 'restaurant_check_max_minutes'
 const RESTOCK_THRESHOLD_KEY = 'restaurant_restock_threshold_percent'
+const DECOR_GIFT_GIDS_KEY = 'restaurant_decor_gift_gids'
+
+/**
+ * 送花好友名单的文本草稿：配置里存数组，界面上按逗号分隔编辑。
+ * 输入过程中不回写归一化结果（否则刚敲的逗号/半截 gid 会被吃掉），
+ * 只把解析后的数组 emit 给父级，父级保存时再落盘。
+ */
+const decorGiftText = ref(decorGiftGidsText(props.modelValue[DECOR_GIFT_GIDS_KEY]))
+const decorGiftCount = computed(() => normalizeDecorGiftGids(decorGiftText.value).length)
+watch(() => props.modelValue[DECOR_GIFT_GIDS_KEY], (value) => {
+  if (decorGiftGidsText(value) !== decorGiftGidsText(decorGiftText.value))
+    decorGiftText.value = decorGiftGidsText(value)
+})
+
+function setDecorGiftText(value: string | null | undefined) {
+  decorGiftText.value = String(value ?? '')
+  setValue(DECOR_GIFT_GIDS_KEY, normalizeDecorGiftGids(decorGiftText.value))
+}
 
 /**
  * 任务开关：餐厅自己的一套任务（global_scene_id=3）。
@@ -96,7 +117,7 @@ const checkSummary = computed(() => (
   checkMax.value <= checkMin.value ? `固定 ${checkMin.value} 分钟` : `${checkMin.value} ~ ${checkMax.value} 分钟随机`
 ))
 
-function setValue(key: string, value: boolean | number) {
+function setValue(key: string, value: boolean | number | string[]) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
 }
 
@@ -198,6 +219,27 @@ function setRestockThreshold(value: string | number | undefined) {
       </div>
       <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
         每轮巡查结束后在「下限 ~ 上限」之间随机取一个整数分钟；上下限相同就是固定间隔。
+      </p>
+    </div>
+
+    <div class="mt-3 rounded-xl border border-gray-200/70 p-3 dark:border-gray-700/60">
+      <div class="mb-2 flex flex-wrap items-center gap-2">
+        <span class="text-sm text-gray-800 font-semibold dark:text-gray-100">送花好友名单</span>
+        <span class="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs text-rose-700 dark:bg-rose-900/25 dark:text-rose-300">
+          已填 {{ decorGiftCount }} / {{ DECOR_GIFT_GIDS_MAX }}
+        </span>
+      </div>
+      <BaseTextarea
+        :model-value="decorGiftText"
+        class="w-full"
+        label="好友 GID（逗号、换行或空格分隔）"
+        :rows="4"
+        placeholder="例如：1003918116, 1004903392"
+        :disabled="disabled"
+        @update:model-value="setDecorGiftText"
+      />
+      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        只给这里列出的好友送花，花材是店里现有的大麦 / 满堂红 / 彩蝶迎宾；每人每周亲密度满了自动跳过，每轮最多送 3 束。非法值、重复与超过 {{ DECOR_GIFT_GIDS_MAX }} 个的部分后端会丢掉。上面开关不开时填了也不送。
       </p>
     </div>
 

@@ -220,6 +220,13 @@ export interface RestaurantPanelContext {
   updateAutoNumber: (key: string, value: string | number | null | undefined) => void
   updateRestockThreshold: (value: string | number | null | undefined) => void
   RESTOCK_THRESHOLD_KEY: string
+  /** 送花好友名单（restaurant_decor_gift_gids）的文本框草稿与归一化结果。 */
+  decorGiftText: Ref<string>
+  setDecorGiftText: (value: string | null | undefined) => void
+  decorGiftDraftGids: ComputedRef<string[]>
+  decorGiftSavedGids: ComputedRef<string[]>
+  DECOR_GIFT_GIDS_KEY: string
+  DECOR_GIFT_GIDS_MAX: number
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string
