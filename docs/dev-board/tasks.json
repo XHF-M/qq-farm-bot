@@ -1272,9 +1272,9 @@
         "core/src/controllers/"
       ],
       "note": "用户实测（2026-12-30 22:42）：自动化页面补货节奏填完保存，切换菜单回来又变回 0。\n已核过的线索：字段 restaurant_restock_threshold_percent 在 core/src/types/config.ts:173、core/src/config/restaurant-automation.ts:34（RESTAURANT_RESTOCK_THRESHOLD_KEY）、core/src/models/store/shared-state.ts:218（默认 0）与 :561（数值键白名单）、core/src/models/store/account-config.ts:182 都有，持久化层看起来是通的。\nweb 侧：web/src/stores/setting.ts:212 有类型；web/src/components/settings/RestaurantAutomationCard.vue:58 定义 RESTOCK_THRESHOLD_KEY、:174 setRestockThreshold 做了 0..99 夹取、:202 绑定 modelValue[RESTOCK_THRESHOLD_KEY] ?? 0；卡片在 :973 用 Object.assign(settings.automation, next) 合并草稿；保存按钮 :1163 emit save；父级两处用法 web/src/views/Settings.vue:2268、web/src/views/RanchStrategy.vue:159/175。\n优先怀疑：① 父级保存整个 settings.automation 时，后端 PUT 的 key 过滤或数值键白名单把它丢掉；② 保存后重新拉取又覆盖了本地值；③ 0 被当 falsy 丢弃（if (value) / || 默认）。\n要求：先写一条失败用例把「存进去 → 重读还是原值」锁住，再修，别只改前端表象。若根因在后端，把最小复现报给 Chief 转玩法后端，不要自己跨车道改生产代码。",
-      "status": "doing",
+      "status": "done",
       "startedAt": "2026-12-30",
-      "doneAt": null
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-62",
@@ -1286,9 +1286,58 @@
         "web/src/"
       ],
       "note": "用户实测（2026-12-30 22:44）：营业页面点清理按钮后页面状态没更新，只提示了而已；要求排查其他页面是否也这样，一起改。\n方向：这类「发完动作只 toast、不重取快照」的问题多半是 runAction 之后没有重新拉当前页的数据源（餐厅 snapshot / 牧场 / 农场）。做法：先找 RestaurantPanel 的清理入口与它对应的数据源，动作成功后按分区重取（注意餐厅首屏 RPC 已由 F-50 改成串行 + 跨调用闸门 activityReadTail，别并发打一堆）；再扫全站 runAction / 动作调用点，列出「只 toast 不刷新」的清单逐条修，并补一条前端用例（mock 一次动作后断言对应 store 重新拉取过）。\n同页的补货/雇佣/装修保存等动作一起看，别只修清理一个按钮。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
+    },
+    {
+      "id": "F-59",
+      "type": "feat",
+      "lane": "web-panel",
+      "owner": "面板前端",
       "status": "todo",
       "startedAt": null,
-      "doneAt": null
+      "doneAt": null,
+      "title": "自动化页所有选项改为统一一个保存条/保存按钮（去掉每个分组各自的保存按钮）",
+      "scope": [
+        "web/src/"
+      ],
+      "dependsOn": [
+        "F-58"
+      ],
+      "note": "用户要求（2026-12-30 22:43）：所有自动化的所有选项修改完，只要一个保存按钮，不要每个单独一个。\n现状：web/src/components/settings/AutomationSettingsForm.vue:1163 自己有保存按钮并 emit save；web/src/components/restaurant/RestaurantPanel.vue 也有保存条（:1060 注释：只改本地草稿、出现保存条再点保存）；web/src/views/Settings.vue:2268 与 web/src/views/RanchStrategy.vue:159/175 各有一套。\n目标：整页只有一个落盘入口，任何改动汇总到同一份草稿，未保存时统一提示（含「有 N 项未保存」），路由离开前提示；保存一次落盘全部。F-58 回存已修，可以做这条。"
+    },
+    {
+      "id": "F-60",
+      "type": "feat",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
+      "title": "手动雇佣可选时长 6/12/24 小时（后端 HireStaffRequest 传时长）",
+      "scope": [
+        "core/src/services/restaurant/"
+      ],
+      "dependsOn": [],
+      "note": "用户要求（2026-12-30 22:44）：候选列表手动雇佣可选 6/12/24 小时。\n实现（676a9d65）：HireStaffRequest 没有独立时长字段，时长由 HireTarget.tier_id 表示（staff_tiers：1=6h / 2=12h / 3=24h，按 hireSec 换算）。手动雇佣传 hours（也接受 hireHours / hire_hours），只认 {6,12,24}，换算成 tier_id 传 RPC；不传时沿用旧逻辑（默认 1 = 6h）。非法值或 hours 与显式 tierId 冲突 → RESTAURANT_INVALID_INPUT 且不发 RPC。回包新增 tierId 与 hours。自动雇佣的 restaurant_hire_hours 未改。用例 6 条，全量 1182/0。"
+    },
+    {
+      "id": "F-61",
+      "type": "feat",
+      "lane": "web-panel",
+      "owner": "面板前端",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
+      "title": "雇员候选列表手动雇佣加 6/12/24 小时选择器（接 F-60）",
+      "scope": [
+        "web/src/"
+      ],
+      "dependsOn": [
+        "F-60"
+      ],
+      "note": "实现（a85d0916）：雇用确认弹窗加「雇佣时长」单选 6/12/24 小时（默认候选主档），切档即时更新档位与代价，并列各档报价；只传 hours 不传 tierId。restaurant-hire.mjs 新增 hireCostForHours() / defaultHireHours() + 3 条用例。顺带修原有移动端 bug：.rest-modal 加 grid-template-columns: minmax(0,1fr)，390px 视口弹窗 440px 溢出 → 342px。web test 190/190、typecheck 0 错、build 过。"
     }
   ]
 }
