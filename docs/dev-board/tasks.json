@@ -158,13 +158,14 @@
         "docs/dev-board/**"
       ],
       "crossLane": true,
-      "status": "doing",
+      "status": "done",
       "owner": "质量医生",
       "dependsOn": [
         "C-05"
       ],
       "note": "产物 docs/dev-board/triage-12.md，每条给归属车道",
-      "startedAt": "2026-12-30"
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-04",
@@ -275,10 +276,12 @@
         "core/tests/**",
         "web/tests/**"
       ],
-      "status": "todo",
+      "status": "done",
       "owner": "质量医生",
       "dependsOn": [],
-      "note": "web/tests/purchase-count.test.mjs:76 期望下限 1，web/src/utils/purchase-count.ts 实测返回 0；用例与实现都在 HEAD 未被改动，是既有失败。先定口径（业务上余额不足一份到底给不给买），再决定改用例还是改实现，改实现需面板前端配合。"
+      "note": "web/tests/purchase-count.test.mjs:76 期望下限 1，web/src/utils/purchase-count.ts 实测返回 0；用例与实现都在 HEAD 未被改动，是既有失败。先定口径（业务上余额不足一份到底给不给买），再决定改用例还是改实现，改实现需面板前端配合。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-07",
@@ -327,6 +330,37 @@
         "F-08"
       ],
       "note": "用户 12-30 需求：餐厅成长任务是否已有「自动分享→奖励翻倍」。主控初查结论：翻倍机制本身是通用的——core/src/services/task.ts:49-56 claimTaskReward(taskId, doShared) 发 do_shared 字段；task.ts:542-545 自动领取时 useShare = task.shareMultiple > 1，即任务若带 share_multiple>1 就自动按翻倍领。牧场手点路径同口径在 core/src/services/ranch/actions.ts:525。餐厅成长任务 = sceneId 3 / 500001+（task.ts:35-37）。所以真正要查三件事：①自动领取循环有没有扫 sceneId=3；②餐厅成长任务服务端返回的 share_multiple 是否 >1（=1 说明服务端没给餐厅开这个活动）；③是否需要先上报分享再领（ranch/daily-share.ts 那套 ReportShare+ClaimShareReward）。core/src/services/restaurant/share.ts 只有每日分享 share_id=204 固定奖 80041:1，没有翻倍。缺失就补，新增开关默认关。"
+    },
+    {
+      "id": "F-10",
+      "title": "餐厅候选雇员全是空/未定：GetStaffCandidates 回包字段映射与 proto 不符",
+      "type": "bug",
+      "lane": "backend-gameplay",
+      "scope": [
+        "core/src/services/restaurant/index.ts",
+        "core/src/services/restaurant/actions.ts"
+      ],
+      "status": "todo",
+      "owner": "玩法后端",
+      "dependsOn": [
+        "F-08"
+      ],
+      "note": "用户报：雇员页「候选雇员 5」五条全是 聘/未定/档位 0/代价 —。根因已定位（主控查证）：core/src/services/restaurant/index.ts:1141-1157 按不存在的字段名读 StaffCandidate，而 core/src/proto/restaurantpb.proto:1042-1052 的 StaffCandidate = { target: Profile, shop, buffs, state, end_at, employer_shop, hire_costs: repeated HireCostPreview(tier_id, wage, hire_sec), working_job, cfg_id }。逐项：name/gid/avatar_url/source 应读 candidate.target.*（现在读 candidate.profile.* → 空）；job 应读 candidate.working_job（现在读 candidate.job → 0 → 前端「未定」）；hireState 应读 candidate.state（现在读 candidate.hire_state）；档位应取 candidate.hire_costs[].tier_id（现在读 candidate.tier_id，StaffCandidate 无此字段 → tierName 空 → 前端 `档位 ${candidate.job}` 显示「档位 0」）；代价应取 hire_costs[] 的 tier_id/wage/hire_sec 映射成前端契约 hireCost{itemId,count}（现在读 candidate.hire_cost → null → 「—」）；staffId 现在读 candidate.staff_id（不存在，应取 target.gid，否则前端 :key 全重复）。注 keepCase:true（core/src/utils/proto.ts:72），解码后就是下划线字段名。还要确认 HireStaff.targets（proto:1062-1070: source/target_id/tier_id/job/ark_token/cfg_id）里 source/job 从候选哪些字段来，并把 hireCost 的 itemId 与金币口径对上前端 web/src/components/restaurant/RestaurantPanel.vue:2163-2180 confirmHire 的 payload。要求真实回包样例（或测试夹具）证明字段对上；core typecheck 绿、全量测试不新增失败（876/864/12）。"
+    },
+    {
+      "id": "F-11",
+      "title": "餐厅候选雇员前端兜底口径：档位回退用 tierId 而不是 job，key 去重",
+      "type": "bug",
+      "lane": "web-panel",
+      "scope": [
+        "web/src/components/restaurant/RestaurantPanel.vue"
+      ],
+      "status": "todo",
+      "owner": "面板前端",
+      "dependsOn": [
+        "F-10"
+      ],
+      "note": "后端 F-10 修好字段映射后前端改两处：1) web/src/components/restaurant/RestaurantPanel.vue:3930 `candidate.tierName || `档位 ${candidate.job}`` 回退到岗位号是错的（显示「档位 0」），应回退 tierId 或「未知档位」；2) :3927 `:key=\"candidate.staffId\"` 在 staffId 为空时会重复，键改用 cfgId+gid。雇佣代价展示随 F-10 的 hireCost 契约走，若代价从 {itemId,count} 变为 wage 口径同步改 :3931。"
     }
   ]
 }
