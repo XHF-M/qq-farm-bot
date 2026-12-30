@@ -309,6 +309,8 @@ const SETTINGS_AUTOMATION = {
   restaurant_auto_task_daily: true,
   restaurant_check_minutes: 10,
   restaurant_check_max_minutes: 20,
+  // 补货阈值（0–99）：默认 0 = 不满就补，可用 ?threshold=30 验「≤ 阈值才补」那支
+  restaurant_restock_threshold_percent: Number(qs.get('threshold') || 0),
 }
 
 api.defaults.adapter = async (config: any) => {
