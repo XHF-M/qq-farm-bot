@@ -14,25 +14,66 @@ export {};
  * 本文件只做「消费侧归类」，不改 services 层的抛出点。
  */
 
-/** 网关协议错：`gamepb.xxx.Service.Method 错误: code=NNN 文案`。 */
-const GATEWAY_MESSAGE_RE = /^(?:[\w-]+\.)+[\w-]+(?:\s+.*?)?\bcode=\d+(?:\s|$)/;
+/**
+ * 网关协议错：`gamepb.xxx.Service.Method 错误: code=NNN 文案`。
+ * 拆成「以点分标识符开头」+「正文里有 code=NNN」两步判断，避免一条正则里
+ * `\s+.*?\bcode=` 相互交换字符量词（eslint regexp/no-super-linear-backtracking）。
+ */
+function isGatewayMessage(message: string): boolean {
+    if (!/\bcode=\d+(?:\s|$)/.test(message)) return false;
+    return /^(?:[\w-]+\.)+[\w-]+/.test(message);
+}
 
-/** 重试有意义：链路/账号状态问题，不是用户输入错。 */
-const RETRYABLE_CODES: ReadonlySet<string> = new Set([
-    'ACCOUNT_OFFLINE',
-    'UPSTREAM_TIMEOUT',
-    'CONNECTION_CLOSED',
-    'NOT_LOGGED_IN',
-    'BUSY',
-    'CONFIG_UNCONFIRMED',
-]);
+/**
+ * 错误码表：`docs/dev-board/api-error-codes.md` §1 的机器可读版本，唯一真源。
+ * - `status`：这一步只给手写分支（`sendApiErrorCode`）当默认值；`toApiError` 仍按旧策略
+ *   「软错 200 / 其余 500」下发，状态码归位留到第 3 步（前端清完 `error.includes()`）。
+ * - `retryable`：链路/账号状态问题，给前端重试按钮用，不靠文案猜。
+ * - `soft`：走 HTTP 200 + `ok:false`（前端只认 `ok`）。
+ */
+const API_ERRORS: Record<string, { status: number, retryable?: boolean, soft?: boolean }> = {
+    AUTH_UNAUTHORIZED: { status: 401 },
+    LOGIN_MISSING_FIELDS: { status: 401 },
+    LOGIN_INVALID_CREDENTIALS: { status: 401 },
+    LOGIN_LOCKED: { status: 423 },
+    LOGIN_RATE_LIMITED: { status: 429 },
+    PASSWORD_CHANGE_MISSING_FIELDS: { status: 400 },
+    PASSWORD_INVALID: { status: 200 },
+    PASSWORD_WEAK: { status: 200 },
+    MISSING_ACCOUNT_ID: { status: 400 },
+    ACCOUNT_NOT_FOUND: { status: 404 },
+    NOT_FOUND: { status: 404 },
+    LOGIN_TASK_NOT_FOUND: { status: 404 },
+    INVALID_ARGUMENT: { status: 400 },
+    INVALID_CONFIG: { status: 400 },
+    RESTAURANT_FLAG_INVALID: { status: 400 },
+    CONFIG_UNAVAILABLE: { status: 500 },
+    CONFIG_UNCONFIRMED: { status: 202, retryable: true, soft: true },
+    ACCOUNT_OFFLINE: { status: 200, retryable: true, soft: true },
+    UPSTREAM_TIMEOUT: { status: 200, retryable: true, soft: true },
+    CONNECTION_CLOSED: { status: 200, retryable: true, soft: true },
+    NOT_LOGGED_IN: { status: 200, retryable: true, soft: true },
+    BUSY: { status: 200, retryable: true, soft: true },
+    // 解码失败是软错但重试无意义：同一份 proto 再解一次还是失败。
+    PROTO_DECODE_FAILED: { status: 200, soft: true },
+    GATEWAY_PROTOCOL_ERROR: { status: 200, soft: true },
+    UPSTREAM_BAD_GATEWAY: { status: 502 },
+    UPSTREAM_FAILED: { status: 500 },
+};
+
+const RETRYABLE_CODES: ReadonlySet<string> = new Set(
+    Object.keys(API_ERRORS).filter((code) => API_ERRORS[code].retryable === true),
+);
 
 /** 走 HTTP 200 + `ok:false` 的软错误码（前端靠 `ok` 判断成功，不靠状态码）。 */
-const SOFT_CODES: ReadonlySet<string> = new Set([
-    ...RETRYABLE_CODES,
-    'GATEWAY_PROTOCOL_ERROR',
-    'PROTO_DECODE_FAILED',
-]);
+const SOFT_CODES: ReadonlySet<string> = new Set(
+    Object.keys(API_ERRORS).filter((code) => API_ERRORS[code].soft === true),
+);
+
+/** 表里登记的默认状态码；未登记的码按调用方给的状态走。 */
+function statusOfCode(code: string): number | undefined {
+    return API_ERRORS[code]?.status;
+}
 
 function messageOf(err: any): string {
     return String(typeof err === 'string' ? err : err?.message || '').trim();
@@ -48,7 +89,7 @@ function isGatewayProtocolError(err: any): boolean {
     return String(err?.name || '') === 'GatewayError'
         || typeof err?.errorMessage === 'string'
         || typeof err?.error_message === 'string'
-        || GATEWAY_MESSAGE_RE.test(messageOf(err));
+        || isGatewayMessage(messageOf(err));
 }
 
 function getProtocolErrorMessage(err: any): string {
@@ -56,7 +97,9 @@ function getProtocolErrorMessage(err: any): string {
     if (direct) return direct;
     const message = messageOf(err);
     if (!isGatewayProtocolError(err)) return '';
-    return message.match(/\bcode=\d+\b\s*(.*)$/)?.[1]?.trim() || '';
+    const matched = message.match(/\bcode=\d+\b/);
+    if (!matched || matched.index === undefined) return '';
+    return message.slice(matched.index + matched[0].length).trim();
 }
 
 /** 上游数字码：`err.code` / `err.serverCode` / 文案里的 `code=NNN`。 */
@@ -73,13 +116,14 @@ function upstreamCodeOf(err: any): number | undefined {
 function stringCodeOf(err: any): string {
     if (typeof err?.code !== 'string') return '';
     const raw = err.code.trim();
-    return raw && !/^\d+$/.test(raw) ? raw : '';
+    // 纯数字串是协议码（走 upstreamCode），只把 SCREAMING_SNAKE 语义码当 code。
+    return raw && /\D/.test(raw) ? raw : '';
 }
 
 /** 上游运行态码（CONFIG_ACK_*）统一收敛成 CONFIG_UNCONFIRMED。 */
 function resolveCode(err: any): { code: string, upstreamCode?: number | string } {
     const raw = stringCodeOf(err);
-    if (raw && /^CONFIG_ACK_/.test(raw)) return { code: 'CONFIG_UNCONFIRMED', upstreamCode: raw };
+    if (raw.startsWith('CONFIG_ACK_')) return { code: 'CONFIG_UNCONFIRMED', upstreamCode: raw };
     if (raw) return { code: raw, upstreamCode: upstreamCodeOf(err) };
     if (isGatewayProtocolError(err)) return { code: 'GATEWAY_PROTOCOL_ERROR', upstreamCode: upstreamCodeOf(err) };
 
@@ -126,7 +170,7 @@ function sendApiError(res: Response, err: any): void {
 /** 手写失败分支用：已知语义直接给码给状态，无需伪造 Error。 */
 function sendApiErrorCode(
     res: Response,
-    status: number,
+    status: number | undefined,
     code: string,
     message: string,
     extra?: { upstreamCode?: number | string, retryable?: boolean, detail?: any },
@@ -135,10 +179,12 @@ function sendApiErrorCode(
     if (extra?.upstreamCode !== undefined) body.upstreamCode = extra.upstreamCode;
     if (extra?.retryable === true || isRetryableCode(body.code)) body.retryable = true;
     if (extra?.detail !== undefined) body.detail = extra.detail;
-    res.status(status).json(body);
+    res.status(status ?? statusOfCode(body.code) ?? 500).json(body);
 }
 
 module.exports = {
+    API_ERRORS,
+    statusOfCode,
     isSoftRuntimeError,
     isGatewayProtocolError,
     getProtocolErrorMessage,
