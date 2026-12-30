@@ -21,6 +21,7 @@ const {
     restaurantCheckIntervalMs,
     STUDY_FAST_SCAN_BUDGET_MS,
 } = require('../../config/restaurant-automation');
+const { isGatewayYieldError } = require('../../utils/low-priority-gate');
 
 const RESTAURANT_AUTOMATION_KEYS = [
     'restaurant_auto_daily_share',
@@ -128,11 +129,23 @@ function createRestaurantAutomation(deps: {
         });
     }
 
+    // 网关让路（队列里让位、连接断开等）不是业务失败：这一轮到此为止，剩下的活留给下一轮，
+    // 别在一条已经没余量的单连接上继续打请求（上游 72e8c207 同口径）。
+    let yielded = false;
+
     async function step(action: string, fn: () => Promise<any>): Promise<boolean> {
+        if (yielded) return false;
         try {
             await fn();
             return true;
         } catch (error: any) {
+            if (isGatewayYieldError(error)) {
+                yielded = true;
+                log('餐厅', `餐厅自动 ${action} 网关繁忙，本轮让路：${error?.message || error}`, {
+                    module: 'restaurant', event: '餐厅自动', result: 'skip', action, reason: 'gateway-busy',
+                });
+                return false;
+            }
             log('餐厅', `餐厅自动 ${action} 失败：${error?.message || error}`, {
                 module: 'restaurant', event: '餐厅自动', result: 'fail', action,
             });
@@ -152,6 +165,13 @@ function createRestaurantAutomation(deps: {
         running = true;
         try {
             const snapshot = await getSnapshot(Object.keys(snapshotOptions).length ? snapshotOptions : undefined).catch((error: any) => {
+                if (isGatewayYieldError(error)) {
+                    yielded = true;
+                    log('餐厅', `餐厅自动读取快照网关繁忙，本轮让路：${error?.message || error}`, {
+                        module: 'restaurant', event: '餐厅自动', result: 'skip', action: 'snapshot', reason: 'gateway-busy',
+                    });
+                    return null;
+                }
                 log('餐厅', `餐厅自动读取快照失败：${error?.message || error}`, {
                     module: 'restaurant', event: '餐厅自动', result: 'fail', action: 'snapshot',
                 });

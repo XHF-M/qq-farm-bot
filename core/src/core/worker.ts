@@ -942,8 +942,23 @@ function scheduleRestaurantStudyWake(endAtMs: number): void {
     });
 }
 
-function runRestaurantTick(): Promise<void> {
+/**
+ * 餐厅巡查入口。
+ *
+ * @param gateIdle 网关有业务流量时是否整轮让路。定时巡查传 true（错过就等下一轮），
+ *   偷学准点唤醒传 false（时间敏感，让 background 班次在队列里自己让位）。
+ */
+function runRestaurantTick(gateIdle = false): Promise<void> {
     if (!loginReady) return Promise.resolve();
+    // 巡查是低优先级长轮次，和宠物补数一样只在网关空闲时发送：网关有业务请求在排队/在飞时
+    // 整轮让路，别在共用的单连接上抢农场主循环的槽位（上游 72e8c207 同口径）。
+    if (gateIdle && !isGatewayIdleForLowPriority(getGatewayLoad())) return Promise.resolve();
+    // 整轮跑在 background 班次里，内部所有请求自动继承低优先级：网关一忙就在队列里让路，
+    // 而不是排到超时把 pending 拉满。手动餐厅操作不经过这里，仍按前台处理。
+    return runWithRequestClass('background', runRestaurantTickBody);
+}
+
+function runRestaurantTickBody(): Promise<void> {
     const automation = getAutomation() || {};
     const { isRestaurantAutomationEnabled, createRestaurantAutomation } = require('../services/restaurant/auto');
     if (!isRestaurantAutomationEnabled(automation)) return Promise.resolve();
@@ -1036,7 +1051,7 @@ function scheduleRestaurantNextTick(): void {
     workerScheduler.setTimeoutTask('restaurant_interval', delay, async () => {
         restaurantNextCheckAt = 0;
         try {
-            await runExclusiveAutomationTask('restaurant', runRestaurantTick).catch(() => null);
+            await runExclusiveAutomationTask('restaurant', () => runRestaurantTick(true)).catch(() => null);
         } finally {
             const { isRestaurantAutomationEnabled } = require('../services/restaurant/auto');
             if (loginReady && isRestaurantAutomationEnabled(getAutomation())) scheduleRestaurantNextTick();
@@ -1064,7 +1079,7 @@ function startRestaurantTimer(): void {
     workerScheduler.setTimeoutTask('restaurant_first_run', RESTAURANT_FIRST_RUN_DELAY_MS, async () => {
         restaurantNextCheckAt = 0;
         try {
-            await runExclusiveAutomationTask('restaurant', runRestaurantTick).catch(() => null);
+            await runExclusiveAutomationTask('restaurant', () => runRestaurantTick(true)).catch(() => null);
         } finally {
             const { isRestaurantAutomationEnabled } = require('../services/restaurant/auto');
             if (loginReady && isRestaurantAutomationEnabled(getAutomation())) scheduleRestaurantNextTick();
