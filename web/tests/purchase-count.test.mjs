@@ -72,16 +72,16 @@ test('purchaseMaxCount caps by limit remaining, balance and hard cap', () => {
       { id: 1042, count: 3, balance: 20 },
     ],
   }), 6)
-  // 余额不足一份时下限为 1（提交时有余额校验兜底）
+  // 余额不足一份时上限为 0（可买上限为 0，弹窗侧 setCount 保底显示 1）
   assert.equal(purchaseMaxCount({
     limitRemaining: 10,
     costs: [{ id: 1041, count: 100, balance: 5 }],
-  }), 1)
+  }), 0)
   // 自定义硬上限
   assert.equal(purchaseMaxCount({ limitRemaining: 50, costs: [], cap: 20 }), 20)
-  // 限购剩余为 0（售罄兜底）也不低于 1
+  // 限购剩余为 0（售罄）时上限为 0，不应引导用户提交必然失败的订单
   assert.equal(purchaseMaxCount({
     limitRemaining: 0,
     costs: [{ id: 1041, count: 1, balance: 100 }],
-  }), 1)
+  }), 0)
 })
