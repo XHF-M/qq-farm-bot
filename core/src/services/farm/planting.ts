@@ -6,6 +6,7 @@ export {};
 const protobuf = require('protobufjs');
 const { performance } = require('node:perf_hooks');
 const { getPlantNameBySeedId, formatGrowTime, getPlantGrowTime, getAllSeeds, getPlantBySeedId, isActivitySeed } = require('../../config/gameConfig');
+const { buildLedgerAttribution } = require('../../utils/ledger-attribution');
 const { getPreferredSeed, getAutomation, getPlantingStrategy, getBagSeedPriority, getBagSeedMultiLandReservationEnabled, getBagSeedLandTypes, getBagSeedFallbackStrategy, getPlantDelaySeconds } = require('../../models/store');
 const { getUserState, getWsErrorState, sendMsgAsync } = require('../../utils/network');
 const { toNum, getServerTimeSec, log, logWarn, sleep } = require('../../utils/utils');
@@ -237,6 +238,20 @@ async function plantSeeds(seedId: number | string, landIds: number[], options: {
     }
     if (!uncertain && plantedLandIds.length > 0 && selectedLayouts.length < requestedLayouts.length) {
         pacing.deferred = true;
+    }
+    if (!uncertain && plantedLandIds.length > 0) {
+        const plantedIds = [...new Set(plantedLandIds)];
+        const seedIdNum = toNum(seedId);
+        try {
+            require('../operation-ledger').recordPlant({
+                seedId: seedIdNum,
+                seedName: getPlantNameBySeedId(seedIdNum),
+                landCount: plantedIds.length,
+                landIds: plantedIds,
+            });
+        } catch {
+            // 流水旁路失败不影响种植
+        }
     }
     return {
         planted: plantedLandIds.length,
@@ -784,9 +799,34 @@ async function purchaseSeed(goodsIdInput: unknown, countInput: unknown): Promise
     if (count > remaining) throw new Error('购买数量超过剩余限购数量');
     const price = toNum(goods.price);
     if (price <= 0 || toNum(state.gold) < price * count) throw new Error('金币不足或商品价格无效');
-    const reply = await plantingDeps.buyGoods(goodsId, count, price);
+    const seedName = getPlantNameBySeedId(toNum(goods.item_id) || goodsId);
+    const reply = await plantingDeps.buyGoods(goodsId, count, price, buildLedgerAttribution({
+        domain: 'farm',
+        defaultSource: '自家农场',
+        action: 'buy_seed',
+        goodsId: toNum(goods.item_id) || goodsId,
+        detail: `已购买「${seedName}」种子 ×${count}（金币 ${price * count}）`,
+        summaryAction: `购买种子「${seedName}」`,
+        method: 'ShopService.BuyGoods',
+        direction: 'out',
+    }));
+    let paidGold = 0;
     for (const item of reply.cost_items || []) {
-        if (toNum(item.id) === 1001) state.gold = Math.max(0, toNum(state.gold) - toNum(item.count));
+        if (toNum(item.id) === 1001) {
+            paidGold += toNum(item.count);
+            state.gold = Math.max(0, toNum(state.gold) - toNum(item.count));
+        }
+    }
+    try {
+        require('../operation-ledger').recordBuySeed({
+            seedId: goodsId,
+            seedName: getPlantNameBySeedId(goodsId),
+            count,
+            totalCost: paidGold,
+            unitPrice: price,
+        });
+    } catch {
+        // ignore
     }
     return reply;
 }
@@ -1194,7 +1234,16 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
         let actualSeedId = candidate.seedId;
         let receivedSeedCount = purchaseUnits * unitItemCount;
         try {
-            const buyReply = await plantingDeps.buyGoods(candidate.goodsId, purchaseUnits, candidate.price);
+            const buyReply = await plantingDeps.buyGoods(candidate.goodsId, purchaseUnits, candidate.price, buildLedgerAttribution({
+                domain: 'farm',
+                defaultSource: '自家农场',
+                action: 'buy_seed',
+                goodsId: candidate.seedId,
+                detail: `已购买「${seedName}」种子 ×${receivedSeedCount}（金币 ${candidate.price * purchaseUnits}）`,
+                summaryAction: `购买种子「${seedName}」`,
+                method: 'ShopService.BuyGoods',
+                direction: 'out',
+            }));
             if (buyReply.get_items && buyReply.get_items.length > 0) {
                 const gotItem = buyReply.get_items[0];
                 const gotId = toNum(gotItem && gotItem.id);
@@ -1208,6 +1257,17 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
             }
             if (buyReply.cost_items) {
                 for (const item of buyReply.cost_items) state.gold -= toNum(item.count);
+            }
+            try {
+                require('../operation-ledger').recordBuySeed({
+                    seedId: actualSeedId,
+                    seedName: getPlantNameBySeedId(actualSeedId),
+                    count: receivedSeedCount,
+                    totalCost: candidate.price * purchaseUnits,
+                    unitPrice: candidate.price,
+                });
+            } catch {
+                // ignore
             }
             plantingDeps.log('购买', `已购买${getPlantNameBySeedId(actualSeedId)}种子 x${purchaseUnits * unitItemCount}, 花费 ${candidate.price * purchaseUnits} 金币`, {
                 module: 'warehouse', event: '购买种子', result: 'ok', seedId: actualSeedId,

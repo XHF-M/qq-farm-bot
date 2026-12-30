@@ -695,6 +695,7 @@ async function sellAllFruits(): Promise<void> {
         const goldBefore: number = totalsBefore.gold;
         let serverGoldTotal: number = 0;
         let knownGold: number = goldBefore;
+        const soldItems: any[] = [];
         for (let i = 0; i < toSell.length; i += SELL_BATCH_SIZE) {
             const batch: any[] = toSell.slice(i, i + SELL_BATCH_SIZE);
             try {
@@ -703,6 +704,7 @@ async function sellAllFruits(): Promise<void> {
                 const gained: number = Math.max(0, toNum(inferred.gain));
                 knownGold = inferred.nextKnownGold;
                 if (gained > 0) serverGoldTotal += gained;
+                soldItems.push(...batch);
             } catch (batchErr: any) {
                 // 某个条目可能参数非法，降级为逐个出售，跳过错误条目
                 logWarn('仓库', `批量出售失败，改为逐个重试: ${batchErr.message}`);
@@ -713,6 +715,7 @@ async function sellAllFruits(): Promise<void> {
                         const gained: number = Math.max(0, toNum(inferred.gain));
                         knownGold = inferred.nextKnownGold;
                         if (gained > 0) serverGoldTotal += gained;
+                        soldItems.push(it);
                     } catch (singleErr: any) {
                         const sid: number = toNum(it.id);
                         const sc: number = toNum(it.count);
@@ -774,6 +777,34 @@ async function sellAllFruits(): Promise<void> {
             totalsDeltaGold,
             totalsDeltaExp,
         });
+
+        if (soldItems.length > 0) {
+            // 同一果实可能分多个批次（不同过期时间），按 ID 合并成一行。
+            // 单价取当前金币结算价（getEffectiveSellInfo 按活动窗口判断），只作明细参考；实际到账以 totalGoldEarned 为准。
+            const settleContext: any = { ...baseContext };
+            const merged = new Map<number, { name: string; count: number; unitPrice?: number }>();
+            for (const it of soldItems) {
+                const id = toNum(it.id);
+                const count = toNum(it.count);
+                const current: { name: string; count: number; unitPrice?: number } = merged.get(id) || { name: getFruitName(id), count: 0 };
+                current.count += count;
+                if (current.unitPrice === undefined) {
+                    try {
+                        const info: any = getItemById(id);
+                        const effective: any = getEffectiveSellInfo(info, { ...settleContext, expireTime: hasExpireSellCondition(info) ? getItemExpireTime(it) : 0 });
+                        const gold = (effective?.sells || []).find((row: any) => Number(row.currencyId) === 1001);
+                        if (gold && Number(gold.price) > 0) current.unitPrice = Number(gold.price);
+                    } catch { /* 单价只作参考，取不到就不写 */ }
+                }
+                merged.set(id, current);
+            }
+            try {
+                require('./operation-ledger').recordSell({
+                    items: Array.from(merged, ([id, row]) => ({ id, name: row.name, count: row.count, ...(row.unitPrice ? { unitPrice: row.unitPrice } : {}) })),
+                    goldEarned: totalGoldEarned,
+                });
+            } catch { /* ignore */ }
+        }
 
         // 发送出售事件，用于统计金币收益
         if (totalGoldEarned > 0) {

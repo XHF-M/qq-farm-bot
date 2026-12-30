@@ -65,8 +65,8 @@ interface LedgerAttributionHint {
     label: string;
     summary?: string;
     method?: string;
-    /** 该动作能产生的余额变化方向：`out` 只会扣款、`in` 只会入账；缺省表示两者可能。 */
-    direction?: 'in' | 'out';
+    /** 该动作能产生的余额变化方向：`out` 只会扣款、`in` 只会入账、`none` 不产生四币变动；缺省表示两者可能。 */
+    direction?: 'in' | 'out' | 'none';
 }
 
 interface SendMsgOptions {

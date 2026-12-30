@@ -1,4 +1,6 @@
 export {};
+
+const { buildLedgerAttribution } = require('../../utils/ledger-attribution');
 /**
  * 低级农场 API - protobuf 请求、商店、铲除
  */
@@ -60,7 +62,18 @@ async function harvest(landIds: number[], isAll = true): Promise<any> {
         host_gid: toLong(state.gid),
         is_all: isAll,
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body, {
+        ledgerAttribution: buildLedgerAttribution({
+            domain: 'farm',
+            defaultSource: '自家农场',
+            action: 'harvest',
+            detail: `收获 ${landIds.length} 块地`,
+            summaryAction: '收获作物',
+            method: 'PlantService.Harvest',
+            // Harvest 本身只收作物入包，不直接动四币；紧随其后的出售入账不能被归到收获上
+            direction: 'none',
+        }),
+    });
     return decodeChangedLands(types.HarvestReply, replyBody);
 }
 
@@ -111,6 +124,16 @@ async function fertilizeOne(landId: number, fertilizerId: number = NORMAL_FERTIL
     return fertilizeBatch([landId], fertilizerId);
 }
 
+// 农作物流水：自动施肥、临熟催熟、手动施肥都经过这里，只记服务端确认成功的施肥；旁路记录出错不影响施肥。
+function recordFertilizeLedger(fertilizerId: number, appliedLandIds: number[]): void {
+    if (appliedLandIds.length === 0) return;
+    try {
+        require('../operation-ledger').recordFertilize({ fertilizerId, landIds: appliedLandIds });
+    } catch {
+        // ignore
+    }
+}
+
 // 官方一键施肥：一条请求提交多个地块，每个地块只施一次。
 async function fertilizeBatch(landIds: number[], fertilizerId: number): Promise<any> {
     const body = types.FertilizeRequest.encode(types.FertilizeRequest.create({
@@ -122,6 +145,12 @@ async function fertilizeBatch(landIds: number[], fertilizerId: number): Promise<
     if (reply.operation_limits && onOperationLimitsUpdate) {
         onOperationLimitsUpdate(reply.operation_limits);
     }
+    // 回包 land 里出现的目标地块才算施肥成功，与一键施肥、临熟催熟的计数口径一致。
+    const requested = new Set<number>(landIds.map((landId: number) => toNum(landId)));
+    const applied = new Set<number>((Array.isArray(reply.land) ? reply.land : [])
+        .map((land: any) => toNum(land?.id))
+        .filter((landId: number) => requested.has(landId)));
+    recordFertilizeLedger(fertilizerId, [...applied]);
     return reply;
 }
 
@@ -143,6 +172,8 @@ function isSkippableFertilizeLandError(error: any): boolean {
  */
 async function fertilize(landIds: number[], fertilizerId: number = NORMAL_FERTILIZER_ID, propagateErrors: boolean = false): Promise<number> {
     let successCount: number = 0;
+    const applied: number[] = [];
+    try {
     for (const landId of landIds) {
         try {
             const body = types.FertilizeRequest.encode(types.FertilizeRequest.create({
@@ -152,6 +183,7 @@ async function fertilize(landIds: number[], fertilizerId: number = NORMAL_FERTIL
             const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Fertilize', body);
             decodeChangedLands(types.FertilizeReply, replyBody);
             successCount++;
+            applied.push(toNum(landId));
         } catch (error) {
             if (isSkippableFertilizeLandError(error)) {
                 log('施肥', `第 ${landId} 块地当前不能施肥，已跳过`, {
@@ -169,6 +201,10 @@ async function fertilize(landIds: number[], fertilizerId: number = NORMAL_FERTIL
         }
         if (landIds.length > 1) await sleep(50);  // 50ms 间隔
     }
+    } finally {
+        // propagateErrors 中途抛错时，之前已经成功的施肥也要入账
+        recordFertilizeLedger(fertilizerId, applied);
+    }
     return successCount;
 }
 
@@ -182,11 +218,13 @@ async function fertilizeOrganicLoop(landIds: number[] | any[], propagateErrors: 
 
     let successCount: number = 0;
     let idx: number = 0;
+    const applied: number[] = [];
     const operationLimit = Math.min(
         MAX_ORGANIC_FERTILIZE_OPERATIONS,
         ids.length * MAX_ORGANIC_FERTILIZE_ROUNDS,
     );
 
+    try {
     while (successCount < operationLimit) {
         const landId = ids[idx];
         try {
@@ -197,6 +235,7 @@ async function fertilizeOrganicLoop(landIds: number[] | any[], propagateErrors: 
             const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Fertilize', body);
             decodeChangedLands(types.FertilizeReply, replyBody);
             successCount++;
+            applied.push(toNum(landId));
         } catch (error) {
             // 常见是有机肥耗尽，按需求直接停止
             if (propagateErrors) throw error;
@@ -205,6 +244,10 @@ async function fertilizeOrganicLoop(landIds: number[] | any[], propagateErrors: 
 
         idx = (idx + 1) % ids.length;
         await randomDelay(1000, 1500);
+    }
+    } finally {
+        // 整轮循环合并成一条流水；中途抛错时已成功的部分同样入账
+        recordFertilizeLedger(ORGANIC_FERTILIZER_ID, applied);
     }
 
     if (successCount >= operationLimit) {
@@ -222,11 +265,26 @@ async function removePlant(landIds: number[]): Promise<any> {
     return decodeChangedLands(types.RemovePlantReply, replyBody);
 }
 
-async function upgradeLand(landId: number): Promise<any> {
+/** 升级土地（金币大户，明细带哪块地与目标等级；回包前即可知道由 Lv → Lv+1）。 */
+async function upgradeLand(landId: number, ledger?: { fromLevel?: number }): Promise<any> {
     const body = types.UpgradeLandRequest.encode(types.UpgradeLandRequest.create({
         land_id: toLong(landId),
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UpgradeLand', body);
+    const detail = ledger?.fromLevel
+        ? `土地#${landId} 升级（Lv${ledger.fromLevel} → Lv${ledger.fromLevel + 1}）`
+        : `土地#${landId} 升级`;
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UpgradeLand', body, {
+        ledgerAttribution: buildLedgerAttribution({
+            domain: 'farm',
+            defaultSource: '自家农场',
+            action: 'upgrade_land',
+            detail,
+            summaryAction: `土地#${landId} 升级`,
+            goodsId: landId,
+            method: 'PlantService.UpgradeLand',
+            direction: 'out',
+        }),
+    });
     return types.UpgradeLandReply.decode(replyBody);
 }
 
@@ -235,7 +293,18 @@ async function unlockLand(landId: number, doShared: boolean = false): Promise<an
         land_id: toLong(landId),
         do_shared: !!doShared,
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UnlockLand', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UnlockLand', body, {
+        ledgerAttribution: buildLedgerAttribution({
+            domain: 'farm',
+            defaultSource: '自家农场',
+            action: 'unlock_land',
+            detail: `解锁土地#${landId}`,
+            summaryAction: `土地#${landId} 解锁`,
+            goodsId: landId,
+            method: 'PlantService.UnlockLand',
+            direction: 'out',
+        }),
+    });
     return types.UnlockLandReply.decode(replyBody);
 }
 
@@ -249,13 +318,18 @@ async function getShopInfo(shopId: number): Promise<any> {
     return types.ShopInfoReply.decode(replyBody);
 }
 
-async function buyGoods(goodsId: number, num: number, price: number): Promise<any> {
+/**
+ * 商店购买。`ledgerAttribution` 可选：买种子/道具等调用方知道自己买的是什么，
+ * 发请求时把「商品名 × 数量（币种 金额）」声明清楚，账本就不必靠 2 秒窗口去猜
+ * （否则紧邻的 PlantService.Plant 等写请求会把扣款抢走归因）。
+ */
+async function buyGoods(goodsId: number, num: number, price: number, ledgerAttribution?: any): Promise<any> {
     const body = types.BuyGoodsRequest.encode(types.BuyGoodsRequest.create({
         goods_id: toLong(goodsId),
         num: toLong(num),
         price: toLong(price),
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.shoppb.ShopService', 'BuyGoods', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.shoppb.ShopService', 'BuyGoods', body, ledgerAttribution ? { ledgerAttribution } : undefined);
     return types.BuyGoodsReply.decode(replyBody);
 }
 

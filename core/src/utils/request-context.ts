@@ -16,7 +16,8 @@ const { normalizeRequestClass } = require('./request-priority');
  */
 
 interface RequestContextStore {
-    requestClass: string;
+    requestClass?: string;
+    ledgerSource?: string;
 }
 
 const storage: any = new AsyncLocalStorage();
@@ -25,12 +26,26 @@ const storage: any = new AsyncLocalStorage();
 function runWithRequestClass<T>(requestClass: any, fn: () => T): T {
     const normalized = normalizeRequestClass(requestClass);
     if (!normalized) return fn();
-    return storage.run({ requestClass: normalized } as RequestContextStore, fn);
+    const previous: RequestContextStore | undefined = storage.getStore();
+    return storage.run({ ...(previous || {}), requestClass: normalized } as RequestContextStore, fn);
 }
 
 function getAmbientRequestClass(): string | null {
     const store: RequestContextStore | undefined = storage.getStore();
     return store && store.requestClass ? store.requestClass : null;
+}
+
+/** 业务流水来源前缀（如「牧场自动」「农场自动」）；只影响 currency-ledger 的归因文案。 */
+function runWithLedgerSource<T>(source: any, fn: () => T): T {
+    const normalized = String(source || '').trim();
+    if (!normalized) return fn();
+    const previous: RequestContextStore | undefined = storage.getStore();
+    return storage.run({ ...(previous || {}), ledgerSource: normalized } as RequestContextStore, fn);
+}
+
+function getLedgerSource(): string | null {
+    const store: RequestContextStore | undefined = storage.getStore();
+    return store && store.ledgerSource ? store.ledgerSource : null;
 }
 
 /**
@@ -55,4 +70,6 @@ module.exports = {
     runWithRequestClass,
     getAmbientRequestClass,
     classForSchedulerNamespace,
+    runWithLedgerSource,
+    getLedgerSource,
 };

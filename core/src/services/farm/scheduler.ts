@@ -4,7 +4,7 @@ export {};
  */
 
 const { CONFIG, PlantPhase } = require('../../config/config');
-const { getPlantById, getItemById } = require('../../config/gameConfig');
+const { getPlantById, getItemById, getFruitName, getPlantByFruitId } = require('../../config/gameConfig');
 const { isAutomationOn, getAutomation, getFertilizerBuyOrganicCount, getFertilizerBuyOrganicThresholdHours, getFertilizerBuyNormalCount, getFertilizerBuyNormalThresholdHours, getFertilizerBuyCheckIntervalMinutes } = require('../../models/store');
 const { getUserState, networkEvents } = require('../../utils/network');
 const { toNum, toTimeSec, serverTimeToLocalMs, log, logWarn, randomDelay } = require('../../utils/utils');
@@ -12,6 +12,46 @@ const { runWithRequestClass } = require('../../utils/request-context');
 const { createScheduler } = require('../scheduler');
 const { runExclusiveAutomationTask } = require('../automation-lock');
 const { recordOperation } = require('../stats');
+
+/** 从 HarvestReply.items 汇总本次入包的果实（只取果实类物品 id，名字按果实配置）。 */
+function harvestFruitGains(reply: any): Array<{ id: number; name: string; count: number }> {
+    const items: any[] = Array.isArray(reply?.items) ? reply.items : [];
+    const merged = new Map<number, { id: number; name: string; count: number }>();
+    for (const item of items) {
+        const id = toNum(item?.id);
+        const count = toNum(item?.count);
+        if (!(id > 0) || !(count > 0)) continue;
+        const info = getItemById(id);
+        // 果实：type 6（果实）/ 17（变异果实，名字自带前缀）；其它（经验、种子等）不算果实收益
+        const type = Number(info?.type) || 0;
+        if (type !== 6 && type !== 17 && !getPlantByFruitId(id)) continue;
+        const row = merged.get(id) || { id, name: String(info?.name || '') || getFruitName(id), count: 0 };
+        row.count += count;
+        merged.set(id, row);
+    }
+    return Array.from(merged.values());
+}
+
+function recordHarvestLedger(harvestable: number[], harvestInfo: any[], reply: any): void {
+    try {
+        require('../operation-ledger').recordHarvest({
+            harvestCount: harvestable.length,
+            harvestInfo: (Array.isArray(harvestInfo) ? harvestInfo : [])
+                .filter((info: any) => harvestable.includes(toNum(info.landId)))
+                .map((info: any) => ({
+                    landId: toNum(info.landId),
+                    plantId: toNum(info.plantId),
+                    name: info.name,
+                    exp: toNum(info.exp),
+                    ...(toNum(info.fruitNum) > 0 ? { fruitNum: toNum(info.fruitNum) } : {}),
+                })),
+            fruitGains: harvestFruitGains(reply),
+        });
+    } catch {
+        // ignore
+    }
+}
+
 const { getAllLands, harvest, farming, unlockLand, upgradeLand } = require('./api');
 const {
     analyzeLands,
@@ -326,13 +366,15 @@ async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boo
     if (lands.length === 0) return 0;
 
     const ownGid = toNum(getUserState().gid);
-    const harvestable = autoHarvestLandIds(analyzeLands(lands, false, ownGid));
+    const analysis = analyzeLands(lands, false, ownGid);
+    const harvestable = autoHarvestLandIds(analysis);
     if (harvestable.length === 0) return 0;
 
     try {
         const harvestReply = await harvest(harvestable);
         actions.push(`施肥后收获${harvestable.length}`);
         recordOperation('harvest', harvestable.length);
+        recordHarvestLedger(harvestable, analysis.harvestableInfo, harvestReply);
         networkEvents.emit('farmHarvested', {
             count: harvestable.length,
             landIds: [...harvestable],
@@ -412,6 +454,13 @@ async function runFarmOperation(
             log('收获', `收获完成 ${count} 块土地`, { module: 'farm', event: '收获作物', result: 'ok', count, landIds: completed });
             actions.push(`收获${count}`);
             recordOperation('harvest', count);
+            let harvestInfo: any[] = [];
+            try {
+                harvestInfo = analyzeLands(source, false, getUserState().gid).harvestableInfo;
+            } catch {
+                harvestInfo = [];
+            }
+            recordHarvestLedger(completed, harvestInfo, reply);
             networkEvents.emit('farmHarvested', { count, landIds: completed, opType });
         } catch (e: any) {
             logWarn('收获', e.message, { module: 'farm', event: '收获作物', result: 'error' });
