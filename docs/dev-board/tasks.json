@@ -202,7 +202,7 @@
     },
     {
       "id": "F-01",
-      "title": "餐厅玩法行为确认：5 个自动化开关默认关、12 个接口边界、额度与队列",
+      "title": "餐厅玩法行为确认：12 个 restaurant_auto_* 开关默认全关、12 个接口边界、额度与队列",
       "type": "feature",
       "lane": "backend-gameplay",
       "scope": [
@@ -214,7 +214,7 @@
       "dependsOn": [
         "C-01"
       ],
-      "note": "已有 9 个 restaurant 用例，先看覆盖缺口再补"
+      "note": "玩法后端 C-01 回报：实际已扩到 12 个 restaurant_auto_* 开关，不是 MEMORY/旧文档写的 5 个；「默认全关」口径不变。已有 9 个 restaurant 用例，先看覆盖缺口再补。"
     },
     {
       "id": "F-02",
