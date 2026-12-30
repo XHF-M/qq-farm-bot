@@ -123,6 +123,12 @@ const TYPE_ALIASES = {
     'gamepb.activitypb.ActivityService.List': ['gamepb.activitypb.ActivityListRequest', 'gamepb.activitypb.ActivityListReply'],
     'gamepb.activitypb.ActivityService.Operate': [null, 'gamepb.activitypb.ActivityOperateReply'],
     'gamepb.userpb.UserService.ReportArkClick': [null, 'gamepb.userpb.ReportArkClickReply'],
+    // itempb.ItemService 在 proto 里没声明 service，请求/回包走全局同名启发；但 GetBag / GetBagTab
+    // 在 ranchpb 与 restaurantpb 各有一份同名消息，全局唯一启发失效（2 个候选 → null）。
+    // 实测取 ranchpb 那份：ranchpb.Item 有 tab_id=12，真机回包每个条目都解出 tab_id=10，
+    // 与 GetBagTabReply 的 tab_id=10「餐厅道具」对得上；restaurantpb.Item 用 corepb.Item 没有这个字段。
+    'gamepb.itempb.ItemService.GetBag': ['gamepb.ranchpb.GetBagRequest', 'gamepb.ranchpb.GetBagReply'],
+    'gamepb.itempb.ItemService.GetBagTab': ['gamepb.ranchpb.GetBagTabRequest', 'gamepb.ranchpb.GetBagTabReply'],
 };
 
 function toPlain(type, buffer) {

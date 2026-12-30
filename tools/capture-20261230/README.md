@@ -307,8 +307,119 @@ node tools/probe-intimacy-weekly.mjs <普通好友gid> <密友gid> [--item 6021]
 
 ---
 
-## 附：本次未能取证的项（避免误引）
+## ⑧ 2026-12-30 17:33 补抓：场景背包解码 + 送花链路五条实测
 
+补抓文件：`1798623219401694-127-1-websocket.reqable`（216 帧，本机 17:33:39，账号 `124****40`），
+另加同一时段 `1798623204624179-116-1-websocket.reqable`（164 帧）。解码产物在 `tools/capture-20261230b/`
+（`frames.jsonl` / `rpc-index.txt` / `failed.json`）。
+
+### 8.0 先修解码：`GetBag` / `GetBagTab` 回包此前为什么是「未知类型」
+
+`core/src/proto/itempb.proto` 里 **没有任何 `service` 声明**，`ItemService` 的请求/回包只能靠
+`tools/decode-reqable-capture.mjs` 的同名启发解析；而 `GetBagRequest/Reply`、`GetBagTabRequest/Reply`
+在 `core/src/proto/ranchpb.proto:101-126` 和 `core/src/proto/restaurantpb.proto:1535-1563` **各有一份同名消息**，
+全局候选 2 个 → 唯一性启发失效 → `typeKnown:false`（请求和回包都解不出来）。
+
+判别点：真机回包每个道具条目都带 **field 12 = 10**，只有 `gamepb.ranchpb.Item`
+（`core/src/proto/ranchpb.proto:57-69`，`int64 tab_id = 12`）有这个字段；
+`gamepb.restaurantpb.GetBagReply` 用的是 `corepb.Item`（`core/src/proto/corepb.proto:18-30`，没有 `tab_id`）。
+且 `tab_id = 10` 正好与 `GetBagTabReply` 里那个 tab 的 `tab_id = 10`（「餐厅道具」）对得上
+→ **`itempb.ItemService.GetBag` 用的就是 ranchpb 那套消息**。
+
+已按此在 `TYPE_ALIASES` 里加两条别名（`gamepb.itempb.ItemService.GetBag → ranchpb.GetBagRequest/Reply`、
+`…GetBagTab → ranchpb.GetBagTabRequest/Reply`），回归锁在 `core/tests/item-bag-proto.test.js`（3 条用例）。
+（`core/src/services/restaurant/actions.ts:949` 目前发的是 `RestaurantGetBagRequest`，字段号与 ranchpb 版一致，
+只丢 `tab_id`，不影响取 uid —— 留在本车道不动。）
+
+### 8.1 场景背包真机回包（帧 #65 / #183，各 286 字节，字节一致）
+
+| 字段 | 实测值 |
+| --- | --- |
+| `physical_items` | 6 条：`6020×5`(uid 10732)、`80041×101`(uid 10729)、`80042×1`(uid 10988, is_new)、`390002×2`(10749)、`390003×5`(10760, is_new)、`390004×2`(10757)，**全部 `tab_id=10`** |
+| `virtual_items` | 15 条货币：`1101×45612014`、`1001×115406281`、`1007×5914032`、`7003×2573135` … |
+| 网格 | `max_grid_num=210`、`curr_grid_num=6`、`global_scene_id=3` |
+| 请求 | `0803` = `{global_scene_id:3}`（本轮 28 次请求全是场景 3） |
+
+`GetBagTab` 回包（帧 #53，24 字节）：`tabs=[{tab_id:10, tab_name:"餐厅道具", item_count:6, has_red_dot:true}]`、
+`global_scene_id=3`。`item_count` 与 `curr_grid_num` 都是 6，互相对得上。
+
+**关键事实：背包里根本没有 6021 / 6022 / 6023。** 场景背包没有，主背包
+`itempb.ItemService.Bag` 回包（帧 #113 75 条 / #124 50 条，`capacity=210`，`used_slots` 60 与 32）也没有。
+→ 用户「今天没有鲜花可以送了」是**事实**，这才是送不出去的原因，不是每日次数、也不是协议问题。
+
+### 8.2 EnterScene / LeaveScene 请求体（F-24 进场景协议过关）
+
+- `EnterScene` 请求实测 `{host_gid, global_scene_id:3, reason:2}`，**10 字节，没有 `host_type`**
+  （proto3 零值省略；`core/src/proto/visitpb.proto:64-87` 里 `EnterSceneRequest.host_type = 5` 是可选字段）。
+  本轮 4 次（#96 / #113 / #127 / #141），host 依次 `122****83`、`101****10`、`100****56`、`122****83`，
+  全部 `global_scene_id=3` + `reason=2`，与 `core/src/services/restaurant/auto-social.ts:132-146` 发的完全一致
+  （`reason=2` = 好友列表点进来）。
+- `LeaveScene` 请求 `{host_gid, global_scene_id:3}`（8 字节，帧 #162），回包 **0 字节**（帧 #169）。
+- 进场景回包 4632 / 2398 / 3371 / 4570 字节，但只解出 `{global_scene_id:3}`（host 侧数据在 field 2/3 的
+  bytes 里未展开），**不能**当作「回包没东西」。
+
+### 8.3 每日使用次数：不是瓶颈
+
+`ItemUseDailyNotify` 里鲜花**按 `use_config_id` 分组**，一次就是三件：
+
+```
+previous: {"type":"602106","value":{"item_ids":["602106","602206","602306"],"current":"3","limit":"100"}}
+current:  {"type":"602106","value":{"item_ids":["602106","602206","602306"],"current":"3","limit":"1000"}}
+```
+
+三次会话里服务端把 `limit` 从 **100 推到 1000**，`current` 始终是 **3**。
+即今日已用 3 次、上限 1000 —— 每日次数不是送不出去的原因（口径同 `core/src/config/restaurant-automation.ts:32-47`：
+6021 大麦 / 6022 满堂红 / 6023 彩蝶迎宾，`use_config_id` 分别 602106 / 602206 / 602306）。
+
+### 8.4 餐厅 `social` 实测结构（摆花就是往这里加条目）
+
+`GetRestaurant` / `GetRestaurantVisitorView` 的 `restaurant.social`（proto 见
+`core/src/proto/restaurantpb.proto:359-368`）：
+
+```
+"social": {
+  "trashes": [],
+  "social_items": [{
+    "instance_id": "38", "item_id": "6021", "placer_gid": "124****40",
+    "expires_at": "1798647525", "use_config_id": "602106",
+    "x": 17, "y": 18, "placer_avatar_url": "https://..."
+  }, …]
+}
+```
+
+- 本账号（`124****40`）在好友 `122****83` 餐厅摆了 **3 条 6021**：instance_id 38 / 39 / 40，
+  坐标 (17,18) / (17,17) / (16,18)，`expires_at` 1798647525 = **2026-12-31 00:18:45**；
+- 好友 `122****83` 在本账号餐厅也摆了 3 条：instance_id 4 / 5 / 6，坐标 (18,17) / (18,15) / (16,17)，
+  `expires_at` 1798647556 = **00:19:16**；
+- 抓包时间 17:33:39 → 有效期 ≈ **+6.76 小时**（不是 24h）；每个 placer 在同一餐厅**都是 3 条**；
+- 这与 `ItemUseDailyNotify` 的 `current=3` 完全吻合：**今天的花其实已经送出去 3 束了，花是送成功了才空的背包。**
+
+注意 `expires_at` 是**秒**级 10 位，而 `mooch_status.next_mooch_at_ms` 是**毫秒** 13 位，别混用。
+
+### 8.5 纠错：花位余量**不在** `restaurant.remaining_capacity`
+
+`restaurant.remaining` / `restaurant.capacity` 是 **`dish_slots.main_slot[].remaining/capacity`**，
+是**菜品份量**（本账号实测 2039/2050，好友餐厅 1455/2050），与花位无关；
+`GetRestaurantVisitorView` 的 `restaurant` 里**根本没有 `remaining_capacity` 这个字段**。
+先前「验收看 `restaurant.remaining_capacity`」的说法是错的。
+
+**正确验收口径**：`itempb.ItemService.Use` 回包的 `used_items` 里有 `6021×1`，
+且随后 `social_items` 多出一条该 `placer_gid` 的记录（`instance_id` 递增、`expires_at ≈ now + 6.76h`）。
+
+> 附注：`RestaurantItemUseResult`（`core/src/proto/restaurantpb.proto:370-375`，即 `UseReply.restaurant` = field 101）
+> 确实声明了 `remaining_capacity = 4`、`remaining_throw_times = 2`、`social_items = 3`、`trashes = 1`，
+> 但**本轮抓包里 `ItemService.Use` 帧数为 0**（两个会话文件都没有），既没法验证它有值、也没法验证它的语义。
+> 谁想用它做验收，先补一发真机 `Use` 样本。
+
+### 8.6 `mooch_status`（备查，与送花无关）
+
+`GetRestaurantVisitorView.social.mooch_status` 实测：
+`{enabled:true, next_mooch_at_ms:"1798628683326"(19:04:43), block_reason:2, stage_id:2}`，
+`can_mooch` 缺省（= false）。`GetRestaurant`（自己的餐厅）里没有这个字段。
+
+---
+
+## 附：本次未能取证的项（避免误引）
 | 项 | 原因 |
 | --- | --- |
 | `GrowthFundPendingGift.gift_id` wire type | 4 个 growth_fund 实例的 `pending_gifts` 全为空，field 12 一次都没出现（见 ③） |
@@ -316,4 +427,4 @@ node tools/probe-intimacy-weekly.mjs <普通好友gid> <密友gid> [--item 6021]
 | `GetStudyCandidates` / `DispatchStudy` / `PayStudyTuition` | 会话内无派学、无交学费动作 |
 | `HostLearner.payable_tuition` 实例 | `GetHostLearners.learners` 为空 |
 | 送花/赠礼 RPC | CloseFriendService 与全量 66 个 service 里都不存在 |
-| 133 帧「无已知类型」 | 多为 `acepb.AntiData`、`GetBagTab`、`ActivityService.Operate` 等，proto 未定义，不影响上述结论 |
+| ~130 帧「无已知类型」 | 多为 `acepb.AntiData`、`ActivityService.Operate` 等 proto 未定义的消息；`GetBagTab` / `GetBag` 已在 ⑧8.0 修好解码（capture-20261230b 里剩 132 帧未命中），不影响上述结论 |
