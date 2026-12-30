@@ -83,6 +83,7 @@ node tools/dev-board/board.mjs board            # 重新生成 BOARD.md
   一条 `-a` 就会把它们扫进你的提交（2026-12-30 真实事故：质量医生 `-a` 把面板后端 11 个文件
   扫进了 `test:` 提交，最后由通信协议 `reset` 回来、面板后端重提）。
   一律用路径限定：`git commit -m "..." -- core/src/services`。
+- **目录 pathspec 也会夹带。** `git commit -- docs/dev-board` 会把同目录下**别人已跟踪文件的未提交改动**一起带上（新增的 untracked 文件反倒不会进）。2026-12-30 面板后端踩过一次：提交显示 `1 file changed, 15 insertions(+), 10 deletions(-)` 而自己的新文件没进去，靠 `git reset --soft HEAD~1` + `git add <file>` + 精确文件路径重提才修正。规矩：新增文件先 `git add <具体文件>`，再用**精确文件路径**提交；提交后立刻 `git show --stat` 核对文件数与内容。
 - 已装 pre-commit 闸门（`node tools/dev-board/board.mjs install-hooks` 安装）：
   一次提交横跨两条以上车道会被直接拒绝。确实要跨车道（大功能收口）用
   `DEV_BOARD_ALLOW_MULTI_LANE=1 git commit …`，并在提交信息里写清涉及哪几条车道。

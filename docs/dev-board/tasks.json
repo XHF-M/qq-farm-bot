@@ -211,12 +211,13 @@
         "core/src/services/restaurant/**",
         "core/src/config/restaurant-automation.ts"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "玩法后端",
       "dependsOn": [
         "C-01"
       ],
-      "note": "玩法后端 C-01 回报：实际已扩到 12 个 restaurant_auto_* 开关，不是 MEMORY/旧文档写的 5 个；「默认全关」口径不变。已有 9 个 restaurant 用例，先看覆盖缺口再补。"
+      "note": "玩法后端 C-01 回报：实际已扩到 12 个 restaurant_auto_* 开关，不是 MEMORY/旧文档写的 5 个；「默认全关」口径不变。已有 9 个 restaurant 用例，先看覆盖缺口再补。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-02",
@@ -225,16 +226,18 @@
       "lane": "backend-gameplay",
       "scope": [
         "core/src/services/activity-center/travel.ts",
-        "core/src/config/travel-*.ts"
+        "core/src/config/travel-*.ts",
+        "core/tests/travel-protocol.test.js"
       ],
       "crossLane": true,
-      "status": "todo",
+      "status": "doing",
       "owner": "玩法后端",
       "dependsOn": [
         "C-01",
         "C-04"
       ],
-      "note": "通信协议已给出 5 条 proto↔消费方不一致：① interact.ts:95 normalizeInteractRecord 只解旧扁平 records(1)，新回包是 events(2)/visitors(3)，新逻辑在 interact-records.ts:3-13，两条并存需确认线上跑哪条；② activity-center/travel.ts:1191 兜底 companionTripNumber ?? companionFlag ?? 1，与「field 5 必须是邀请行程序号、固定 1 回 1049018」冲突；③ mallpb.GetMallProfiles 全仓无消费方（餐厅礼包/限时商店 slot 8/9 协议就位未接后端）；④ careerpb 字段13 platform→authorized_status、taskpb 字段14 extra_rewards→activity_rewards，旧抓包脚本会静默拿默认值；⑤ globalscenepb.RestaurantSceneExtData 的 experiments(1)/mall_msg(3) 是 bytes 占位，restaurant/transport.ts:108 只解 restaurant 字段，要用得补类型。"
+      "note": "通信协议已给出 5 条 proto↔消费方不一致：① interact.ts:95 normalizeInteractRecord 只解旧扁平 records(1)，新回包是 events(2)/visitors(3)，新逻辑在 interact-records.ts:3-13，两条并存需确认线上跑哪条；② activity-center/travel.ts:1191 兜底 companionTripNumber ?? companionFlag ?? 1，与「field 5 必须是邀请行程序号、固定 1 回 1049018」冲突；③ mallpb.GetMallProfiles 全仓无消费方（餐厅礼包/限时商店 slot 8/9 协议就位未接后端）；④ careerpb 字段13 platform→authorized_status、taskpb 字段14 extra_rewards→activity_rewards，旧抓包脚本会静默拿默认值；⑤ globalscenepb.RestaurantSceneExtData 的 experiments(1)/mall_msg(3) 是 bytes 占位，restaurant/transport.ts:108 只解 restaurant 字段，要用得补类型。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-05",
@@ -261,12 +264,13 @@
       "scope": [
         "core/src/controllers/admin/**"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "面板后端",
       "dependsOn": [
         "F-05"
       ],
-      "note": "影响全部接口返回体，需先出映射表再改，前端同步解析"
+      "note": "第1步完成 a9ce04ad：docs/dev-board/api-error-codes.md（162 行），只含该文件。盘面 219 路由 / 108 处 res.status(400) / 100 处 handleApiError / 35 条固定文案。4 种返回形态：4xx+error；200+ok:false 软错（middleware.ts:89-92）；200+ok:false+errorCode（error-handler.ts:105、commerce-routes.ts:63，保留不改）；202+unconfirmed（farm-routes.ts:71、account-routes.ts:290）。主表 27 行 code/HTTP/触发/逐字文案/file:line；§4 双轨 {ok,error,code,upstreamCode?,retryable?}，HTTP 状态第2步不动；§6 施工顺序：新建 controllers/admin/api-error.ts → handleApiError 改薄封装 → 按文件替换直接 400（farm-routes 54、friend-routes 23、account-routes 15）→ 第3步才动状态码。第2步已派工（W8 续做）。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "B-01",
@@ -396,9 +400,10 @@
       "scope": [
         "web/src/components/restaurant/RestaurantPanel.vue"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "面板前端",
-      "note": "用户报（m00136 区）：「菜谱页面中的查看配方按钮，点完只提示已掌握菜谱，那这个按钮就没什么实际用途，一个提示没有实际功能」。主控已查证后端是好的：core/src/services/restaurant/actions.ts:177-189 doRevealRecipe 发 RevealRecipe 并返回 ingredientIds / ingredients（含食材名、图标、稀有度）/ costs / notice「已揭示配方：A、B、C」；proto core/src/proto/restaurantpb.proto:310-313 RevealRecipeReply = { repeated int64 ingredient_ids = 1; repeated corepb.Item costs = 2 }。问题在前端：web/src/components/restaurant/RestaurantPanel.vue:2143-2145 revealRecipe() 直接 operateAction('revealRecipe', { dishId }, '已揭示配方')，把返回的 ingredients/costs 全丢了，只把 notice 塞进 rest-msg 一行提示，所以用户看到的就是「一句提示」。要做的：1) 点「查看配方」后弹一个配方弹窗（复用现有 rest-modal），列出食材图标+名称+（若 proto 只有 id 没数量，至少列食材，并显示本次消耗 costs）；2) 揭示后菜谱行要能记住「已揭示」，别每次都能再点一次（先查 GetAllRecipeProgress 回包里有无 reveal 相关字段；若没有持久化字段，退化为「本次会话内记住 + 按钮文案改成已揭示」，并在 note 里说明需通信协议补字段）；3) 保持 recipe.trial?.canReveal 的显示条件（RestaurantPanel.vue:3741-3749 那块 v-if）。注意别改 trial 流程（试做）。web typecheck 不许新增错误。"
+      "note": "用户报（m00136 区）：「菜谱页面中的查看配方按钮，点完只提示已掌握菜谱，那这个按钮就没什么实际用途，一个提示没有实际功能」。主控已查证后端是好的：core/src/services/restaurant/actions.ts:177-189 doRevealRecipe 发 RevealRecipe 并返回 ingredientIds / ingredients（含食材名、图标、稀有度）/ costs / notice「已揭示配方：A、B、C」；proto core/src/proto/restaurantpb.proto:310-313 RevealRecipeReply = { repeated int64 ingredient_ids = 1; repeated corepb.Item costs = 2 }。问题在前端：web/src/components/restaurant/RestaurantPanel.vue:2143-2145 revealRecipe() 直接 operateAction('revealRecipe', { dishId }, '已揭示配方')，把返回的 ingredients/costs 全丢了，只把 notice 塞进 rest-msg 一行提示，所以用户看到的就是「一句提示」。要做的：1) 点「查看配方」后弹一个配方弹窗（复用现有 rest-modal），列出食材图标+名称+（若 proto 只有 id 没数量，至少列食材，并显示本次消耗 costs）；2) 揭示后菜谱行要能记住「已揭示」，别每次都能再点一次（先查 GetAllRecipeProgress 回包里有无 reveal 相关字段；若没有持久化字段，退化为「本次会话内记住 + 按钮文案改成已揭示」，并在 note 里说明需通信协议补字段）；3) 保持 recipe.trial?.canReveal 的显示条件（RestaurantPanel.vue:3741-3749 那块 v-if）。注意别改 trial 流程（试做）。web typecheck 不许新增错误。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-14",
@@ -439,12 +444,14 @@
       "scope": [
         "core/tests/**"
       ],
-      "status": "todo",
+      "status": "done",
       "owner": "质量医生",
       "dependsOn": [
         "D-01"
       ],
-      "note": "依据 docs/dev-board/triage-12.md 的逐条改法：1条环境相关 email-claim-schedule.test.js:54 改纯深拷贝；11条 fixture/proto 漂移（charity agreement 改名、email vm process.once、fertilize proto.types.FertilizeReply、land-upgrade 字段与 landsMap、land-upgrade condition_type、milk-tea 子活动时间、network/player-scene 缺 getServerTimeSec ×5）。只改 core/tests，不改业务代码；收工门槛：全量 0 失败（或只剩已声明的真 bug 条），typecheck 绿。"
+      "note": "12 条历史失败全部清零：core test 899/899 通过、0 失败（原 864/876），core typecheck 绿。8 个测试文件改动，commit 1c3fd9a5，只落 core/tests；land-upgrade 未知条件按当前实现口径改写，无需实现侧改动。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     }
   ]
 }
