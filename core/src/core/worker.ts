@@ -922,6 +922,10 @@ function runRestaurantTick(): Promise<void> {
             cleanTrash: restaurant.cleanRestaurantTrash,
             claimWage: () => restaurant.claimRestaurantWage(undefined),
             claimOffline: restaurant.claimRestaurantOffline,
+            // 每日分享（share_id=204）走全局 ShareService，不切场景；状态读的是登录/上报回包
+            // 缓存下来的 share_infos，不发 RPC。
+            dailyShareState: () => restaurant.getDailyShareState(),
+            claimDailyShare: (force?: boolean) => restaurant.claimDailyShare(force),
             researchDish: (dishId: any) => restaurant.researchRestaurantDish(dishId),
             listDish: (dishId?: any) => restaurant.autoListRestaurantDish(dishId),
             recallStudy: (dispatchId: any) => restaurant.recallRestaurantStudy(dispatchId),
@@ -934,6 +938,7 @@ function runRestaurantTick(): Promise<void> {
         });
     }
     return restaurantAutomation.run({
+        dailyShare: automation.restaurant_auto_daily_share === true,
         claimOffline: automation.restaurant_auto_claim_offline === true,
         seatCustomers: automation.restaurant_auto_seat_customers === true,
         processOrders: automation.restaurant_auto_process_orders === true,

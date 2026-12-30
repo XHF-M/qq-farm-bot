@@ -100,10 +100,12 @@ test('保存 118 条无关配置不重建餐厅巡查定时器，也不清掉倒
     assert.ok(nextCheckAt > 0);
     const clearedAfterFirstSave = harness.cleared.length;
 
-    // 农场/牧场/好友类无关键 + 餐厅侧但不属于 12 个开关、也不是两个间隔键的键
+    // 农场/牧场/好友类无关键 + 餐厅侧但不属于那 13 个开关、也不是两个间隔键的键。
+    // 这里原来举的例子是 restaurant_auto_daily_share，F-16 把它变成了真开关（每日分享），
+    // 所以换成补货阈值：它只影响补货判定，跟定时器无关。
     for (let i = 0; i < 118; i++)
         harness.api.configure({ automation: { ...ENABLED_BASE, [`key${i}`]: true } });
-    harness.api.configure({ automation: { ...ENABLED_BASE, restaurant_auto_daily_share: true, restaurant_step_spacer_ms: 500 } });
+    harness.api.configure({ automation: { ...ENABLED_BASE, restaurant_restock_threshold_percent: 30, restaurant_step_spacer_ms: 500 } });
 
     assert.equal(firstRunStarts(harness), 1, '无关配置不得重排首跑定时器');
     assert.strictEqual(harness.tasks.get('restaurant_first_run'), firstRunTask, 'restaurant_first_run 必须是同一个任务');

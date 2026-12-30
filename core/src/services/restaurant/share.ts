@@ -8,7 +8,9 @@ export {};
  * （牧场、雪乡也是这么发的）。
  *
  * doc_id 必须取 ShareDoc.json 里 type == Share.share_type(201) 的文案，这批 id 是
- * 3001–3007；默认 3001，由 probeDailyShare 实打实测确认。
+ * 3001–3007。真机抓包（tools/capture-20261230/README.md 第③节，帧 #233
+ * `08cc0120bd17` = `{share_id:204, doc_id:3005}`）用的是 3005，所以默认值取 3005；
+ * 服务端不认文案时会回错误，probeDailyShare 可以再验。
  */
 
 const network = require('../../utils/network');
@@ -17,7 +19,7 @@ const { itemDto, businessError } = require('./deps');
 
 const SHARE_ID = 204;
 const SHARE_SERVICE = 'gamepb.sharepb.ShareService';
-const DEFAULT_DOC_ID = 3001;
+const DEFAULT_DOC_ID = 3005;
 
 /** 分享上报后的状态来自登录回包 / 上报回包里的 share_infos（applyShareInfos 缓存）。 */
 function getDailyShareState(): any {

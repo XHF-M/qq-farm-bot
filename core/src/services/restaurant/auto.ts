@@ -22,6 +22,7 @@ const {
 } = require('../../config/restaurant-automation');
 
 const RESTAURANT_AUTOMATION_KEYS = [
+    'restaurant_auto_daily_share',
     'restaurant_auto_claim_offline',
     'restaurant_auto_seat_customers',
     'restaurant_auto_process_orders',
@@ -61,6 +62,10 @@ function createRestaurantAutomation(deps: {
     cleanTrash: () => Promise<any>;
     claimWage: () => Promise<any>;
     claimOffline: () => Promise<any>;
+    /** 每日分享状态（share_id=204 的本地缓存快照，不发 RPC）。缺省时按「未知 → 照常尝试」处理。 */
+    dailyShareState?: () => any;
+    /** 自动领餐厅每日分享礼包（80041:1 外卖道具）；已分享过会先补 ReportShare。 */
+    claimDailyShare?: (force?: boolean) => Promise<any>;
     /** 自动研发：快照里的可研发列表逐个开研（不满足条件会 skipped，不再发包；服务端要求先试配时自动揭示配方 + 试配）。 */
     researchDish?: (dishId: string) => Promise<any>;
     /** 自动上架：把已学会但未上架的菜摆到同类型槽位（空槽优先，否则只替换更弱的菜）。 */
@@ -75,6 +80,7 @@ function createRestaurantAutomation(deps: {
     const {
         getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, placeOrders, processOrders,
         researchDish, listDish, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
+        dailyShareState, claimDailyShare,
     } = deps;
     const sleep = deps.sleep || ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
     /** 同一原因一天只记一次日志，避免每轮刷屏。 */
@@ -139,6 +145,37 @@ function createRestaurantAutomation(deps: {
             }
 
             let ordersHandled = false;
+
+            // ---------- 每日分享 ----------
+            // ShareService 是全局服务、不切场景，第一件事就做掉：它跟餐厅场景数据无关，
+            // 就算后面的步骤失败也不该连带把每天一次的礼包丢掉。
+            // 失败只记日志（step 已兜住），绝不阻断后续步骤。
+            if (flags.dailyShare && claimDailyShare) {
+                let state: any = null;
+                try {
+                    state = dailyShareState ? dailyShareState() : null;
+                } catch {
+                    // 读本地缓存失败不该影响领奖，按未知处理
+                    state = null;
+                }
+                if (state && state.claimed === true) {
+                    skip('每日分享', '今日餐厅分享礼包已领取');
+                } else {
+                    let result: any = null;
+                    if (await step('每日分享', async () => { result = await claimDailyShare(); })) {
+                        if (result?.skipped) {
+                            skip('每日分享', result.reason || '今日已经分享过');
+                        } else {
+                            const rewards = Array.isArray(result?.rewards) ? result.rewards : [];
+                            const text = rewards
+                                .map((item: any) => `${item.name || item.id}×${item.count}`)
+                                .join('、');
+                            done('每日分享', text || '完成', { reported: result?.reported === true });
+                        }
+                        await sleep(RESTAURANT_STEP_SPACER_MS);
+                    }
+                }
+            }
 
             if (flags.claimOffline && snapshot.hasOfflineSettlement) {
                 if (await step('领离线收益', claimOffline)) {
