@@ -788,6 +788,8 @@ const recipeFilterLabel = computed(() => RECIPE_FILTERS.find(item => item.key ==
 // ==================== 日常自动化开关 ====================
 // 开关和巡查间隔都存在账号 settings.automation 里（跟设置页同一份），这里读写的是同一批键。
 const RESTAURANT_AUTOMATION_SWITCH_KEYS = [
+  // 每日分享（全局 ShareService，share_id=204）：每天一次，默认关
+  'restaurant_auto_daily_share',
   'restaurant_auto_claim_offline',
   'restaurant_auto_seat_customers',
   'restaurant_auto_process_orders',
@@ -869,6 +871,14 @@ const AUTO_SWITCH_GROUPS: Array<{
   note?: string
   items: Array<{ key: string, label: string, hint: string }>
 }> = [
+  {
+    key: 'share',
+    title: '每日分享',
+    desc: '每天一次，先上报分享再领奖；默认关闭',
+    items: [
+      { key: 'restaurant_auto_daily_share', label: '每日分享礼包', hint: '今日餐厅分享礼包尚未领取（本地缓存显示已领则跳过）' },
+    ],
+  },
   {
     key: 'orders',
     title: '订单与补货',

@@ -24,6 +24,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: Record<string, any>] }>()
 
 const SWITCHES: Array<[string, string]> = [
+  ['restaurant_auto_daily_share', '每日分享礼包'],
   ['restaurant_auto_claim_offline', '自动领离线收益'],
   ['restaurant_auto_process_orders', '自动结算到点订单'],
   ['restaurant_auto_restock', '自动全部补货'],
@@ -274,7 +275,7 @@ function setRestockThreshold(value: string | number | undefined) {
     </div>
 
     <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-      全部默认关闭。订单结算会真实落金币与经验、补货消耗食材、领工资进入账号资产、偷学会花学费并可能曝光好友；执行前先检查快照，未开业或没有对应事项时自动跳过。手动触发在餐厅空间的「自动化」分区。
+      除任务外全部默认关闭。订单结算会真实落金币与经验、补货消耗食材、领工资进入账号资产、偷学会花学费并可能曝光好友；执行前先检查快照，未开业或没有对应事项时自动跳过。「每日分享礼包」每天一次，走全局分享服务、不切场景，已分享过会先补上报再领奖。手动触发在餐厅空间的「自动化」分区。
     </p>
   </section>
 </template>

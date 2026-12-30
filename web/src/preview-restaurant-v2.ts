@@ -428,6 +428,7 @@ const PREVIEW_LOGS = Array.from({ length: 10 }, (_, i) => {
 
 const AUTOMATION = { created: true, level: 9, coin: '128650', openOrderCount: 5, readyOrderCount: 3, trashCount: 2, hasOfflineSettlement: true, staffCount: 2, staffLimit: 4, canHire: true }
 const SETTINGS_AUTOMATION = {
+  restaurant_auto_daily_share: false,
   restaurant_auto_claim_offline: true,
   restaurant_auto_process_orders: true,
   restaurant_auto_restock: true,
