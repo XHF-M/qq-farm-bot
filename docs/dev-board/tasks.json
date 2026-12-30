@@ -194,14 +194,15 @@
         "web/src/views/Restaurant.vue",
         "web/src/preview-restaurant-v2.ts"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板前端",
       "dependsOn": [
         "C-03",
         "C-01"
       ],
-      "note": "v2…v8 六版效果图以 v8 为准。前置硬要求：RestaurantPanel.vue 是 7745 行单文件（9 分区 overview|business|friends|study|recipes|staff|build|mall|auto + 营业内订单/任务子 tab），先按分区拆组件再对齐效果图，否则每版改动都滚在同一个文件里。MEMORY 记的「5 页签」与实际 9 分区不一致，定稿时统一 docs 口径。另有 activity-center.ts 的 tab 白名单重复两处（detailTarget / gameplayTargets），该抽常量。",
-      "startedAt": "2026-12-30"
+      "note": "九分区全部拆分并提交（85de0efc overview / bc7eaaba business / 31122f34 study / 9547a0a6 recipes / 8f9dfa93 staff / bef71b31 build / d6d1843d mall / 5b7330a9 friends / 15f40f55 auto，父组件 4477→2718 行），provide/inject context 方案 B；每步 typecheck 0 + test 132/132 + build 绿；九分区×1440/800 对拍逐像素一致（study/recipes/build/mall/auto 全 0，其余仅时间戳文字跳动），DOM 探针 17 字段 20 组全同；预览脚手架补 mall 分区 856adb62（此前 ?section=mall 静默回落 overview，已自纠重拍）",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-01",

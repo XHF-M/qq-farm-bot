@@ -6,7 +6,6 @@
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| F-03 | 餐厅面板 UI 对齐 docs/restaurant-redesign/shots-v8 效果图 | 面板前端 | C-03,C-01 | v2…v8 六版效果图以 v8 为准。前置硬要求：RestaurantPanel.vue 是 7745 行单文件（9 分区 overview|business|friends|study|recipes|staff|build|mall|auto + 营业内订单/任务子 tab），先按分区拆组件再对齐效果图，否则每版改动都滚在同一个文件里。MEMORY 记的「5 页签」与实际 9 分区不一致，定稿时统一 docs 口径。另有 activity-center.ts 的 tab 白名单重复两处（detailTarget / gameplayTargets），该抽常量。 |
 | F-17 | 自动交学费取错数据源：已学完的「待结算」dispatch 永远不会被自动交学费 | 玩法后端 | - | 用户 13:37 报：偷学已经学完（已经学过表里 奶汤蒲菜 待结算 +4，行内有「交学费」按钮），但自动化不交。初查：面板的交学费按钮按 dispatch 的 pendingProficiency > 0 触发（web/src/components/restaurant/RestaurantPanel.vue:3697 与 :3626），调用 /api/restaurant/study/tuition 传 dispatchId；而 auto.ts:290-303 的 studyTuition 分支吃的是 snapshot.study.payable，index.ts:2165-2171 与 :2001 把 payable 建在 state.learners（HostLearner.payable_tuition，别人在我这儿学的「待收学费」）上，不是我在学的 dispatch.pendingProficiency。两处数据源对不上 → 已学完的 dispatch 不在 payable 里，自动交学费永不触发（payableCount 通常为 0，日志会记「没有待交学费」）。修时注意：① payable 应以 dispatches 里 pendingProficiency > 0 为准（含已结束的），learners 的 payable_tuition 是否另需保留/改名要核；② getRestaurantStudy 的 payableCount 口径同错，一并改；③ 别把「待收学费」当「待交学费」重复付钱；④ 加用例锁「已结束 + pendingProficiency>0 的 dispatch 会触发 payStudyTuition」。 |
 
 ## 待办
