@@ -266,13 +266,14 @@
       "scope": [
         "core/src/controllers/admin/**"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板后端",
       "dependsOn": [
         "F-05"
       ],
-      "note": "第1步完成 a9ce04ad：docs/dev-board/api-error-codes.md（162 行），只含该文件。盘面 219 路由 / 108 处 res.status(400) / 100 处 handleApiError / 35 条固定文案。4 种返回形态：4xx+error；200+ok:false 软错（middleware.ts:89-92）；200+ok:false+errorCode（error-handler.ts:105、commerce-routes.ts:63，保留不改）；202+unconfirmed（farm-routes.ts:71、account-routes.ts:290）。主表 27 行 code/HTTP/触发/逐字文案/file:line；§4 双轨 {ok,error,code,upstreamCode?,retryable?}，HTTP 状态第2步不动；§6 施工顺序：新建 controllers/admin/api-error.ts → handleApiError 改薄封装 → 按文件替换直接 400（farm-routes 54、friend-routes 23、account-routes 15）→ 第3步才动状态码。第2步已派工（W8 续做）。",
-      "startedAt": "2026-12-30"
+      "note": "第1步 a9ce04ad 映射表 docs/dev-board/api-error-codes.md；第2步 456191d0 新增 api-error.ts 判定表+sendApiError、handleApiError 改薄封装、farm-routes.ts:26 200→400；a61bc4e9 API_ERRORS 码表唯一真源；逐文件收口：farm 52(6442d965)、friend 22(51f5e56b)、account 15(9f84245b+d786bb46)、activity/commerce 补 code 保留 errorCode(b56be247)、401 AUTH_UNAUTHORIZED(7682162d)、farm/index 404(ca9ebc14)、activity-center 三路由(ded05e90)、close-friend 9(102c49cd)、giftcode 3(76e2ce11)、restaurant 5(d0bd83a7)、wx-login 7(9c3721a9)、auth-routes(ac6e4bd7)、协议错补回 errorMessage(2ad5a55f)、文档落地状态 §7(c500d16f)。controllers/admin 内裸 res.status(4xx/5xx) 清零；error 文案与 HTTP 状态逐字未改。第3步（HTTP 状态归位、error 文案淘汰、errorMessage 删除）未做，等前端清完 error.includes()。验证：core typecheck 绿、eslint 0、core test 全绿。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "B-01",
@@ -298,12 +299,13 @@
       "scope": [
         "web/src/components/restaurant/**"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "面板前端",
       "dependsOn": [
         "F-04"
       ],
-      "note": "用户 12-30 11:2x 需求：偷学页面两个模块并排（建议 grid 两列、窄屏回落单列）；rest-panel--history（web/src/components/restaurant/RestaurantPanel.vue:3454 模板 / :4853 样式）表格列表加滚动容器或分页。等 F-04 收工后开工，避免同一人并行两个 UI 任务。"
+      "note": "用户 12-30 11:2x 需求：偷学页面两个模块并排（建议 grid 两列、窄屏回落单列）；rest-panel--history（web/src/components/restaurant/RestaurantPanel.vue:3454 模板 / :4853 样式）表格列表加滚动容器或分页。等 F-04 收工后开工，避免同一人并行两个 UI 任务。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-08",
@@ -367,13 +369,14 @@
       "scope": [
         "web/src/components/restaurant/RestaurantPanel.vue"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板前端",
       "dependsOn": [
         "F-10"
       ],
-      "note": "后端 F-10 修好字段映射后前端改两处：1) web/src/components/restaurant/RestaurantPanel.vue:3930 `candidate.tierName || `档位 ${candidate.job}`` 回退到岗位号是错的（显示「档位 0」），应回退 tierId 或「未知档位」；2) :3927 `:key=\"candidate.staffId\"` 在 staffId 为空时会重复，键改用 cfgId+gid。雇佣代价展示随 F-10 的 hireCost 契约走，若代价从 {itemId,count} 变为 wage 口径同步改 :3931。",
-      "startedAt": "2026-12-30"
+      "note": "95540352 候选档位/代价兜底 + key 改 cfgId+gid；预览 mock 对齐 F-10 DTO。typecheck 0 / test 132 / build 通过",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-12",
