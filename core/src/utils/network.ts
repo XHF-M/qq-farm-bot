@@ -171,6 +171,14 @@ const recentCompletedRequests: Array<{ serviceName: string, methodName: string, 
 const RECENT_COMPLETED_MS = 5000;
 const RECENT_COMPLETED_MAX = 40;
 
+/** 按 5 秒窗口 + 40 条上限裁掉过期的「刚完成」记录（保持时间升序，只需从头部删）。 */
+function trimRecentCompletedRequests(now: number): void {
+    while (recentCompletedRequests.length > RECENT_COMPLETED_MAX) recentCompletedRequests.shift();
+    let drop = 0;
+    while (drop < recentCompletedRequests.length && now - recentCompletedRequests[drop]!.at > RECENT_COMPLETED_MS) drop += 1;
+    if (drop > 0) recentCompletedRequests.splice(0, drop);
+}
+
 function rememberCompletedRequest(request: QueuedRequest): void {
     const now = performance.now();
     recentCompletedRequests.push({
@@ -179,10 +187,35 @@ function rememberCompletedRequest(request: QueuedRequest): void {
         at: now,
         ledgerAttribution: request.ledgerAttribution,
     });
-    while (recentCompletedRequests.length > RECENT_COMPLETED_MAX) recentCompletedRequests.shift();
-    let drop = 0;
-    while (drop < recentCompletedRequests.length && now - recentCompletedRequests[drop]!.at > RECENT_COMPLETED_MS) drop += 1;
-    if (drop > 0) recentCompletedRequests.splice(0, drop);
+    trimRecentCompletedRequests(now);
+}
+
+/**
+ * 测试钩子（生产代码不调用）：把一条「刚完成请求」塞进 5 秒归因窗口，或读回窗口快照。
+ * 归因窗口是解释余额变化的关键接线（推送常比回包晚到），只有源码断言兜着的话，
+ * 窗口裁剪/方向过滤这些行为回归没人挡——质量医生 F-57 提的建议。
+ */
+function __recordRecentCompletedForTest(entry: {
+    serviceName: string;
+    methodName: string;
+    at?: number;
+    ledgerAttribution?: LedgerAttributionHint;
+}): void {
+    recentCompletedRequests.push({
+        serviceName: entry.serviceName,
+        methodName: entry.methodName,
+        at: entry.at === undefined ? performance.now() : Number(entry.at),
+        ledgerAttribution: entry.ledgerAttribution,
+    });
+    trimRecentCompletedRequests(performance.now());
+}
+
+function __getRecentCompletedForTest(): Array<{ serviceName: string, methodName: string, at: number, ledgerAttribution?: LedgerAttributionHint }> {
+    return recentCompletedRequests.map(item => ({ ...item }));
+}
+
+function __clearRecentCompletedForTest(): void {
+    recentCompletedRequests.length = 0;
 }
 let lastHeartbeatMono = performance.now();
 let lastInboundMono = performance.now();
@@ -1486,4 +1519,5 @@ module.exports = {
     RESTAURANT_SCENE_ID,
     getWsErrorState,
     networkEvents,
+    __recordRecentCompletedForTest, __getRecentCompletedForTest, __clearRecentCompletedForTest,
 };

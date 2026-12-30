@@ -53,3 +53,46 @@ test('推送记账端到端：FARM_ACCOUNT_ID 存在时金币变化落到账本�
     fs.rmSync(dir, { recursive: true, force: true });
     delete process.env.FARM_ACCOUNT_ID;
 });
+
+// F-63 可选第 4 条：给 5 秒归因窗口加可注入测试缝，让「刚完成请求」的裁剪与方向过滤能被真跑一遍，
+// 而不是只有上面的源码正则兜着。
+test('归因窗口（行为）：完成请求进入 5 秒窗口，方向过滤在真实窗口数据上生效', () => {
+    const net = require('../dist/utils/network');
+    const { pickAttribution } = require('../dist/services/currency-ledger');
+    net.__clearRecentCompletedForTest();
+    const steal = {
+        key: 'steal.manual.harvest',
+        label: '好友农场 偷取好友作物（被护主犬看护扣款）',
+        summary: '好友农场 偷取好友作物',
+        method: 'PlantService.Harvest',
+        direction: 'out',
+    };
+    net.__recordRecentCompletedForTest({
+        serviceName: 'gamepb.plantpb.PlantService',
+        methodName: 'Harvest',
+        ledgerAttribution: steal,
+    });
+    const snapshot = net.__getRecentCompletedForTest();
+    assert.equal(snapshot.length, 1);
+    assert.equal(snapshot[0].serviceName, 'gamepb.plantpb.PlantService');
+    assert.equal(snapshot[0].ledgerAttribution.key, 'steal.manual.harvest');
+    const now = performance.now();
+    assert.equal(pickAttribution([], snapshot, now, 'out').key, 'steal.manual.harvest', '扣款方向命中');
+    assert.notEqual(pickAttribution([], snapshot, now, 'in').key, 'steal.manual.harvest', 'out 归因不能解释正数入账');
+    net.__clearRecentCompletedForTest();
+    assert.equal(net.__getRecentCompletedForTest().length, 0);
+});
+
+test('归因窗口（行为）：超过 5 秒的旧记录被裁掉，窗口最多留 40 条', () => {
+    const net = require('../dist/utils/network');
+    net.__clearRecentCompletedForTest();
+    const t = performance.now();
+    net.__recordRecentCompletedForTest({ serviceName: 'ShopService', methodName: 'BuyGoods', at: t - 6000 });
+    net.__recordRecentCompletedForTest({ serviceName: 'ShopService', methodName: 'Pick', at: t });
+    assert.deepEqual(net.__getRecentCompletedForTest().map(item => item.methodName), ['Pick'], '6 秒前的记录被裁掉');
+    for (let i = 0; i < 60; i += 1) net.__recordRecentCompletedForTest({ serviceName: 'ShopService', methodName: `M${i}`, at: t });
+    const capped = net.__getRecentCompletedForTest();
+    assert.equal(capped.length, 40, '窗口上限 40 条');
+    assert.equal(capped[capped.length - 1].methodName, 'M59', '保留的是最新那批');
+    net.__clearRecentCompletedForTest();
+});
