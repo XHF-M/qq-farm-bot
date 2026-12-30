@@ -10,7 +10,7 @@ export {};
  * 开业战令 2026122801 / 成长基金 2026123001 / 2026123101 仍然在活动目录里，这里只管餐厅本体。
  */
 
-const { createAuthRequired, getAccId, handleApiError } = require('./middleware');
+const { createAuthRequired, getAccId, handleApiError, sendApiErrorCode } = require('./middleware');
 
 function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     const authRequired = createAuthRequired(ctx);
@@ -18,7 +18,7 @@ function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     const mountGet = (path: string, providerMethod: string) => {
         app.get(path, authRequired, async (req: Request, res: Response) => {
             const id = getAccId(ctx, req);
-            if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
             try {
                 const data = await (ctx.provider as any)[providerMethod](id);
                 res.json({ ok: true, data });
@@ -52,7 +52,7 @@ function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     ): Promise<void> => {
         const id = getAccId(ctx, req);
         if (!id) {
-            res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
             return;
         }
         let options: { study?: boolean, research?: boolean };
@@ -63,7 +63,7 @@ function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
                 research: preset.research === true ? true : parseFlag(req.query.research, 'research'),
             };
         } catch (e: any) {
-            res.status(400).json({ ok: false, error: e.message });
+            sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', e.message);
             return;
         }
         try {
@@ -96,7 +96,7 @@ function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     // 好友餐厅一览：?force=1 跳过 60 秒缓存强制重拉（好友页的「刷新」用它）。
     app.get('/api/restaurant/friends', authRequired, async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             const force = ['1', 'true', 'yes'].includes(String(req.query.force || '').toLowerCase());
             const data = await ctx.provider.getRestaurantFriends(id, force);
@@ -109,7 +109,7 @@ function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     const post = (path: string, handler: (accountId: string, req: Request) => Promise<any>) => {
         app.post(path, authRequired, async (req: Request, res: Response) => {
             const id = getAccId(ctx, req);
-            if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
             try {
                 const data = await handler(id, req);
                 res.json({ ok: true, data });
