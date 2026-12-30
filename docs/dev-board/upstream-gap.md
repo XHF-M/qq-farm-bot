@@ -352,3 +352,83 @@ defaultDirection/defaultDirectionName/directionMask/canDrag/placeLayer` 塞进 D
 所以 F-46 的可视化要真跑起来，还需要**玩法后端**在 DTO 里透传这组几何字段；面板前端在那之前
 只能照上游 `RestaurantDecorRoom.vue:39 FALLBACK_FURNITURE_SPECS` 的写法按家具基 id 硬编码兜底
 （那份兜底表只覆盖 20 来个基 id）。
+
+### 8.5 朝向语义：只有 4 个朝向，靠「水平镜像」而不是旋转（F-46 不许按 dir×45° 猜）
+
+出处：上游 `1d79f394:web/src/components/RestaurantDecorRoom.vue`（下表行号均指该文件）。
+
+```ts
+// :133-144
+const DIRECTION_LABELS = { 1: '右上 ↗', 2: '右下 ↘', 3: '左下 ↙', 4: '左上 ↖' }
+const DIRECTION_ARROWS = { 1: '↗',      2: '↘',      3: '↙',      4: '↖' }
+```
+
+- **direction 取值只有 1..4**（`direction_mask` 的 bit0..bit3），没有 5..9，更没有角度。
+  淘宝/家具 UI 上的「0..9」只是旧数字输入框的 `min=0 max=9` 上限，不是真实枚举。
+- **旋转实现是水平镜像**：`isSpriteFlipped()`(:600-670) 判定后由 `spriteImgStyle()`(:673) 输出
+  `{ transform: 'scaleX(-1)' }`，**不是 `rotate()`**。判定规则按家具类别分档（墙面素材按 zoneId 105/106
+  决定是否镜像；桌椅 `18010001` 在 dir=1/3 镜像；灶台在 dir=2/3 镜像；地毯/摆件的镜像方向取决于
+  它自己的 `default_direction`）。所以「按 dir 算角度再把图片转过去」是错的，素材本身是等距斜视图。
+- **占格**：`itemFootprint()`(:213-220) 明确「官方 `grid_size` 按 dir=1（右上）定义；dir=2 或 dir=4 时宽高互换」。
+- **可转方向**：`allowedDirections()`(:538-550) = `direction_mask` 取位 `mask & (1 << (d-1))`；
+  墙面类特例：门/墙纸固定 `[1]`、招牌 `[2,3]`、其余墙面 `[1,2]`。
+- **旋转顺序**：`rotateSelected()`(:1323-1336 非墙面分支) 按 `allowedDirections` **升序**取下一个，
+  换向后宽高互换可能越界，于是用 `zoneBounds(zoneId)` 把 x/y clamp 回房间内(`:1355-1363`)；
+  墙面家具不是换朝向而是 105 东北墙 ↔ 106 西北墙 之间换区，并重算 `wallDirectionFor()`。
+- **墙面朝向推导**：`wallDirectionFor(item, zoneId)`(:552-560) = 取
+  `spec.direction_mask & ZONE_RULES[zoneId].dirMask` 的最低位；兜底 105 →（招牌 3 / 其余 1），其他 → 2。
+
+### 8.6 房间矩形/比例不在任何 JSON 里——上游是 .vue 硬编码常量
+
+面板后端 F-51 的原计划「只读 `RestaurantLevel.json` 做 DTO 归一化（楼层 id/名称、房间矩形 width/height/比例、
+zone 对应）」在数据层不成立：**房间矩形根本不在 JSON 里**，上游写在 `RestaurantDecorRoom.vue`：
+
+```ts
+// :100-131 —— 抄自官方 RSTRestaurantZone.json（含 dirMask）与 RSTRestaurantFurnitureOverlap.json
+const ZONE_RULES = {
+  101: { name: '厨房',   types: [2,4,8,9],      dirMask: 15 },
+  102: { name: '大厅',   types: [1,4,8,9],      dirMask: 15 },
+  103: { name: '出餐区', types: [3,4],          dirMask: 15 },
+  105: { name: '东北墙', types: [5,6,10,11],    dirMask: 5  },
+  106: { name: '西北墙', types: [5,10,11],      dirMask: 10 },
+  107: { name: '学艺区', types: [4,7,8],        dirMask: 15 },
+}
+// :578-596 房间矩形（格坐标闭区间，g.cols/g.rows 来自 grid）
+101 厨房  : x 3..5      y 5..rows
+102 大厅  : x 7..cols   y 3..rows
+103 出餐区: x 6..6      y 3..rows
+105 东北墙: x 3..cols   y 2..2        （一行）
+106 西北墙: x 2..2      y 3..rows     （一列）
+107 学艺区: x 3..5      y 3..4
+default  : x 3..cols    y 3..rows
+```
+
+`dirMask` 的含义：`5 = bit1|bit3` → 只允许方向 1/3（右上、左下）；`10 = bit2|bit4` → 只允许 2/4（右下、左上）。
+
+等距投影与画布缩放（`grid` computed :283-334 与 `proj` :514-520）——**比例就来自这里，不是 JSON 字段**：
+
+```
+STAGE_W=1000(:25)  STAGE_H=700(:26)  MIN_FLOOR_COORD=3(:27)
+初始网格 12×12（坐标 3..14），上限 26；roomCols=cols-2, roomRows=rows-2, sumSpan=roomCols+roomRows
+tw = min(32, 860/sumSpan, 580/(sumSpan/2 + 102/32))      // 单格半宽
+th = tw/2                                                 // 2:1 等距
+wallH = (102/32)*tw                                       // 官方 128×128 墙纸切片：正面宽 32px、高 102px
+mid  = (2*3 + cols + rows)/2
+cx   = 1000/2 - ((cols-rows)/2)*tw
+cy   = 700/2 + wallH/2 + 8
+proj(x,y) = { x: cx + (x-y)*tw, y: cy + (x+y-mid)*th }
+```
+
+`grid` 的列/行上限来自 `props.expansion`（`expX/expY` 格数，0..10 → `14+expX`）；本仓
+`core/src/services/restaurant/index.ts:849-853` 的 `expansion` 只有 `{ level, nextLevelCost }`，
+**没有 x/y 格数**，所以 F-46 现阶段只能走 `else` 兜底分支（`maxX=maxY=14`，即 12×12）。
+
+因此房间矩形这组常量要么由 F-51 直接抄进它新建的 `core/src/controllers/admin/restaurant-levels.ts`
+（推荐：矩形是「给 web 看的展示常量」，放 DTO 构造处最省事），要么再开一条数据文件——但不要再指望
+`RestaurantLevel.json` 里有这些字段。
+
+### 8.7 本仓数据与上游 `ZONE_RULES` 的差异
+
+`catalog.zones` 有 7 条（101 厨房 / 102 大厅 / 103 出餐区 / 104 街区 / …），`allowedFurnitureTypes`
+与 `ZONE_RULES.types` 一致；但 `catalog.zones` **没有 `dirMask`**，而 104 街区在上游 `ZONE_RULES` 里
+不存在（不可编辑区）。所以 zone 的 `dirMask` 只能从本节 8.6 的常量表取，`catalog.zones` 拿不到。
