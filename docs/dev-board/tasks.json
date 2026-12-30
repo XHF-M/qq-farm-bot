@@ -50,6 +50,15 @@
         "README.md",
         "tools/dev-board/**"
       ]
+    },
+    "social": {
+      "owner": "社交后端",
+      "scope": [
+        "core/src/services/friend/**",
+        "core/src/services/restaurant/auto-social.ts",
+        "core/src/services/share.ts",
+        "core/src/services/interact-records.ts"
+      ]
     }
   },
   "tasks": [
@@ -891,8 +900,8 @@
     {
       "id": "F-38",
       "type": "feat",
-      "lane": "backend-gameplay",
-      "owner": "玩法后端",
+      "lane": "social",
+      "owner": "社交后端",
       "title": "偷师好友建档 + 菜系等级筛选 + 外菜系新菜自动收录",
       "scope": [
         "core/src/services/restaurant/auto-social.ts",
@@ -922,8 +931,8 @@
     {
       "id": "F-40",
       "type": "fix",
-      "lane": "backend-gameplay",
-      "owner": "玩法后端",
+      "lane": "social",
+      "owner": "社交后端",
       "title": "1000020 进场被拒按跳过处理，且不误发 LeaveScene",
       "scope": [
         "core/src/services/restaurant/auto-social.ts"
