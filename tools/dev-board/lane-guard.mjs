@@ -15,8 +15,11 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const ROOT = path.resolve(import.meta.dirname, '../..')
+// 别用 import.meta.dirname：本机默认 node 是 16，该字段不存在会让闸门自己崩掉，
+// 表现成「提交被拒但看不出原因」。用 URL 转换，node 16/20/22 都能跑。
+const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)), '..')
 const TASKS_FILE = path.join(ROOT, 'docs/dev-board/tasks.json')
 
 function globToRegExp(glob) {
