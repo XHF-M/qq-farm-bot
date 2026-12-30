@@ -945,16 +945,16 @@
         "core/src/services/restaurant/auto-social.ts"
       ],
       "dependsOn": [],
-      "note": "依据上游 ceaabbcc。本仓 core/src/services/restaurant/auto-social.ts:53 RETRY_USE_CODES = new Set([1000020, 1020001]) 把 1000020 当重试；1054101 已按跳过（index.ts:2457 STUDY_NOT_OPEN_CODE）。上游口径：1000020 跳过该好友且不发 LeaveScene，否则未进场就发离场刷失败。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "note": "ba1765c9：RETRY_USE_CODES 去掉 1000020；SKIP_USE_CODES 收 1000020（跳过该好友）；进场被拒（带错误码）不再补发 LeaveScene，无码超时仍保守离场；新增 3 条用例，core test 1038/1038/0",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-41",
       "type": "fix",
       "lane": "panel-api",
-      "owner": "面板后端",
+      "owner": "通信协议",
       "title": "每日分享重复领取告警去重 + 未解锁图鉴/商店/场景轮询静默",
       "scope": [
         "core/src/utils/network.ts",
@@ -963,20 +963,17 @@
         "core/src/services/rare-shop.ts"
       ],
       "dependsOn": [],
-      "note": "依据上游 b9dead2c / 70b90385。core/src/services/share.ts:95,138 已有「分享礼包今日已领取」静默；缺 core/src/utils/network.ts(+12) 的告警去重，以及 illustrated.ts(+10)/rare-shop-auto.ts(+17)/rare-shop.ts(+6) 遇未解锁直接跳过不刷日志。",
-      "status": "doing",
-      "startedAt": "2026-12-30",
+      "note": "依据上游 b9dead2c / 70b90385。core/src/services/share.ts:95,138 已有「分享礼包今日已领取」静默；缺 core/src/utils/network.ts(+12) 的告警去重，以及 illustrated.ts(+10)/rare-shop-auto.ts(+17)/rare-shop.ts(+6) 遇未解锁直接跳过不刷日志。\n\n【owner 变更 2026-12-30 20:35】面板后端无法改文件，改派通信协议（core/src/utils/network.ts 本就在你的车道；illustrated.ts / rare-shop*.ts 跨车道，已置 crossLane）。",
+      "status": "todo",
+      "startedAt": null,
       "doneAt": null,
-      "crossLane": [
-        "backend-gameplay",
-        "proto-net"
-      ]
+      "crossLane": true
     },
     {
       "id": "F-42",
       "type": "feat",
       "lane": "panel-api",
-      "owner": "面板后端",
+      "owner": "玩法后端",
       "title": "新建 scene-log-store 场景日志存储并接 runtime-engine/data-provider/account-routes",
       "scope": [
         "core/src/runtime/scene-log-store.ts",
@@ -984,36 +981,34 @@
         "core/src/controllers/"
       ],
       "dependsOn": [],
-      "note": "依据上游 21ab0907。本仓 core/src/runtime/scene-log-store.ts 不存在；上游 184 行等价物 + runtime-engine.ts(5)/data-provider.ts(8)/account-routes.ts(2)。只搬存储，不搬共享侧栏布局（那是既定选择，见 upstream-gap.md 第四节）。",
+      "note": "依据上游 21ab0907。本仓 core/src/runtime/scene-log-store.ts 不存在；上游 184 行等价物 + runtime-engine.ts(5)/data-provider.ts(8)/account-routes.ts(2)。只搬存储，不搬共享侧栏布局（那是既定选择，见 upstream-gap.md 第四节）。\n\n【owner 变更 2026-12-30 20:35】面板后端无法改文件，改派玩法后端（core/src/runtime/**、core/src/models/** 你熟；跨车道已置 crossLane）。",
       "status": "todo",
       "startedAt": null,
-      "doneAt": null
+      "doneAt": null,
+      "crossLane": true
     },
     {
       "id": "F-43",
       "type": "fix",
       "lane": "panel-api",
-      "owner": "面板后端",
+      "owner": "面板前端",
       "title": "餐厅查询排队超时后前端不再转圈（transport 超时口径 + store 收敛）",
       "scope": [
         "core/src/services/restaurant/transport.ts",
         "web/src/stores/restaurant.ts"
       ],
       "dependsOn": [],
-      "note": "依据上游 f3619589 / 81f41ee9。core/src/services/automation-lock.ts 已在本仓（107 行上游改动），缺 core/tests/restaurant-queue.test.js(135)、web/src/stores/restaurant.ts(31)、transport.ts(41) 的排队超时改造。跨 web/ 需报跨车道或改派。",
+      "note": "依据上游 f3619589 / 81f41ee9。core/src/services/automation-lock.ts 已在本仓（107 行上游改动），缺 core/tests/restaurant-queue.test.js(135)、web/src/stores/restaurant.ts(31)、transport.ts(41) 的排队超时改造。跨 web/ 需报跨车道或改派。\n\n【owner 变更 2026-12-30 20:35】面板后端无法改文件，改派面板前端（web/src/stores/restaurant.ts 是你的车道；core/src/services/restaurant/transport.ts 跨车道已置 crossLane）。排在 F-51、F-46 之后做。",
       "status": "todo",
       "startedAt": null,
       "doneAt": null,
-      "crossLane": [
-        "backend-gameplay",
-        "web-panel"
-      ]
+      "crossLane": true
     },
     {
       "id": "F-44",
       "type": "feat",
       "lane": "panel-api",
-      "owner": "面板后端",
+      "owner": "玩法后端",
       "title": "流水归因修正 + 经营/未归因拆分 + 筛选导出（currency-ledger/ledger-export）",
       "scope": [
         "core/src/services/currency-ledger.ts",
@@ -1021,13 +1016,11 @@
         "core/src/services/operation-ledger.ts"
       ],
       "dependsOn": [],
-      "note": "依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。",
+      "note": "依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。\n\n【owner 变更 2026-12-30 20:35】面板后端无法改文件，改派玩法后端（currency-ledger / ledger-export / operation-ledger 均 core services，跨车道已置 crossLane）。排在 F-42 之后做。",
       "status": "todo",
       "startedAt": null,
       "doneAt": null,
-      "crossLane": [
-        "backend-gameplay"
-      ]
+      "crossLane": true
     },
     {
       "id": "F-45",
@@ -1139,7 +1132,7 @@
       "id": "F-51",
       "type": "feat",
       "lane": "panel-api",
-      "owner": "面板后端",
+      "owner": "面板前端",
       "title": "新增 GET /api/restaurant/levels 暴露餐厅静态装饰配置（家具占格几何 + zone，供装修房间预览）",
       "scope": [
         "core/src/controllers/admin/restaurant-routes.ts",
@@ -1148,10 +1141,11 @@
       "dependsOn": [
         "F-49"
       ],
-      "note": "F-46 的数据通路（web 不 import core JSON，避免动 vite server.fs.allow + tsconfig，也不把数据文件打进 bundle）。⚠️ 前提已由 F-49 修正：RestaurantLevel.json 只有 {level,exp}×100 级、与楼层/房间矩形/比例无关，且本仓 core/src/activity-data/restaurant-2026122801.json 的 levels 已有同值数据（见 docs/dev-board/upstream-gap.md 第八节），**不要读它**。该暴露的是 core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，grid_size 占格 + default_direction/direction_mask/place_layer/canDrag，字段契约同上一文档）与 catalog 的 zones（7 条 id/name/allowedFurnitureTypes/allowedDirection，注意 zones 里没有房间矩形/尺寸字段）。做法：新建 core/src/controllers/admin/restaurant-levels.ts，静态 require 这两份数据并做 DTO 归一化（id 统一字符串、中文方向名转 1..4 码、dir=2/4 时宽高互换），在 restaurant-routes.ts 走既有 mountGet 模式与鉴权挂 GET /api/restaurant/levels；不唤醒 worker、不占账号队列、纯静态无 RPC。响应统一 { ok, data }，错误走 F-06 的 { ok, error, code } 口径。\n\n【房间矩形怎么来（F-49 补充证据，别再找 JSON）】上游房间矩形/比例是 .vue 硬编码，不在任何 JSON：RestaurantDecorRoom.vue:578-596 zoneBounds（101厨房 x3..5/y5..rows、102大厅 x7..cols/y3..rows、103出餐区 x6..6/y3..rows、105东北墙 y=2 一行、106西北墙 x=2 一列、107学艺区 x3..5/y3..4）+ :100-107 ZONE_RULES 的 dirMask（105=5 只允许方向 1/3，106=10 只允许 2/4，其余 15）+ :283-334 grid 缩放（tw=min(32,860/sumSpan,580/(sumSpan/2+102/32))、th=tw/2、初始 12×12、STAGE 1000×700）+ :514-520 proj。完整表见 docs/dev-board/upstream-gap.md 8.5-8.7，直接抄成你 controller 里的常量即可（建议放 DTO 构造处，矩形是给 web 的展示常量，无需新建数据文件）。另：catalog.zones 有 7 条但没有 dirMask，104 街区在上游 ZONE_RULES 里不存在（不可编辑）；本仓 expansion 只有 { level, nextLevelCost } 没有格数，按 12×12 兜底。",
+      "note": "F-46 的数据通路（web 不 import core JSON，避免动 vite server.fs.allow + tsconfig，也不把数据文件打进 bundle）。⚠️ 前提已由 F-49 修正：RestaurantLevel.json 只有 {level,exp}×100 级、与楼层/房间矩形/比例无关，且本仓 core/src/activity-data/restaurant-2026122801.json 的 levels 已有同值数据（见 docs/dev-board/upstream-gap.md 第八节），**不要读它**。该暴露的是 core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，grid_size 占格 + default_direction/direction_mask/place_layer/canDrag，字段契约同上一文档）与 catalog 的 zones（7 条 id/name/allowedFurnitureTypes/allowedDirection，注意 zones 里没有房间矩形/尺寸字段）。做法：新建 core/src/controllers/admin/restaurant-levels.ts，静态 require 这两份数据并做 DTO 归一化（id 统一字符串、中文方向名转 1..4 码、dir=2/4 时宽高互换），在 restaurant-routes.ts 走既有 mountGet 模式与鉴权挂 GET /api/restaurant/levels；不唤醒 worker、不占账号队列、纯静态无 RPC。响应统一 { ok, data }，错误走 F-06 的 { ok, error, code } 口径。\n\n【房间矩形怎么来（F-49 补充证据，别再找 JSON）】上游房间矩形/比例是 .vue 硬编码，不在任何 JSON：RestaurantDecorRoom.vue:578-596 zoneBounds（101厨房 x3..5/y5..rows、102大厅 x7..cols/y3..rows、103出餐区 x6..6/y3..rows、105东北墙 y=2 一行、106西北墙 x=2 一列、107学艺区 x3..5/y3..4）+ :100-107 ZONE_RULES 的 dirMask（105=5 只允许方向 1/3，106=10 只允许 2/4，其余 15）+ :283-334 grid 缩放（tw=min(32,860/sumSpan,580/(sumSpan/2+102/32))、th=tw/2、初始 12×12、STAGE 1000×700）+ :514-520 proj。完整表见 docs/dev-board/upstream-gap.md 8.5-8.7，直接抄成你 controller 里的常量即可（建议放 DTO 构造处，矩形是给 web 的展示常量，无需新建数据文件）。另：catalog.zones 有 7 条但没有 dirMask，104 街区在上游 ZONE_RULES 里不存在（不可编辑）；本仓 expansion 只有 { level, nextLevelCost } 没有格数，按 12×12 兜底。\n\n【owner 变更 2026-12-30 20:35】面板后端当前会话没有工作区工具、无法改文件（多次回执为空/跑偏），F-51 改派面板前端：你是 F-46 的消费方，最清楚 DTO 该长什么样，且这是纯静态 controller（无 worker、无账号队列）。跨车道（web-panel → core/src/controllers/admin/），已置 crossLane。面板前端车道 web/ 与这条 core 文件不重叠。",
       "status": "todo",
       "startedAt": null,
-      "doneAt": null
+      "doneAt": null,
+      "crossLane": true
     },
     {
       "id": "F-52",
@@ -1161,15 +1155,17 @@
       "title": "家具几何字段透传：furniture DTO 补 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer",
       "scope": [
         "core/src/services/restaurant/index.ts",
-        "core/src/services/restaurant/model.ts"
+        "core/src/services/restaurant/furniture-geometry.ts",
+        "core/tests/restaurant-furniture-geometry.test.js"
       ],
       "dependsOn": [
         "F-49"
       ],
-      "note": "F-46 的真实前置（通信协议 F-49 核对时发现）：本仓 core/src/services/restaurant/index.ts 的家具 DTO 里 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer 一个都没有，上游是靠 model.ts 的 buildFurnitureGeometryMap()（1d79f394 那条 +307 行 diff 的主体）从 gameConfig 塞进去。数据已就位：core/src/gameConfig/restaurant/RestaurantFurniture.json（72 条，F-49 提交 61dc35bd，字段契约见 docs/dev-board/upstream-gap.md 第八节）。要求：按基 id 建几何映射并合进家具 DTO；注意 dir=2/4 时 grid_size 宽高互换（上游 RestaurantDecorRoom.vue:213-220）、default_direction 1..4、direction_mask 取位（105 墙=5 只允许 1/3，106 墙=10 只允许 2/4）；缺失配置时给 FALLBACK（上游 :39 FALLBACK_FURNITURE_SPECS 只覆盖 20 来个基 id）。跨车道若碰 core/src/gameConfig 需报（数据文件已在库，只读）。验证：typecheck + 全量 core test 不新增失败。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "note": "提交 962ff202：新建 core/src/services/restaurant/furniture-geometry.ts（72 条 gameConfig 几何索引 + attachFurnitureGeometry 合入 DTO），index.ts 背包聚合行与 catalog.furniture 均带 geometry 子对象；dir=2/4 宽高互换、default_direction 中文转 1..4 按配置原样下发（18110001 掩码冲突仅标 defaultDirectionAllowed=false）、mask null 按全朝向、缺失配置 fallback 1×1+source。typecheck exit 0、eslint 0 告警、全量 core test 1038/1038/0（新增 10 条 restaurant-furniture-geometry.test.js）。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
+      "crossLane": true
     }
   ]
 }
