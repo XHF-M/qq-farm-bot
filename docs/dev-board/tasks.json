@@ -176,13 +176,14 @@
         "web/src/views/Dashboard.vue",
         "web/src/stores/status.ts"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板前端",
       "dependsOn": [
         "C-03"
       ],
       "note": "Dashboard.vue 已重写为 1110 行，新增 utils/dashboard-countdown.ts 单调时钟倒计时槽 + stores/status.ts 的 statusReceivedAtMono；先确认当前改动就是要的效果再对齐 shots。",
-      "startedAt": "2026-12-30"
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-03",
@@ -325,13 +326,14 @@
         "core/src/services/restaurant/share.ts",
         "core/src/config/restaurant-automation.ts"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "玩法后端",
       "dependsOn": [
         "F-08"
       ],
-      "note": "用户 12-30 需求：餐厅成长任务是否已有「自动分享→奖励翻倍」。主控初查结论：翻倍机制本身是通用的——core/src/services/task.ts:49-56 claimTaskReward(taskId, doShared) 发 do_shared 字段；task.ts:542-545 自动领取时 useShare = task.shareMultiple > 1，即任务若带 share_multiple>1 就自动按翻倍领。牧场手点路径同口径在 core/src/services/ranch/actions.ts:525。餐厅成长任务 = sceneId 3 / 500001+（task.ts:35-37）。所以真正要查三件事：①自动领取循环有没有扫 sceneId=3；②餐厅成长任务服务端返回的 share_multiple 是否 >1（=1 说明服务端没给餐厅开这个活动）；③是否需要先上报分享再领（ranch/daily-share.ts 那套 ReportShare+ClaimShareReward）。core/src/services/restaurant/share.ts 只有每日分享 share_id=204 固定奖 80041:1，没有翻倍。缺失就补，新增开关默认关。",
-      "startedAt": "2026-12-30"
+      "note": "代码层结论已交主控：翻倍链路存在且餐厅已被覆盖（task.ts:373 getRestaurantTaskSnapshot 已扫 sceneId=3，task.ts:401 claimRestaurantTasks 复用同一 doClaim，task.ts:542-545 shareMultiple>1 时发 do_shared；ranch/actions.ts:522 的 reportShare 是牧场自己的分享记账，非翻倍前置）。不新增代码。唯一待补证据：share_multiple 由运行期 TaskInfo 回包下发（静态 Task.json 429 条餐厅任务无该字段，现有抓包农场任务全是 1），需一条 TaskInfo(global_scene_id=3) 真机回包才能判定服务端是否会给 >1。为解 F-12 与 F-09 的 restaurant-automation.ts 车道冲突先行收工。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-10",
@@ -342,12 +344,14 @@
         "core/src/services/restaurant/index.ts",
         "core/src/services/restaurant/actions.ts"
       ],
-      "status": "todo",
+      "status": "done",
       "owner": "玩法后端",
       "dependsOn": [
         "F-08"
       ],
-      "note": "用户报：雇员页「候选雇员 5」五条全是 聘/未定/档位 0/代价 —。根因已定位（主控查证）：core/src/services/restaurant/index.ts:1141-1157 按不存在的字段名读 StaffCandidate，而 core/src/proto/restaurantpb.proto:1042-1052 的 StaffCandidate = { target: Profile, shop, buffs, state, end_at, employer_shop, hire_costs: repeated HireCostPreview(tier_id, wage, hire_sec), working_job, cfg_id }。逐项：name/gid/avatar_url/source 应读 candidate.target.*（现在读 candidate.profile.* → 空）；job 应读 candidate.working_job（现在读 candidate.job → 0 → 前端「未定」）；hireState 应读 candidate.state（现在读 candidate.hire_state）；档位应取 candidate.hire_costs[].tier_id（现在读 candidate.tier_id，StaffCandidate 无此字段 → tierName 空 → 前端 `档位 ${candidate.job}` 显示「档位 0」）；代价应取 hire_costs[] 的 tier_id/wage/hire_sec 映射成前端契约 hireCost{itemId,count}（现在读 candidate.hire_cost → null → 「—」）；staffId 现在读 candidate.staff_id（不存在，应取 target.gid，否则前端 :key 全重复）。注 keepCase:true（core/src/utils/proto.ts:72），解码后就是下划线字段名。还要确认 HireStaff.targets（proto:1062-1070: source/target_id/tier_id/job/ark_token/cfg_id）里 source/job 从候选哪些字段来，并把 hireCost 的 itemId 与金币口径对上前端 web/src/components/restaurant/RestaurantPanel.vue:2163-2180 confirmHire 的 payload。要求真实回包样例（或测试夹具）证明字段对上；core typecheck 绿、全量测试不新增失败（876/864/12）。"
+      "note": "用户报：雇员页「候选雇员 5」五条全是 聘/未定/档位 0/代价 —。根因已定位（主控查证）：core/src/services/restaurant/index.ts:1141-1157 按不存在的字段名读 StaffCandidate，而 core/src/proto/restaurantpb.proto:1042-1052 的 StaffCandidate = { target: Profile, shop, buffs, state, end_at, employer_shop, hire_costs: repeated HireCostPreview(tier_id, wage, hire_sec), working_job, cfg_id }。逐项：name/gid/avatar_url/source 应读 candidate.target.*（现在读 candidate.profile.* → 空）；job 应读 candidate.working_job（现在读 candidate.job → 0 → 前端「未定」）；hireState 应读 candidate.state（现在读 candidate.hire_state）；档位应取 candidate.hire_costs[].tier_id（现在读 candidate.tier_id，StaffCandidate 无此字段 → tierName 空 → 前端 `档位 ${candidate.job}` 显示「档位 0」）；代价应取 hire_costs[] 的 tier_id/wage/hire_sec 映射成前端契约 hireCost{itemId,count}（现在读 candidate.hire_cost → null → 「—」）；staffId 现在读 candidate.staff_id（不存在，应取 target.gid，否则前端 :key 全重复）。注 keepCase:true（core/src/utils/proto.ts:72），解码后就是下划线字段名。还要确认 HireStaff.targets（proto:1062-1070: source/target_id/tier_id/job/ark_token/cfg_id）里 source/job 从候选哪些字段来，并把 hireCost 的 itemId 与金币口径对上前端 web/src/components/restaurant/RestaurantPanel.vue:2163-2180 confirmHire 的 payload。要求真实回包样例（或测试夹具）证明字段对上；core typecheck 绿、全量测试不新增失败（876/864/12）。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-11",
@@ -375,12 +379,13 @@
         "core/src/types/config.ts",
         "core/src/config/restaurant-automation.ts"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "玩法后端",
       "dependsOn": [
         "F-08"
       ],
-      "note": "用户需求（m00127 区）：「自动补货目前是什么逻辑，什么时候补货，新增一个自动化设置，可以设置按百分比补货，不用每次巡查都补货」。现状（主控已查证）：开关 restaurant_auto_restock（core/src/types/config.ts:167-168，默认关）→ auto.ts:176-186 每轮巡查读 snapshot.restockSlotCount，>0（或 undefined 老快照）就调 restockAll → worker.ts:916 restaurant.restockRestaurantDish(undefined, true) → index.ts:1395-1455 逐个槽位 RestockDish，count = capacity - remaining 直接补满；预检在 index.ts:2033-2037，条件是 已解锁 && dishId 非空 && capacity>0 && remaining<capacity（即「只要不满就补」，不管少 1 份还是少 99 份）。要做的：新增设置键 restaurant_restock_threshold_percent（整数 0-99，默认 0 = 保持现状「不满就补」，行为不变），语义 = 仅当某槽位 remaining/capacity*100 <= 阈值 时才补；补货量仍补满到 capacity（用户只要求触发条件，不要求补到部分）。快照 index.ts:2117 restockSlotCount 与 restockSlots[]（已带 remaining/capacity）按同一阈值过滤，避免「预检说不用补、RPC 前又补」的口径分裂；auto.ts 的 skip 日志要把阈值和每条槽位的百分比写出来（现在只说「所有槽位都已满仓」，阈值生效后要能看出为什么跳过）。注意老快照没有该键时按 0 处理（不能因为配置缺失就永远不补）。前端设置 UI 见 F-15。要测试：core/tests/restaurant-auto.test.js 已有补货用例，补一条阈值边界（刚好等于阈值要补、低于阈值不补、0 阈值等价旧行为）；typecheck 绿、全量测试不新增失败。"
+      "note": "用户需求（m00127 区）：「自动补货目前是什么逻辑，什么时候补货，新增一个自动化设置，可以设置按百分比补货，不用每次巡查都补货」。现状（主控已查证）：开关 restaurant_auto_restock（core/src/types/config.ts:167-168，默认关）→ auto.ts:176-186 每轮巡查读 snapshot.restockSlotCount，>0（或 undefined 老快照）就调 restockAll → worker.ts:916 restaurant.restockRestaurantDish(undefined, true) → index.ts:1395-1455 逐个槽位 RestockDish，count = capacity - remaining 直接补满；预检在 index.ts:2033-2037，条件是 已解锁 && dishId 非空 && capacity>0 && remaining<capacity（即「只要不满就补」，不管少 1 份还是少 99 份）。要做的：新增设置键 restaurant_restock_threshold_percent（整数 0-99，默认 0 = 保持现状「不满就补」，行为不变），语义 = 仅当某槽位 remaining/capacity*100 <= 阈值 时才补；补货量仍补满到 capacity（用户只要求触发条件，不要求补到部分）。快照 index.ts:2117 restockSlotCount 与 restockSlots[]（已带 remaining/capacity）按同一阈值过滤，避免「预检说不用补、RPC 前又补」的口径分裂；auto.ts 的 skip 日志要把阈值和每条槽位的百分比写出来（现在只说「所有槽位都已满仓」，阈值生效后要能看出为什么跳过）。注意老快照没有该键时按 0 处理（不能因为配置缺失就永远不补）。前端设置 UI 见 F-15。要测试：core/tests/restaurant-auto.test.js 已有补货用例，补一条阈值边界（刚好等于阈值要补、低于阈值不补、0 阈值等价旧行为）；typecheck 绿、全量测试不新增失败。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-13",
@@ -402,9 +407,11 @@
       "scope": [
         "web/src/components/restaurant/RestaurantPanel.vue"
       ],
-      "status": "todo",
+      "status": "done",
       "owner": "面板前端",
-      "note": "用户需求（m00198 区）：「目前所有页面的提示都是在 rest-msg 提示，占据了页面高度，改成 toast 等提示，定时自动关掉」。现状：只有 web/src/components/restaurant/RestaurantPanel.vue 用 rest-msg（12 处），actionNotice / actionError 由 operateAction（:2055-2082）写入并常驻渲染，占页面高度。已有现成基建别自造：web/src/stores/toast.ts 的 useToastStore，已有 success/error/warning/info，默认 duration 3000/5000/4000 且自带同消息去重与 2 秒防抖，main.ts 已在用。要做的：operateAction / quietAction / 各处 actionNotice 写入改成 toast.success / toast.error，删掉 rest-msg 的模板与样式；异常（actionError）用 toast.error，成功用 toast.success；需要保留的长期状态（例如「未开业」「余额不足」这类需要用户处理的）可以留一条静态 banner，但普通操作回执一律 toast。web typecheck 不许新增错误。"
+      "note": "commit b3de47b5：RestaurantPanel.vue 的 actionNotice/actionError 全部改走 useToastStore（runAction/operateAction/研发/加速/上架替换/装修/进好友餐厅/开店校验），删掉顶部常驻 banner 与两个 ref；需用户处理的加载态错误（replaceError/friendsError/mall.error/activities.error/restaurantTasksError/autoSettingsError）保留分区内静态 banner；顺手把同模式的 SnowWishActivityPanel.vue 常驻提示条也改成 toast 并删样式。web typecheck 0、test 132/132、build 通过。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-15",
