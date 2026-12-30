@@ -247,9 +247,16 @@ interface RestaurantStaffDto {
     staffId: string
     name: string
     job: number
+    /** 服务端已把 working_job 翻成中文，缺失时前端再兜底 */
+    jobName?: string
     hireState: number
     tierName: string
     hireCost: { itemId: string, count: string } | null
+    /** 雇用时长的档位名（staff_tiers：6小时 / 12小时 / 24小时） */
+    hireSec?: number
+    /** 一个候选带 3 档费用，hireCost 取的是最短档；需要选档时读这里 */
+    hireCosts?: Array<{ tierId: number, tierName: string, hireSec: number, itemId: string, count: string }>
+    avatarUrl?: string
     /** 雇佣要回传的候选字段（HireStaff.targets 的 cfg_id / tier_id / source / target_id）。 */
     cfgId?: string
     tierId?: number
@@ -2278,6 +2285,54 @@ function clearRecipeRedDot() {
 
 // ---- 雇员：雇用 ----
 const hireTarget = ref<RestaurantStaffDto['candidates'][number] | null>(null)
+
+/** 美食金币的道具 id（后端 COIN_ITEM_ID，core/src/services/restaurant/index.ts:45）。 */
+const COIN_ITEM_ID = '1034'
+
+/**
+ * 候选行的 :key。
+ * 后端 staffCandidateDto（core/src/services/restaurant/index.ts:1174-1179）优先给 target.gid，
+ * 没有再退 cfg_id，最后退 `candidate-${index}`。这里用 cfgId+gid 组合，避免同一份候选人
+ * 被服务端重复下发时 Vue 直接复用错行。
+ */
+function candidateRowKey(candidate: RestaurantStaffDto['candidates'][number]) {
+  return `${candidate.cfgId || 'no-cfg'}-${candidate.gid || candidate.staffId}`
+}
+
+/** 岗位名：优先用后端翻好的 jobName（working_job → 厨师/服务员/保安），再兜底本地映射。 */
+function candidateJobLabel(candidate: RestaurantStaffDto['candidates'][number]) {
+  if (candidate.jobName)
+    return candidate.jobName
+  if (candidate.job === 1)
+    return '厨师'
+  if (candidate.job === 2)
+    return '服务员'
+  if (candidate.job === 3)
+    return '保安'
+  return '未定'
+}
+
+/**
+ * 档位名。tierName 为空只可能是服务端没下 hire_costs（一档都没有），
+ * 这时回落到档位号，仍为空才是「未知档位」——不能再回落到 job，那会显示成「档位 0」。
+ */
+function candidateTierLabel(candidate: RestaurantStaffDto['candidates'][number]) {
+  if (candidate.tierName)
+    return candidate.tierName
+  if (candidate.tierId)
+    return `档位 ${candidate.tierId}`
+  return '未知档位'
+}
+
+/** 雇佣代价文案：美食金币按「金币」显示，其它道具保留 id（HireCostPreview 不带道具名）。 */
+function hireCostText(cost: { itemId: string, count: string } | null | undefined) {
+  if (!cost || cost.count === '' || cost.count === undefined)
+    return '—'
+  const count = Number(cost.count)
+  const text = Number.isFinite(count) ? count.toLocaleString('zh-CN') : String(cost.count)
+  return cost.itemId === COIN_ITEM_ID ? `${text} 金币` : `${text} ×${cost.itemId}`
+}
+
 function openHire(candidate: RestaurantStaffDto['candidates'][number]) {
   if (busy.value || !candidate?.cfgId) return
   hireTarget.value = candidate
@@ -2289,6 +2344,8 @@ function confirmHire() {
   const payload: Record<string, any> = {
     cfgId: Number(target.cfgId),
     tierId: Number(target.tierId || 1),
+    // 后端 hireStaff 限 job ∈ 1..3（core/src/services/restaurant/actions.ts:223），
+    // 服务端 working_job 给 0（未定）时按服务员发，与后端缺省一致。
     job: Number(target.job || 2),
     source: Number(target.source || 1),
   }
@@ -4071,16 +4128,19 @@ onMounted(() => { void load() })
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="candidate in staff.candidates" :key="candidate.staffId">
+                  <tr v-for="candidate in staff.candidates" :key="candidateRowKey(candidate)">
                     <td>
                       <div class="rest-table__name">
-                        <span class="rest-slot__tile rest-slot__tile--sm" aria-hidden="true">{{ initialOf(candidate.name, '聘') }}</span>
+                        <span class="rest-slot__tile rest-slot__tile--sm" aria-hidden="true">
+                          <img v-if="avatarOk(candidate.avatarUrl || '')" :src="candidate.avatarUrl" alt="" @error="markAvatarBroken(candidate.avatarUrl || '')">
+                          <template v-else>{{ initialOf(candidate.name, '聘') }}</template>
+                        </span>
                         <strong>{{ candidate.name || candidate.staffId }}</strong>
                       </div>
                     </td>
-                    <td>{{ candidate.job === 1 ? '厨师' : candidate.job === 2 ? '服务员' : candidate.job === 3 ? '保安' : '未定' }}</td>
-                    <td><span class="rs-pill" :class="candidate.tierName ? 'is-brand' : 'is-line'">{{ candidate.tierName || `档位 ${candidate.job}` }}</span></td>
-                    <td class="is-num">{{ candidate.hireCost ? `${candidate.hireCost.count} ×${candidate.hireCost.itemId}` : '—' }}</td>
+                    <td>{{ candidateJobLabel(candidate) }}</td>
+                    <td><span class="rs-pill" :class="candidateTierLabel(candidate) === '未知档位' ? 'is-line' : 'is-brand'">{{ candidateTierLabel(candidate) }}</span></td>
+                    <td class="is-num">{{ hireCostText(candidate.hireCost) }}</td>
                     <td>
                       <button
                         type="button"
@@ -4108,10 +4168,16 @@ onMounted(() => { void load() })
                   <button type="button" class="rest-modal__close" aria-label="关闭" @click="hireTarget = null">×</button>
                 </div>
                 <div class="rest-modal__body">
-                  <div class="rest-modal__row"><span>岗位</span><b>{{ hireTarget.job === 1 ? '厨师' : hireTarget.job === 2 ? '服务员' : hireTarget.job === 3 ? '保安' : '未定' }}</b></div>
-                  <div class="rest-modal__row"><span>档位</span><b>{{ hireTarget.tierName || `档位 ${hireTarget.tierId || 1}` }}</b></div>
-                  <div class="rest-modal__row"><span>雇佣代价</span><b>{{ hireTarget.hireCost ? `${hireTarget.hireCost.count} ×${hireTarget.hireCost.itemId}` : '—' }}</b></div>
-                  <p class="rest-modal__note">雇用会按服务端结果扣费并占用在岗名额。</p>
+                  <div class="rest-modal__row"><span>岗位</span><b>{{ candidateJobLabel(hireTarget) }}</b></div>
+                  <div class="rest-modal__row"><span>档位</span><b>{{ candidateTierLabel(hireTarget) }}</b></div>
+                  <div class="rest-modal__row"><span>雇佣代价</span><b>{{ hireCostText(hireTarget.hireCost) }}</b></div>
+                  <div v-if="(hireTarget.hireCosts?.length || 0) > 1" class="rest-modal__row">
+                    <span>可选档位</span>
+                    <b>{{ hireTarget.hireCosts!.map(tier => `${tier.tierName || `档位 ${tier.tierId}`} ${hireCostText({ itemId: tier.itemId, count: tier.count })}`).join(' · ') }}</b>
+                  </div>
+                  <p class="rest-modal__note">
+                    雇用会按服务端结果扣费并占用在岗名额{{ (hireTarget.hireCosts?.length || 0) > 1 ? '；这里按最短档下单，要换长档请在游戏内雇' : '' }}。
+                  </p>
                 </div>
                 <div class="rest-modal__foot">
                   <button type="button" class="btn" @click="hireTarget = null">取消</button>
