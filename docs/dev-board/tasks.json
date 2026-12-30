@@ -63,10 +63,11 @@
         "core/src/core/**",
         "core/src/config/**"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "玩法后端",
       "dependsOn": [],
-      "note": "只 git add 自己 lane 的文件；不许 git add -A"
+      "note": "提交 a1f9c4f9（mahf 11:32:41 落库，内容=玩法后端 lane 27 文件，含我 11:16-11:22 的 4 处 lint 修正）；typecheck ✅；全量 test 876/864/12 与 baseline 12 条完全一致（含 restaurant-queue 582 复跑通过，该条是 panel-api 路由级鉴权 + qa 假 app 的耦合假阳性）；lint 对改动文件 0 新增（余 14 条均为 HEAD 既有）",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "C-02",
@@ -302,12 +303,13 @@
         "core/src/services/restaurant/auto.ts",
         "core/src/core/worker.ts"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "玩法后端",
       "dependsOn": [
         "C-01"
       ],
-      "note": "用户报：设置里 restaurant_auto_study_recall/tuition/expose/dispatch 全开，但巡查轮次没有偷学动作。已知线索：worker.ts:940-943 把 settings 键映射成 run() 的 flags（studyRecall/studyTuition/studyExpose/studyDispatch），auto.ts:118 用 flags 判定 studyEnabled，auto.ts:260-274 才进偷学分支，读不到 snapshot.study 就 skip(\"偷学\", \"没读到偷学状态\")。要查清是 snapshot.study 没取、巡查路径没走 auto.run、还是开关读取层丢了键。复现与根因写清楚再改。"
+      "note": "用户报：设置里 restaurant_auto_study_recall/tuition/expose/dispatch 全开，但巡查轮次没有偷学动作。已知线索：worker.ts:940-943 把 settings 键映射成 run() 的 flags（studyRecall/studyTuition/studyExpose/studyDispatch），auto.ts:118 用 flags 判定 studyEnabled，auto.ts:260-274 才进偷学分支，读不到 snapshot.study 就 skip(\"偷学\", \"没读到偷学状态\")。要查清是 snapshot.study 没取、巡查路径没走 auto.run、还是开关读取层丢了键。复现与根因写清楚再改。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-09",
@@ -323,7 +325,7 @@
       "dependsOn": [
         "F-08"
       ],
-      "note": "用户 12-30 需求：餐厅玩法成长任务是否有「自动分享获得翻倍奖励」。先给结论（有/无、在哪一行），现成范式是雪乡围炉的 snow_wish_auto_share_reward（core/src/types/config.ts:158、core/src/services/snow-wish-auto.ts:12、core/src/core/worker.ts:869 把 settings 映射成 flags.shareReward），照它加一个 restaurant_auto_share_reward 开关（默认关）+ 分享后领双倍奖励的分支。注：core/src/services/share.ts 里没有翻倍逻辑，别照错文件。与 F-08 同属餐厅自动化，串行做避免 auto.ts 撞车。"
+      "note": "用户 12-30 需求：餐厅成长任务是否已有「自动分享→奖励翻倍」。主控初查结论：翻倍机制本身是通用的——core/src/services/task.ts:49-56 claimTaskReward(taskId, doShared) 发 do_shared 字段；task.ts:542-545 自动领取时 useShare = task.shareMultiple > 1，即任务若带 share_multiple>1 就自动按翻倍领。牧场手点路径同口径在 core/src/services/ranch/actions.ts:525。餐厅成长任务 = sceneId 3 / 500001+（task.ts:35-37）。所以真正要查三件事：①自动领取循环有没有扫 sceneId=3；②餐厅成长任务服务端返回的 share_multiple 是否 >1（=1 说明服务端没给餐厅开这个活动）；③是否需要先上报分享再领（ranch/daily-share.ts 那套 ReportShare+ClaimShareReward）。core/src/services/restaurant/share.ts 只有每日分享 share_id=204 固定奖 80041:1，没有翻倍。缺失就补，新增开关默认关。"
     }
   ]
 }

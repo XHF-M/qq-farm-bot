@@ -6,10 +6,10 @@
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| C-01 | 玩法后端 WIP checkpoint：services/core/config 的 22 个未提交文件验证后提交 | 玩法后端 | - | 只 git add 自己 lane 的文件；不许 git add -A |
 | D-01 | 12 条历史失败用例定性：按 5 组给出真 bug / 用例过期 / 环境相关的结论（只读分析，先不改代码） | 质量医生 | C-05 | 产物 docs/dev-board/triage-12.md，每条给归属车道 |
 | F-04 | 概览页面布局优化：对齐 docs/overview-redesign/shots 的效果图 | 面板前端 | C-03 | Dashboard.vue 已重写为 1110 行，新增 utils/dashboard-countdown.ts 单调时钟倒计时槽 + stores/status.ts 的 statusReceivedAtMono；先确认当前改动就是要的效果再对齐 shots。 |
 | F-05 | 面板接口收口：重新提交 11 个 WIP 文件 + researchable flag 透传 + AutomationConfig 补 4 键 + /api/automation 路由级鉴权 | 面板后端 | - | 第1步已提交 f0edb9c0（11 文件，448+/20-）。第2步含路由级 authRequired；碰撞 qa 的 restaurant-queue.test.js:9（假 app post(url,fn) 只接第2参 → 中间件被当 handler，假 ctx 无 tokens/x-admin-token → 401，[writes,revision,calls]=[0,0,0]），已授权面板后端对 core/tests/restaurant-queue.test.js 做一次性临时编辑（补 tokens 集合 + x-admin-token header），单独一条 qa lane 提交，不撤中间件。 |
+| F-08 | 餐厅偷学自动化不生效：4 个偷学开关全开，巡查时不执行偷学动作 | 玩法后端 | C-01 | 用户报：设置里 restaurant_auto_study_recall/tuition/expose/dispatch 全开，但巡查轮次没有偷学动作。已知线索：worker.ts:940-943 把 settings 键映射成 run() 的 flags（studyRecall/studyTuition/studyExpose/studyDispatch），auto.ts:118 用 flags 判定 studyEnabled，auto.ts:260-274 才进偷学分支，读不到 snapshot.study 就 skip("偷学", "没读到偷学状态")。要查清是 snapshot.study 没取、巡查路径没走 auto.run、还是开关读取层丢了键。复现与根因写清楚再改。 |
 
 ## 待办
 
@@ -21,8 +21,7 @@
 | F-06 | 接口错误码统一：handleApiError 返回结构化 code，替代裸字符串 error | 面板后端 | F-05 | 影响全部接口返回体，需先出映射表再改，前端同步解析 |
 | B-01 | purchase-count 口径定性：余额不足一份时购买数量下限是 1 还是 0 | 质量医生 | - | web/tests/purchase-count.test.mjs:76 期望下限 1，web/src/utils/purchase-count.ts 实测返回 0；用例与实现都在 HEAD 未被改动，是既有失败。先定口径（业务上余额不足一份到底给不给买），再决定改用例还是改实现，改实现需面板前端配合。 |
 | F-07 | /restaurant/study 样式优化：「别人在学我」与「我在学」并排一行显示，rest-panel--history 表格改滚动或分页加载 | 面板前端 | F-04 | 用户 12-30 11:2x 需求：偷学页面两个模块并排（建议 grid 两列、窄屏回落单列）；rest-panel--history（web/src/components/restaurant/RestaurantPanel.vue:3454 模板 / :4853 样式）表格列表加滚动容器或分页。等 F-04 收工后开工，避免同一人并行两个 UI 任务。 |
-| F-08 | 餐厅偷学自动化不生效：4 个偷学开关全开，巡查时不执行偷学动作 | 玩法后端 | C-01 | 用户报：设置里 restaurant_auto_study_recall/tuition/expose/dispatch 全开，但巡查轮次没有偷学动作。已知线索：worker.ts:940-943 把 settings 键映射成 run() 的 flags（studyRecall/studyTuition/studyExpose/studyDispatch），auto.ts:118 用 flags 判定 studyEnabled，auto.ts:260-274 才进偷学分支，读不到 snapshot.study 就 skip("偷学", "没读到偷学状态")。要查清是 snapshot.study 没取、巡查路径没走 auto.run、还是开关读取层丢了键。复现与根因写清楚再改。 |
-| F-09 | 餐厅成长任务自动分享翻倍奖励：排查是否已实现，缺失则参照农场/牧场逻辑补齐 | 玩法后端 | F-08 | 用户 12-30 需求：餐厅玩法成长任务是否有「自动分享获得翻倍奖励」。先给结论（有/无、在哪一行），现成范式是雪乡围炉的 snow_wish_auto_share_reward（core/src/types/config.ts:158、core/src/services/snow-wish-auto.ts:12、core/src/core/worker.ts:869 把 settings 映射成 flags.shareReward），照它加一个 restaurant_auto_share_reward 开关（默认关）+ 分享后领双倍奖励的分支。注：core/src/services/share.ts 里没有翻倍逻辑，别照错文件。与 F-08 同属餐厅自动化，串行做避免 auto.ts 撞车。 |
+| F-09 | 餐厅成长任务自动分享翻倍奖励：排查是否已实现，缺失则参照农场/牧场逻辑补齐 | 玩法后端 | F-08 | 用户 12-30 需求：餐厅成长任务是否已有「自动分享→奖励翻倍」。主控初查结论：翻倍机制本身是通用的——core/src/services/task.ts:49-56 claimTaskReward(taskId, doShared) 发 do_shared 字段；task.ts:542-545 自动领取时 useShare = task.shareMultiple > 1，即任务若带 share_multiple>1 就自动按翻倍领。牧场手点路径同口径在 core/src/services/ranch/actions.ts:525。餐厅成长任务 = sceneId 3 / 500001+（task.ts:35-37）。所以真正要查三件事：①自动领取循环有没有扫 sceneId=3；②餐厅成长任务服务端返回的 share_multiple 是否 >1（=1 说明服务端没给餐厅开这个活动）；③是否需要先上报分享再领（ranch/daily-share.ts 那套 ReportShare+ClaimShareReward）。core/src/services/restaurant/share.ts 只有每日分享 share_id=204 固定奖 80041:1，没有翻倍。缺失就补，新增开关默认关。 |
 
 ## 阻塞
 
@@ -34,6 +33,7 @@
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
+| C-01 | 玩法后端 WIP checkpoint：services/core/config 的 22 个未提交文件验证后提交 | 玩法后端 | - | 提交 a1f9c4f9（mahf 11:32:41 落库，内容=玩法后端 lane 27 文件，含我 11:16-11:22 的 4 处 lint 修正）；typecheck ✅；全量 test 876/864/12 与 baseline 12 条完全一致（含 restaurant-queue 582 复跑通过，该条是 panel-api 路由级鉴权 + qa 假 app 的耦合假阳性）；lint 对改动文件 0 新增（余 14 条均为 HEAD 既有） |
 | C-03 | 面板前端 WIP checkpoint：web 的 40 个未提交文件（含 3 个 web/tests）验证后提交，并修掉 4 个 web typecheck 错误 | 面板前端 | - | 提交 23702f6f，681 文件（web/**，含 641 个餐厅贴图），web typecheck 4→0，build 通过，web 测试 131/132（既有失败 purchase-count.test.mjs:76 转 B-01） |
 | C-04 | 通信协议 WIP checkpoint：11 个 proto 同步改动 + 2 个下载脚本验证后提交 | 通信协议 | - | 提交 8f962be7，17 文件 |
 | C-05 | 测试用例 WIP checkpoint：22 个 core/tests 未提交文件验证后提交 | 质量医生 | - | 提交 da3fd226，22 文件；全量 876/864/12 未恶化 |
