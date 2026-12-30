@@ -42,7 +42,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
 
     app.get('/api/diamond', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const diamond = await ctx.provider.getDiamondBalance(id);
@@ -57,13 +57,13 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/automation', authRequired, async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) {
-            return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         }
 
         try {
             const automation = req.body;
             if (!automation || typeof automation !== 'object' || Array.isArray(automation)) {
-                return res.status(400).json({ ok: false, error: '自动化配置格式无效' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '自动化配置格式无效');
             }
             if (!Object.keys(automation).length) return res.json({ ok: true, data: {} });
             // 兼容旧面板的单项和整表提交，沿用统一保存的校验、持久化和单次 Worker 确认，
@@ -84,7 +84,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/fertilizer/buy', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) {
-            return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         }
 
         try {
@@ -101,7 +101,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/fertilizer/check-and-buy', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) {
-            return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         }
 
         try {
@@ -129,7 +129,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 农田详情
     app.get('/api/lands', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getLands(id);
@@ -142,7 +142,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 背包中当前可对自己农场使用的特殊互动道具。
     app.get('/api/farm/interaction-items', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getSelfInteractionItems(id);
@@ -155,7 +155,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 在自己农场按地块编号顺序使用特殊互动道具。
     app.post('/api/farm/interaction-items/use-batch', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.useSelfInteractionItemBatch(id, req.body?.itemId, req.body?.landIds);
@@ -170,7 +170,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // 要么由服务端拒绝后自动清理重试一次（autoRetryAfterClean，默认开）。
     app.post('/api/farm/interaction-items/use-farm', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.useSelfFarmPlacementItem(id, req.body?.itemId, {
@@ -187,7 +187,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // 抓包：农场主清理 = Farming{2: 一块作物地, 5:[item_id]}，回包带点燃奖励（6001 → 经验 1101×30）。
     app.post('/api/farm/interaction-items/clean-farm', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.cleanOwnFarmPlacementItems(id, req.body?.itemId ?? 0);
@@ -201,7 +201,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.get('/api/plant-blacklist', authRequired, (req: Request, res: Response) => {
         try {
             const accountId = getAccId(ctx, req);
-            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing accountId' });
+            if (!accountId) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing accountId');
 
             const list = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
             res.json({ ok: true, data: list });
@@ -213,10 +213,10 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/plant-blacklist', authRequired, (req: Request, res: Response) => {
         try {
             const accountId = getAccId(ctx, req);
-            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing accountId' });
+            if (!accountId) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing accountId');
 
             const seedId = Number((req.body || {}).seedId);
-            if (!seedId) return res.status(400).json({ ok: false, error: 'Missing seedId' });
+            if (!seedId) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'Missing seedId');
 
             const current = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
 
@@ -241,10 +241,10 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.delete('/api/plant-blacklist/:seedId', authRequired, (req: Request, res: Response) => {
         try {
             const accountId = getAccId(ctx, req);
-            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing accountId' });
+            if (!accountId) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing accountId');
 
             const seedId = Number(req.params.seedId);
-            if (!seedId) return res.status(400).json({ ok: false, error: 'Missing seedId' });
+            if (!seedId) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'Missing seedId');
 
             const current = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
             const next = current.filter((id: number) => id !== seedId);
@@ -268,11 +268,11 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/plant-blacklist/batch', authRequired, (req: Request, res: Response) => {
         try {
             const accountId = getAccId(ctx, req);
-            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing accountId' });
+            if (!accountId) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing accountId');
 
             const seedIds = (req.body || {}).seedIds || [];
             if (!Array.isArray(seedIds)) {
-                return res.status(400).json({ ok: false, error: 'seedIds must be an array' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'seedIds must be an array');
             }
 
             const current = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
@@ -297,7 +297,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.delete('/api/plant-blacklist', authRequired, (req: Request, res: Response) => {
         try {
             const accountId = getAccId(ctx, req);
-            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing accountId' });
+            if (!accountId) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing accountId');
 
             if (store.setPlantBlacklist) {
                 store.setPlantBlacklist(accountId, []);
@@ -316,7 +316,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 种子列表
     app.get('/api/seeds', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getSeeds(id);
@@ -329,7 +329,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 背包物品
     app.get('/api/bag', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getBag(id);
@@ -342,11 +342,11 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 使用背包物品
     app.post('/api/bag/use', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const { itemId, count, uid } = req.body;
-            if (!itemId) return res.status(400).json({ ok: false, error: '缺少 itemId' });
+            if (!itemId) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '缺少 itemId');
             const data = await ctx.provider.useItem(id, Number(itemId), Math.max(1, Number(count) || 1), Number(uid) || 0);
             res.json({ ok: true, data });
         } catch (e: any) {
@@ -357,12 +357,12 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 出售背包物品
     app.post('/api/bag/sell', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const { items } = req.body;
             if (!Array.isArray(items) || items.length === 0) {
-                return res.status(400).json({ ok: false, error: '缺少出售物品列表' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '缺少出售物品列表');
             }
             const data = await ctx.provider.sellItems(id, items);
             res.json({ ok: true, data });
@@ -373,7 +373,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/seeds/purchase', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             const data = await ctx.provider.purchaseSeed(id, req.body?.goodsId, req.body?.count);
             res.json({ ok: true, data });
@@ -384,7 +384,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
 
     app.get('/api/illustrated', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getIllustratedSnapshot(id);
@@ -396,7 +396,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
 
     app.get('/api/collections', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             res.json({ ok: true, data: await ctx.provider.getCollectionsSnapshot(id) });
         } catch (e: any) {
@@ -406,7 +406,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/collections/:action', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             res.json({ ok: true, data: await ctx.provider.operateCollections(id, String(req.params.action), req.body) });
         } catch (e: any) {
@@ -421,15 +421,15 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 批量锁定/解锁果实、超变果实和种子。
     app.post('/api/bag/lock', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const { itemUids, locked } = req.body || {};
             if (!Array.isArray(itemUids) || itemUids.length === 0) {
-                return res.status(400).json({ ok: false, error: '缺少物品 UID 列表' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '缺少物品 UID 列表');
             }
             if (typeof locked !== 'boolean') {
-                return res.status(400).json({ ok: false, error: 'locked 必须为布尔值' });
+                return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'locked 必须为布尔值');
             }
             const data = await ctx.provider.setItemsLocked(id, itemUids, locked);
             res.json({ ok: true, data });
@@ -441,7 +441,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 页面打开或用户刷新时查询主人侧待拾取宠物礼包。
     app.get('/api/dog/skill-gifts', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getDogSkillGiftStatus(id);
@@ -454,7 +454,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 用户手动拾取全部待领取的“同气连枝礼包”。
     app.post('/api/dog/skill-gifts/claim', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.claimDogSkillGifts(id);
@@ -467,7 +467,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 获取当前账号的宠物、护主剩余时间和狗粮库存。
     app.get('/api/pets', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getPetInfo(id);
@@ -490,7 +490,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 宠物商店里可用金币 / 金豆豆购买的宠物卡报价与余额。
     app.get('/api/pets/shop', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             res.json({ ok: true, data: await ctx.provider.getPetPurchaseOffers(id) });
         } catch (e: any) {
@@ -501,11 +501,11 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 购买宠物卡（只买卡，不自动激活）。写前由 worker 复核拥有状态、币种、价格与限购。
     app.post('/api/pets/purchase', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             const dogId = Math.max(0, Number(req.body?.dogId) || 0);
             const goodsId = Math.max(0, Number(req.body?.goodsId) || 0);
-            if (!dogId || !goodsId) return res.status(400).json({ ok: false, error: '缺少 dogId 或 goodsId' });
+            if (!dogId || !goodsId) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '缺少 dogId 或 goodsId');
             res.json({ ok: true, data: await ctx.provider.purchasePet(id, dogId, goodsId, req.body?.expectedPrice) });
         } catch (e: any) {
             handleApiError(res, e);
@@ -515,13 +515,13 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 使用狗粮。worker 调用经真实抓包确认的 DogService.AddFood（游戏内狗盆确认行为）。
     app.post('/api/pets/food/use', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const itemId = Number(req.body?.itemId) || 0;
             const count = Math.max(1, Math.trunc(Number(req.body?.count) || 1));
             const uid = Math.max(0, Number(req.body?.uid) || 0);
-            if (!itemId) return res.status(400).json({ ok: false, error: '缺少 itemId' });
+            if (!itemId) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '缺少 itemId');
             const data = await ctx.provider.useDogFood(id, itemId, count, uid);
             res.json({ ok: true, data });
         } catch (e: any) {
@@ -532,10 +532,10 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 激活未获得的宠物（DogService.ActivateDog，消耗背包中的宠物卡）。
     app.post('/api/pets/activate', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             const dogId = Math.max(0, Number(req.body?.dogId) || 0);
-            if (!dogId) return res.status(400).json({ ok: false, error: '缺少 dogId' });
+            if (!dogId) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '缺少 dogId');
             res.json({ ok: true, data: await ctx.provider.activateDog(id, dogId) });
         } catch (e: any) {
             handleApiError(res, e);
@@ -545,10 +545,10 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 上场已获得宠物（DogService.DeployDog）。
     app.post('/api/pets/deploy', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             const dogId = Math.max(0, Number(req.body?.dogId) || 0);
-            if (!dogId) return res.status(400).json({ ok: false, error: '缺少 dogId' });
+            if (!dogId) return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '缺少 dogId');
             res.json({ ok: true, data: await ctx.provider.deployDog(id, dogId) });
         } catch (e: any) {
             handleApiError(res, e);
@@ -558,7 +558,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 收回当前宠物（DogService.WithdrawDog，真实请求体为空）。
     app.post('/api/pets/withdraw', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             res.json({ ok: true, data: await ctx.provider.withdrawDog(id) });
         } catch (e: any) {
@@ -569,7 +569,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 获取宠物页守护记录（DogService.GetProtectLogs，真实点击抓包确认）。
     app.get('/api/pets/protect-logs', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             res.json({ ok: true, data: await ctx.provider.getPetProtectLogs(id) });
         } catch (e: any) {
@@ -580,7 +580,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 获取背包种子列表
     app.get('/api/bag/seeds', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getBagSeeds(id);
@@ -593,7 +593,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 每日礼包状态总览
     app.get('/api/daily-gifts', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.getDailyGifts(id);
@@ -636,7 +636,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 对自己农场的指定地块手动施一次化肥。
     app.post('/api/farm/fertilize', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const data = await ctx.provider.fertilizeOwnLand(id, req.body?.landId, req.body?.fertilizerType);
@@ -648,9 +648,9 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/farm/fertilize-all', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         if (!['normal', 'organic'].includes(req.body?.fertilizerType)) {
-            return res.status(400).json({ ok: false, error: '化肥类型必须是 normal 或 organic' });
+            return sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', '化肥类型必须是 normal 或 organic');
         }
         try {
             // landIds 可选：只给勾选的土地施肥。
@@ -665,7 +665,7 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     // API: 农场一键操作
     app.post('/api/farm/operate', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false });
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
 
         try {
             const { opType, landId } = req.body; // 'harvest', 'clear', 'plant', 'all'; landId 用于单点务农
