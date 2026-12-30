@@ -115,6 +115,27 @@ const STUDY = {
     { dispatchId: 'd1', hostGid: '3001', dishId: '1900402', dishName: '白切鸡', icon: '', learnedSec: '7200', planStudySec: '7200', recallReadyAt: '0', protectionEndAt: '0', expectedProficiency: '40', pendingProficiency: '12', gainedProficiency: '8', tuition: { id: '2', count: '280', name: '金币' }, canRecall: true },
     { dispatchId: 'd2', hostGid: '3002', dishId: '1900408', dishName: '豉汁蒸排骨', icon: '', learnedSec: '4464', planStudySec: '7200', recallReadyAt: String(Math.floor(now / 1000) + 12000), protectionEndAt: '0', expectedProficiency: '40', pendingProficiency: '6', gainedProficiency: '4', tuition: { id: '2', count: '320', name: '金币' }, canRecall: false },
     { dispatchId: 'd3', hostGid: '3003', dishId: '1900411', dishName: '菠萝咕咾肉', icon: '', learnedSec: '2448', planStudySec: '7200', recallReadyAt: String(Math.floor(now / 1000) + 29100), protectionEndAt: '0', expectedProficiency: '32', pendingProficiency: '0', gainedProficiency: '9', tuition: { id: '2', count: '180', name: '金币' }, canRecall: false },
+    // ?history=1 时灌 8 条已结算记录，验「已经学过」段的滚动容器 + 表头吸顶
+    ...(qs.get('history') === '1'
+      ? Array.from({ length: 8 }, (_, i) => ({
+          dispatchId: `h${i + 1}`,
+          hostGid: ['3001', '3002', '3003'][i % 3],
+          dishId: '1900410',
+          dishName: '夫妻肺片',
+          icon: '',
+          learnedSec: '4320',
+          planStudySec: '7200',
+          recallReadyAt: '0',
+          protectionEndAt: '0',
+          expectedProficiency: '30',
+          pendingProficiency: '0',
+          gainedProficiency: String(12 + i),
+          tuition: { id: '2', count: '200', name: '金币' },
+          canRecall: false,
+          state: 2,
+          endReason: 1,
+        }))
+      : []),
   ],
   learners: [
     { dispatchId: 'd4', hostGid: '4001', learnerGid: '4001', learnerName: '阿良私房菜', dishId: '1900402', dishName: '白切鸡', learnedSec: '6624', planStudySec: '7200', exposeThreshold: '80', canExpose: true, pendingProficiency: '14', payableTuition: { id: '2', count: '120', name: '金币' } },
@@ -378,7 +399,8 @@ const router = createRouter({
 })
 
 const app = createApp({
-  render: () => h('div', { class: 'preview-shell' }, [
+  // ?shell=1600 放宽内容列宽，验宽屏两列（.preview-shell 默认 max-width 1180）
+  render: () => h('div', { class: 'preview-shell', style: qs.get('shell') ? `max-width:${Number(qs.get('shell')) || 1180}px` : undefined }, [
     h(RestaurantPanel, { section: section as any }, {
       'overview-log': () => h(RunLogCard, { module: 'restaurant' }),
     }),
@@ -449,6 +471,22 @@ setTimeout(() => {
       modal: qa('.rest-modal'),
       savebar: qa('.rest-savebar'),
       overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      // 偷学页：「别人在学我」「我在学」是否真并在同一行 + 历史段滚动容器是否限高
+      studyCols: (() => {
+        const grid = document.querySelector('.rest-study') as HTMLElement | null
+        if (!grid) return null
+        const panels = Array.from(grid.querySelectorAll(':scope > .rest-panel')) as HTMLElement[]
+        return {
+          cols: getComputedStyle(grid).gridTemplateColumns,
+          tops: panels.map(el => Math.round(el.getBoundingClientRect().top)),
+          widths: panels.map(el => Math.round(el.getBoundingClientRect().width)),
+        }
+      })(),
+      historyBox: (() => {
+        const el = document.querySelector('.rest-table-wrap--scroll') as HTMLElement | null
+        if (!el) return null
+        return { h: Math.round(el.getBoundingClientRect().height), sh: el.scrollHeight, cw: el.clientWidth, sw: el.scrollWidth }
+      })(),
       textBad: /undefined|NaN/.test(document.body.innerText || ''),
     })
   }, 400)

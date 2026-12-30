@@ -3630,7 +3630,7 @@ onMounted(() => { void load() })
                 </div>
                 <span v-if="finishedDispatches.length" class="rs-pill is-line">历史记录</span>
               </div>
-              <div v-if="finishedDispatches.length" class="rest-table-wrap">
+              <div v-if="finishedDispatches.length" class="rest-table-wrap rest-table-wrap--scroll">
                 <table class="rest-table rest-table--history">
                   <thead>
                     <tr>
@@ -5081,11 +5081,47 @@ onMounted(() => { void load() })
 }
 
 /* ---------- 偷学 · 行动带：全页唯一主指标位，无阴影无强调底色 ---------- */
-/* 偷学页四段之间统一 24：页头 / 行动带 / 四段顺序不变，只把节奏拉开 */
+/* 偷学页段间统一 24：页头 / 行动带 / 四段顺序不变，只把节奏拉开。
+   段二「别人在学我」与段三「我在学」同排两列，页头、行动带、派学、历史段占满整行。
+   两列的阈值用 minmax 自己算，不写断点：.rest-table 在 <=1023 才有 620px 的 min-width，
+   所以每列至少要有 620px 才排得下两张表；容器不够宽就自动回落单列（1440 视口下内容区
+   约 1130，两列各 550 会把菜品名列挤成一字一行，实测见图）。 */
 .rest-study {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(620px, 100%), 1fr));
   gap: 24px;
+  align-items: start;
+}
+
+.rest-study > .rest-head,
+.rest-study > .rest-rail,
+.rest-study > .rest-panel--quiet,
+.rest-study > .rest-panel--history {
+  grid-column: 1 / -1;
+}
+
+/* 两列里表格列数不同，列宽各按自身内容分配，别让一张表把另一张挤窄 */
+.rest-study > .rest-panel {
+  min-width: 0;
+}
+
+/* auto 布局会把中文菜名压成一字一行：给首列一个下限，宁让进度条窄一点 */
+.rest-study > .rest-panel .rest-table th:first-child,
+.rest-study > .rest-panel .rest-table td:first-child {
+  min-width: 132px;
+}
+
+.rest-study > .rest-panel .rest-table__name strong {
+  white-space: nowrap;
+}
+
+/* 进度列默认 180px，「92% · 1 小时 50 分 / 2 小时 0 分」会被折成两行；两列布局里给它 210 */
+.rest-study > .rest-panel .rest-table__bar-col {
+  width: 210px;
+}
+
+.rest-study > .rest-panel .rest-table__sub {
+  white-space: nowrap;
 }
 
 /* 派学最轻（只有描边）、历史段最弱（虚线 + 无底），把视觉重量让给「我在学」 */
@@ -6779,6 +6815,19 @@ onMounted(() => { void load() })
   border-radius: 12px;
   background: var(--ui-surface-solid);
   overflow-x: auto;
+}
+
+/* 历史段是只读流水，记录只增不减：限定高度滚动 + 表头吸顶，别把页面越拉越长 */
+.rest-table-wrap--scroll {
+  max-height: 336px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.rest-table-wrap--scroll .rest-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .rest-table {
