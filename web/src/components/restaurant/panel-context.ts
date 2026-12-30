@@ -10,8 +10,10 @@
  */
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type {
+  ActiveTab,
   DishSlot,
   OpenOrder,
+  RecipeRow,
   RestaurantActivityDto,
   RestaurantStudyDto,
   RestaurantTab,
@@ -42,6 +44,29 @@ export interface RestaurantPanelContext {
   runAction: (path: string, body?: Record<string, any>, successText?: string) => Promise<void>
   goSection: (tab: RestaurantTab) => void
   openBusinessTasks: () => void
+  // ---- 营业分区 ----
+  activeTab: ComputedRef<ActiveTab>
+  AUTO_REFRESH_MS: number
+  isOnline: ComputedRef<boolean>
+  dishSlots: ComputedRef<DishSlot[]>
+  claimableWage: ComputedRef<number>
+  todoCount: ComputedRef<number>
+  lastRefreshText: ComputedRef<string>
+  silentRefreshing: Ref<boolean>
+  confirmRestockAll: Ref<boolean>
+  replaceSlot: Ref<DishSlot | null>
+  /** 候选菜带 isCurrentCuisine 标记（父组件在 computed 里补的字段）。 */
+  replaceCandidates: ComputedRef<Array<RecipeRow & { isCurrentCuisine: boolean }>>
+  replaceLoading: Ref<boolean>
+  replaceError: Ref<string>
+  replaceBusyDishId: Ref<string>
+  openReplaceDish: (slot: DishSlot) => Promise<void>
+  closeReplaceDish: () => void
+  submitReplaceDish: (recipe: RecipeRow) => Promise<void>
+  refreshOverviewSilently: () => Promise<void>
+  current: (id: string, version: number) => boolean
+  slotIsEmpty: (slot: DishSlot) => boolean
+  slotNeedsRestock: (slot: DishSlot) => boolean
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string
