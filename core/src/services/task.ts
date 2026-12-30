@@ -46,7 +46,37 @@ async function getTaskInfo(globalSceneId: number = 0): Promise<any> {
     return types.TaskInfoReply.decode(replyBody);
 }
 
+/**
+ * 任务分享（share_id=201）：`share_multiple > 1` 的成长任务要先上报一次分享再 claim，
+ * 否则 do_shared=true 拿不到翻倍。
+ *
+ * 真机顺序（tools/capture-20261230/README.md §①，帧 #513 → #521）：
+ *   ReportShare{share_id:201, params:["500074"], doc_id:3003}
+ *   → ClaimTaskReward{id:500074, do_shared:true} → 实发恰为 TaskInfo.rewards 的 2 倍。
+ * `params` 里的任务 ID 是服务端认「哪条任务的分享」的依据（F-29）。
+ *
+ * 分享失败不阻断领奖：仍按调用方给的 do_shared 去 claim，最差只拿 1 倍，
+ * 不能因为一次上报失败把本来能领的奖励卡住。
+ */
+const TASK_SHARE_ID: number = 201;
+const TASK_SHARE_DOC_ID: number = 3003;
+async function reportTaskShare(taskId: number): Promise<boolean> {
+    try {
+        const body: Uint8Array = types.ReportShareRequest.encode(types.ReportShareRequest.create({
+            share_id: TASK_SHARE_ID,
+            params: [toLong(taskId)],
+            doc_id: TASK_SHARE_DOC_ID,
+        })).finish();
+        await sendMsgAsync('gamepb.sharepb.ShareService', 'ReportShare', body);
+        return true;
+    } catch (error: any) {
+        logWarn('任务分享上报失败，按未分享领取', { taskId, error: String(error?.message || error) });
+        return false;
+    }
+}
+
 async function claimTaskReward(taskId: number, doShared: boolean = false): Promise<any> {
+    if (doShared) await reportTaskShare(taskId);
     const body: Uint8Array = types.ClaimTaskRewardRequest.encode(types.ClaimTaskRewardRequest.create({
         id: toLong(taskId),
         do_shared: doShared,
