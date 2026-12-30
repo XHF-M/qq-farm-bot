@@ -158,6 +158,9 @@ function toApiError(err: any): { status: number, body: any } {
     };
     if (upstreamCode !== undefined) body.upstreamCode = upstreamCode;
     if (isRetryableCode(code)) body.retryable = true;
+    // 旧实现协议错时额外带一份 errorMessage（原网关原文案）。已无前端读取，但属于既有
+    // 线上字段，先保留到第 3 步一并评估，避免外部脚本按老结构解析时突然缺失。
+    if (protocolMessage) body.errorMessage = protocolMessage;
     return { status: SOFT_CODES.has(code) ? 200 : 500, body };
 }
 
