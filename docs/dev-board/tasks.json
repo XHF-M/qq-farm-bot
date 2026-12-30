@@ -367,12 +367,13 @@
       "scope": [
         "web/src/components/restaurant/RestaurantPanel.vue"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "面板前端",
       "dependsOn": [
         "F-10"
       ],
-      "note": "后端 F-10 修好字段映射后前端改两处：1) web/src/components/restaurant/RestaurantPanel.vue:3930 `candidate.tierName || `档位 ${candidate.job}`` 回退到岗位号是错的（显示「档位 0」），应回退 tierId 或「未知档位」；2) :3927 `:key=\"candidate.staffId\"` 在 staffId 为空时会重复，键改用 cfgId+gid。雇佣代价展示随 F-10 的 hireCost 契约走，若代价从 {itemId,count} 变为 wage 口径同步改 :3931。"
+      "note": "后端 F-10 修好字段映射后前端改两处：1) web/src/components/restaurant/RestaurantPanel.vue:3930 `candidate.tierName || `档位 ${candidate.job}`` 回退到岗位号是错的（显示「档位 0」），应回退 tierId 或「未知档位」；2) :3927 `:key=\"candidate.staffId\"` 在 staffId 为空时会重复，键改用 cfgId+gid。雇佣代价展示随 F-10 的 hireCost 契约走，若代价从 {itemId,count} 变为 wage 口径同步改 :3931。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-12",
@@ -432,13 +433,14 @@
         "web/src/stores/setting.ts",
         "web/src/components/restaurant/RestaurantPanel.vue"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "面板前端",
       "dependsOn": [
         "F-12"
       ],
-      "note": "依赖已解除：键名 restaurant_restock_threshold_percent、范围 0-99、服务端夹值就位。要改 web/src/components/settings/RestaurantAutomationCard.vue 与 RestaurantPanel.vue:1099-1131 的 clamp。",
-      "startedAt": "2026-12-30"
+      "note": "commit 77b12cef：阈值键类型 + 设置卡独立分组 + 自动化页「补货与节奏」阈值行；clampRestockThreshold 缺键按 0；前端只做整数输入约束，判定语义交给后端 isRestockNeeded，另加 slotFillPercent/slotRestockDue 预览「这一轮会补几个」。web typecheck 0 / test 132-132 / build 通过。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "D-02",
