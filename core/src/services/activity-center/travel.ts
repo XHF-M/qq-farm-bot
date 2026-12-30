@@ -1173,6 +1173,27 @@ function createTravelService(deps: any) {
         return { foodId, toyId, dogId, foodCount, toyCount };
     }
 
+    /**
+     * 旧调用方没带行程序号时，现读一次收到的邀请，按 uid + 邀请码把 state（邀请方行程序号）取回来。
+     * 读不到一律返回 null —— 绝不猜 1：猜错会被服务端回 1049018「当前邀请已失效」，
+     * 而下面的 catch 又会把这封其实有效的邀请记进 expiredInvites，界面上它就此消失。
+     */
+    async function resolveCompanionTripNumber(uid: string, inviteCode: string): Promise<number | null> {
+        try {
+            const reply: any = await requestInviteList('ListReceivedInvites', 'TravelListReceivedInvitesReply');
+            for (const row of reply?.invites || []) {
+                const dto = receivedDto(row);
+                if (dto.uid !== uid) continue;
+                if (inviteCode && dto.inviteCode && dto.inviteCode !== inviteCode) continue;
+                const tripNumber = Number(dto.state);
+                if (Number.isSafeInteger(tripNumber) && tripNumber >= 1) return tripNumber;
+            }
+        } catch {
+            // 网关限流/接口失败都当「取不到」，由调用方按缺参数拒绝，不退回默认值。
+        }
+        return null;
+    }
+
     async function placeItem(input: any) {
         // 守护中的狗不能出游：界面会先调 WithdrawDog 收回（DogService），
         // 这里不再额外读一次 DogInfo，避免每次出发多一发 RPC。
@@ -1187,9 +1208,22 @@ function createTravelService(deps: any) {
             fail('同游好友 uid 无效', 'TRAVEL_INPUT_INVALID');
         if (companionUid && !inviteCode)
             fail('同游出发缺少邀请码', 'TRAVEL_INPUT_INVALID');
-        // 同游行程序号（field 5）：按 companionTripNumber 透传，默认 1（兼容旧调用方/首趟邀请）；单人恒 0。
-        const rawTripNumber = input?.companionTripNumber ?? input?.companionFlag ?? 1;
-        const companionTripNumber = companionUid ? Number(rawTripNumber) : 0;
+        // 同游行程序号（field 5）：必须来自邀请里的 state，单人恒 0。
+        // 没带就现读一次邀请列表补上（兼容旧调用方）；补不到直接拒绝，不再默认发 1 ——
+        // 默认 1 只对第 1 趟行程的邀请碰巧成立，其它行程会被回 1049018，并把这封有效邀请误记成过期。
+        const rawTripNumber = input?.companionTripNumber ?? input?.companionFlag;
+        const hasTripNumberInput = rawTripNumber != null && String(rawTripNumber).trim() !== '';
+        let companionTripNumber = 0;
+        if (companionUid) {
+            if (hasTripNumberInput) {
+                companionTripNumber = Number(rawTripNumber);
+            } else {
+                const derived = await resolveCompanionTripNumber(companionUid, inviteCode);
+                if (derived == null)
+                    fail('同游出发缺少行程序号，请从邀请列表重新选择该邀请', 'TRAVEL_INPUT_INVALID');
+                companionTripNumber = derived;
+            }
+        }
         if (companionUid && (!Number.isSafeInteger(companionTripNumber) || companionTripNumber < 1))
             fail('同游行程序号无效，请重新选择邀请', 'TRAVEL_INPUT_INVALID');
         const picking = normalizePlaceInput(input, Boolean(companionUid));

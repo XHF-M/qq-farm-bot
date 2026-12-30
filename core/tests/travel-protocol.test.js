@@ -372,7 +372,11 @@ const coop = fixture.coop;
 
 test('同游出发（被邀请方）：PlaceItem 只带狗 + 邀请人 uid / 行程序号 / 邀请码，不带食物与玩具', async () => {
     const types = await loadTypes();
-    const { service, sent } = buildHarness(types, { PlaceItem: coop.replies.PlaceItem });
+    // 调用方没带 companionTripNumber 时，服务层会现读一次收到的邀请把 state 补上（fixture state=1）。
+    const { service, sent } = buildHarness(types, {
+        ListReceivedInvites: coop.replies.ListReceivedInvites,
+        PlaceItem: coop.replies.PlaceItem,
+    });
     // 新规则：被邀请方同游不用选食物和玩具，行囊由邀请方提供；即使调用方传了也不发。
     const trip = await service.placeTravelItem(undefined, {
         dogId: '90031',
@@ -383,13 +387,55 @@ test('同游出发（被邀请方）：PlaceItem 只带狗 + 邀请人 uid / 行
     const decoded = types.TravelPlaceItemRequest.toObject(types.TravelPlaceItemRequest.decode(call.body), { longs: String });
     assert.equal(String(decoded.dog_id), '90031', '只带出游狗');
     assert.equal(String(decoded.companion_uid), '1220537209', 'field 4 = 邀请人 uid');
-    assert.equal(String(decoded.companion_flag), '1', 'field 5 = 邀请里的 state（默认 1 兼容首趟邀请）');
+    assert.equal(String(decoded.companion_flag), '1', 'field 5 = 邀请里的 state（没带时按邀请列表回填，fixture state=1）');
     assert.equal(decoded.invite_code, '9c5cdb1e-3f0c-483b-8b7a-035e1e84c03b', 'field 6 = 邀请码');
+    assert.equal(sent.filter(entry => entry.method === 'ListReceivedInvites').length, 1, '缺行程序号时补读一次邀请列表');
     assert.equal(decoded.food, undefined, '被邀请方不带 food 子消息');
     assert.equal(decoded.toy, undefined, '被邀请方不带 toy 子消息');
     assert.ok(call.body.length < 68, '报文比旧抓包 68B 更短（旧抓包是邀请方/旧协议带行囊的样本）');
     assert.equal(trip.status, 1);
     assert.equal(trip.companionConfirmed, true, '回包 companions 里出现邀请人 uid 才算确认同行');
+});
+
+test('同游出发没带行程序号时按邀请列表回填 state（不是固定 1），回填到 106 就发 106', async () => {
+    const types = await loadTypes();
+    const Reply = types.TravelListReceivedInvitesReply;
+    const { service, sent } = buildHarness(types, {
+        ListReceivedInvites: Reply.encode(Reply.fromObject({
+            invites: [{
+                state: 106, uid: '1220537209', nickname: '沐月', duration_sec: 11952, duration_min: 240,
+                invite_code: '9c5cdb1e-3f0c-483b-8b7a-035e1e84c03b',
+            }],
+        })).finish().toString('hex'),
+        PlaceItem: coop.replies.PlaceItem,
+    });
+    await service.placeTravelItem(undefined, {
+        dogId: '90031',
+        companionUid: '1220537209',
+        inviteCode: '9c5cdb1e-3f0c-483b-8b7a-035e1e84c03b',
+    });
+    const call = sent.find(entry => entry.method === 'PlaceItem');
+    const decoded = types.TravelPlaceItemRequest.toObject(types.TravelPlaceItemRequest.decode(call.body), { longs: String });
+    assert.equal(String(decoded.companion_flag), '106', 'field 5 回填邀请里的 state=106，不退回 1');
+});
+
+test('同游出发没带行程序号且邀请列表里找不到这封邀请：拒绝且不发 PlaceItem（不再默认发 1）', async () => {
+    const types = await loadTypes();
+    // 邀请列表里只有别人：uid + 邀请码对不上，服务层必须拒绝而不是猜 1 ——
+    // 猜 1 会被回 1049018，并把这封其实有效的邀请误记成过期。
+    const { service, sent } = buildHarness(types, {
+        ListReceivedInvites: coop.replies.ListReceivedInvites,
+        PlaceItem: coop.replies.PlaceItem,
+    });
+    await assert.rejects(
+        () => service.placeTravelItem(undefined, {
+            dogId: '90031',
+            companionUid: '1000000001',
+            inviteCode: 'unknown-code',
+        }),
+        (error) => error.code === 'TRAVEL_INPUT_INVALID' && /缺少行程序号/.test(error.message),
+    );
+    assert.equal(sent.filter(entry => entry.method === 'PlaceItem').length, 0, '拒绝时不发出发请求');
 });
 
 test('同游出发缺少邀请码时直接拒绝，不发请求', async () => {
@@ -423,7 +469,8 @@ test('单人出发不带 companionConfirmed；同游回包 companions 不含邀�
     })).finish();
     const other = buildHarness(types, { PlaceItem: replyBody.toString('hex') });
     const trip = await other.service.placeTravelItem(undefined, {
-        dogId: '90031', companionUid: '1220537209', inviteCode: 'code-x',
+        // 行程序号显式给出：本条只验「回包 companions 不含邀请人」的判定，不验邀请列表回填。
+        dogId: '90031', companionUid: '1220537209', inviteCode: 'code-x', companionTripNumber: 1,
     });
     assert.equal(trip.companionConfirmed, false, '回包没有邀请人 uid 就不能当确认同行');
 });
