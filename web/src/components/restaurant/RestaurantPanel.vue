@@ -39,6 +39,9 @@ import AutoPartition from './partitions/AutoPartition.vue'
 import { RESTAURANT_PANEL_KEY } from './panel-context'
 import { DECOR_GIFT_GIDS_MAX, decorGiftGidsText, isDecorGiftGidsEqual, normalizeDecorGiftGids } from '@/utils/restaurant-gift-gids.mjs'
 import {
+  defaultHireHours,
+  HIRE_HOURS_OPTIONS,
+  hireCostForHours,
   isHireRolesEqual,
   normalizeHireHours,
   normalizeHireLimit,
@@ -2144,6 +2147,22 @@ function clearRecipeRedDot() {
 const hireTarget = ref<RestaurantStaffDto['candidates'][number] | null>(null)
 /** 雇用确认弹窗里选的岗位：候选自带 working_job（1..3）时沿用；好友候选 job=0（未定）时在这里选，默认服务员 2。 */
 const hireJob = ref(2)
+/** 雇用确认弹窗里选的时长（F-61）：6 / 12 / 24 小时，下单时作为 hours 传给后端换算档位。 */
+const hireDurationHours = ref<number>(6)
+function setHireDuration(hours: number) {
+  if (HIRE_HOURS_OPTIONS.includes(hours))
+    hireDurationHours.value = hours
+}
+/** 当前时长档的雇佣代价：优先读候选 hireCosts 里对应那一档，找不到返回 null（界面显示「—」）。 */
+function hireCostFor(candidate: RestaurantStaffDto['candidates'][number] | null | undefined) {
+  return hireCostForHours(candidate, hireDurationHours.value)
+}
+/** 当前选中时长对应的档位名：服务端没给这一档报价时直接写「N 小时」，别回落到候选主档（会看错）。 */
+function hireTierLabelFor(candidate: RestaurantStaffDto['candidates'][number] | null | undefined) {
+  const hours = normalizeHireHours(hireDurationHours.value)
+  const tier = (candidate?.hireCosts || []).find(row => Math.round(Number(row.hireSec || 0) / 3600) === hours)
+  return tier?.tierName || `${hours} 小时`
+}
 
 /** 美食金币的道具 id（后端 COIN_ITEM_ID，core/src/services/restaurant/index.ts:45）。 */
 const COIN_ITEM_ID = '1034'
@@ -2254,6 +2273,8 @@ function hireCostText(cost: { itemId: string, count: string } | null | undefined
 function openHire(candidate: RestaurantStaffDto['candidates'][number]) {
   if (busy.value || !candidate || !canHireCandidate(candidate)) return
   hireJob.value = [1, 2, 3].includes(Number(candidate.job)) ? Number(candidate.job) : 2
+  // 默认沿用候选主档对应的时长（6/12/24），认不出就 6 小时（F-61）
+  hireDurationHours.value = defaultHireHours(candidate)
   hireTarget.value = candidate
 }
 function confirmHire() {
@@ -2261,7 +2282,9 @@ function confirmHire() {
   hireTarget.value = null
   if (!target || !canHireCandidate(target)) return
   const payload: Record<string, any> = {
-    tierId: Number(target.tierId || 1),
+    // F-61：下单只传时长（6/12/24），由后端 staffTierIdByHours 换算档位；
+    // 同时传 tierId 时后端还会校验「时长与档位一致」，这里不传更省事。
+    hours: normalizeHireHours(hireDurationHours.value),
     // 后端 hireStaff 限 job ∈ 1..3（core/src/services/restaurant/actions.ts:223），
     // 服务端 working_job 给 0（未定）时按服务员发，与后端缺省一致。
     job: Number(hireJob.value || 2),
@@ -2546,6 +2569,10 @@ provide(RESTAURANT_PANEL_KEY, {
   staffVacancyText,
   hireTarget,
   hireJob,
+  hireDurationHours,
+  setHireDuration,
+  hireCostFor,
+  hireTierLabelFor,
   openHire,
   confirmHire,
   candidateJobLabel,

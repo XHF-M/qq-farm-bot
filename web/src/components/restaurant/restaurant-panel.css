@@ -957,6 +957,8 @@
   inset: 0;
   z-index: 60;
   display: grid;
+  /* 单列 1fr：auto 轨道会被 440px 的弹窗撑宽，导致移动端弹窗右侧（含确认按钮）跑出屏幕 */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 24px;
   background: rgba(30, 42, 35, 0.36);}.rest-modal__panel {display: flex;

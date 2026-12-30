@@ -5,9 +5,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  defaultHireHours,
   HIRE_HOURS_OPTIONS,
   HIRE_LIMIT_MAX,
   HIRE_ROLE_OPTIONS,
+  hireCostForHours,
   isHireRolesEqual,
   normalizeHireHours,
   normalizeHireLimit,
@@ -56,4 +58,37 @@ test('岗位等价判定：归一化后比较，顺序/重复不影响', () => {
   assert.equal(isHireRolesEqual([1, 2], [1, 2, 3]), false)
   assert.equal(isHireRolesEqual([], [1, 2, 3]), true, '空归一化成默认三岗')
   assert.equal(isHireRolesEqual(undefined, [1, 2, 3]), true)
+})
+
+// ---- F-61：手动雇用按时长下单 ----
+
+const threeTierCandidate = {
+  hireSec: 21600,
+  hireCost: { itemId: '1034', count: '1200' },
+  hireCosts: [
+    { tierId: 1, tierName: '6 小时', hireSec: 21600, itemId: '1034', count: '1200' },
+    { tierId: 2, tierName: '12 小时', hireSec: 43200, itemId: '1034', count: '2200' },
+    { tierId: 3, tierName: '24 小时', hireSec: 86400, itemId: '1034', count: '4000' },
+  ],
+}
+
+test('雇用代价：按选中的时长档取对应报价', () => {
+  assert.deepEqual(hireCostForHours(threeTierCandidate, 6), { itemId: '1034', count: '1200' })
+  assert.deepEqual(hireCostForHours(threeTierCandidate, 12), { itemId: '1034', count: '2200' })
+  assert.deepEqual(hireCostForHours(threeTierCandidate, 24), { itemId: '1034', count: '4000' })
+})
+
+test('雇用代价：非法时长回落 6 小时，缺这一档返回 null', () => {
+  assert.deepEqual(hireCostForHours(threeTierCandidate, 7), { itemId: '1034', count: '1200' })
+  const onlySix = { hireSec: 21600, hireCost: { itemId: '1034', count: '1200' }, hireCosts: [] }
+  assert.deepEqual(hireCostForHours(onlySix, 6), { itemId: '1034', count: '1200' }, '只有主档时命中主档用 hireCost')
+  assert.equal(hireCostForHours(onlySix, 24), null)
+  assert.equal(hireCostForHours(null, 12), null)
+})
+
+test('默认时长：按候选主档换算，认不出回落 6', () => {
+  assert.equal(defaultHireHours({ hireSec: 43200 }), 12)
+  assert.equal(defaultHireHours({ hireSec: 86400 }), 24)
+  assert.equal(defaultHireHours({ hireSec: 7200 }), 6)
+  assert.equal(defaultHireHours(null), 6)
 })

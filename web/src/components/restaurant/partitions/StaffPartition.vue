@@ -5,8 +5,8 @@
  * 纯搬移：模板一字未改，状态与动作全部来自父组件 provide 的 RestaurantPanelContext。
  */
 import { inject } from 'vue'
+import { HIRE_HOURS_OPTIONS, HIRE_ROLE_LABELS, HIRE_ROLE_OPTIONS } from '@/utils/restaurant-hire.mjs'
 import { RESTAURANT_PANEL_KEY } from '../panel-context'
-import { HIRE_ROLE_LABELS, HIRE_ROLE_OPTIONS } from '@/utils/restaurant-hire.mjs'
 
 const {
   avatarOk,
@@ -19,8 +19,11 @@ const {
   candidateTierLabel,
   confirmHire,
   endAtText,
+  hireCostFor,
   hireCostText,
+  hireTierLabelFor,
   hireCandidateHint,
+  hireDurationHours,
   hireJob,
   hireTarget,
   initialOf,
@@ -31,6 +34,7 @@ const {
   staffVacancyText,
   tabLoading,
   markAvatarBroken,
+  setHireDuration,
 } = inject(RESTAURANT_PANEL_KEY)!
 </script>
 
@@ -208,14 +212,33 @@ const {
             <div v-if="candidateBuffsText(hireTarget)" class="rest-modal__row">
               <span>特长</span><b>{{ candidateBuffsText(hireTarget) }}</b>
             </div>
-            <div class="rest-modal__row"><span>档位</span><b>{{ candidateTierLabel(hireTarget) }}</b></div>
-            <div class="rest-modal__row"><span>雇佣代价</span><b>{{ hireCostText(hireTarget.hireCost) }}</b></div>
+            <div class="rest-modal__row">
+              <span>雇佣时长</span>
+              <span class="rest-stepper">
+                <button
+                  v-for="hours in HIRE_HOURS_OPTIONS"
+                  :key="hours"
+                  type="button"
+                  class="btn btn--sm"
+                  :class="{ 'btn--primary': hireDurationHours === hours }"
+                  :aria-pressed="hireDurationHours === hours"
+                  @click="setHireDuration(hours)"
+                >
+                  {{ hours }} 小时
+                </button>
+              </span>
+            </div>
+            <div class="rest-modal__row"><span>档位</span><b>{{ hireTierLabelFor(hireTarget) }}</b></div>
+            <div class="rest-modal__row">
+              <span>雇佣代价</span>
+              <b>{{ hireCostFor(hireTarget) ? hireCostText(hireCostFor(hireTarget)) : '—' }}</b>
+            </div>
             <div v-if="(hireTarget.hireCosts?.length || 0) > 1" class="rest-modal__row">
-              <span>可选档位</span>
-              <b>{{ hireTarget.hireCosts!.map(tier => `${tier.tierName || `档位 ${tier.tierId}`} ${hireCostText({ itemId: tier.itemId, count: tier.count })}`).join(' · ') }}</b>
+              <span>各档报价</span>
+              <b>{{ hireTarget.hireCosts!.map(tier => `${Math.round(Number(tier.hireSec || 0) / 3600) || tier.tierName || `档位 ${tier.tierId}`} 小时 ${hireCostText({ itemId: tier.itemId, count: tier.count })}`).join(' · ') }}</b>
             </div>
             <p class="rest-modal__note">
-              雇用会按服务端结果扣费并占用在岗名额{{ (hireTarget.hireCosts?.length || 0) > 1 ? '；这里按最短档下单，要换长档请在游戏内雇' : '' }}。
+              雇用会按所选时长的档位扣费并占用在岗名额，下单后以服务端回包为准。
               <template v-if="Number(hireTarget.source) === 2">好友雇佣（source=2）按 gid 认人、无需员工编号。</template>
             </p>
           </div>

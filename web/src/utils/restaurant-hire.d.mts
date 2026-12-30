@@ -25,3 +25,16 @@ export function normalizeHireLimit(value: unknown): number
 
 /** 两份岗位列表归一化后是否等价。 */
 export function isHireRolesEqual(draft: unknown, saved: unknown): boolean
+
+/** 候选在某个时长档（6/12/24 小时）下的雇佣代价；没有这一档返回 null。 */
+export function hireCostForHours(
+  candidate: {
+    hireCost?: { itemId?: string, count?: string } | null
+    hireCosts?: Array<{ hireSec?: number, itemId?: string, count?: string }>
+    hireSec?: number
+  } | null | undefined,
+  hours: unknown,
+): { itemId: string, count: string } | null
+
+/** 雇用弹窗默认时长：按候选主档的 6/12/24 小时，认不出回落 6。 */
+export function defaultHireHours(candidate: { hireSec?: number } | null | undefined): number

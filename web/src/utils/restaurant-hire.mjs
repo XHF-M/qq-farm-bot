@@ -74,3 +74,35 @@ export function isHireRolesEqual(draft, saved) {
   const right = normalizeHireRoles(saved)
   return left.length === right.length && left.every((role, index) => role === right[index])
 }
+
+/**
+ * 候选在某个时长档（小时）下的雇佣代价（F-61）。
+ * 数据源是候选的 hireCosts（服务端 HireCostPreview 三档都下发）；找不到这一档返回 null。
+ * @param {{ hireCosts?: Array<{ hireSec?: number, itemId?: string, count?: string }>, hireCost?: { itemId?: string, count?: string } | null, hireSec?: number } | null | undefined} candidate
+ * @param {unknown} hours
+ * @returns {{ itemId: string, count: string } | null}
+ */
+export function hireCostForHours(candidate, hours) {
+  const hour = normalizeHireHours(hours)
+  const tiers = Array.isArray(candidate?.hireCosts) ? candidate.hireCosts : []
+  const matched = tiers.find(tier => Math.round(Number(tier?.hireSec || 0) / 3600) === hour)
+  if (matched && matched.itemId)
+    return { itemId: String(matched.itemId), count: String(matched.count ?? '') }
+  // 只带一档（老回包 / 只有主档）时，命中主档就按 hireCost 显示
+  const primaryHours = Math.round(Number(candidate?.hireSec || 0) / 3600)
+  if (primaryHours === hour && candidate?.hireCost?.itemId)
+    return { itemId: String(candidate.hireCost.itemId), count: String(candidate.hireCost.count ?? '') }
+  return null
+}
+
+/**
+ * 打开雇用弹窗时默认选的时长：优先用候选主档对应的 6/12/24，认不出就回落 6 小时。
+ * @param {{ hireSec?: number, tierId?: number } | null | undefined} candidate
+ * @returns {number}
+ */
+export function defaultHireHours(candidate) {
+  const fromSec = Math.round(Number(candidate?.hireSec || 0) / 3600)
+  if (HIRE_HOURS_OPTIONS.includes(fromSec))
+    return fromSec
+  return HIRE_HOURS_DEFAULT
+}

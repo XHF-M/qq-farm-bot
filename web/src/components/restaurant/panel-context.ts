@@ -165,6 +165,13 @@ export interface RestaurantPanelContext {
   hireTarget: Ref<RestaurantStaffDto['candidates'][number] | null>
   /** 雇用确认弹窗里选的岗位（1=厨师 2=服务员 3=保安）；候选 job=0（未定）时由用户选，默认 2。 */
   hireJob: Ref<number>
+  /** 雇用确认弹窗里选的时长（6/12/24 小时，F-61）。 */
+  hireDurationHours: Ref<number>
+  setHireDuration: (hours: number) => void
+  /** 当前时长档对应的雇佣代价；该档没有报价时返回 null。 */
+  hireCostFor: (candidate: RestaurantStaffDto['candidates'][number] | null | undefined) => { itemId: string, count: string } | null
+  /** 当前选中时长对应的档位文案（没有这一档报价时是「N 小时」）。 */
+  hireTierLabelFor: (candidate: RestaurantStaffDto['candidates'][number] | null | undefined) => string
   openHire: (candidate: RestaurantStaffDto['candidates'][number]) => void
   confirmHire: () => void
   candidateJobLabel: (candidate: RestaurantStaffDto['candidates'][number]) => string
