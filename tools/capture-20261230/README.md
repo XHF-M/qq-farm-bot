@@ -270,6 +270,43 @@ protobufjs 只会保留**最后一条**（`CBwSAA==` 只是 4 字节），把另
 
 ---
 
+## ⑦ F-24 送花：`CheckIntimacyWeeklyLimit` 只读探针（需要用户在真机账号上跑）
+
+**要回答的问题**：`core/src/services/restaurant/auto-social.ts` 的 `runGiftDecor` 送花前先查周亲密度余量。
+如果这发查询对**普通好友**（非密友）直接报错，那「查不到就跳过」会把普通好友全挡住。本抓包里
+`CheckIntimacyWeeklyLimit` 没有样本（会话内没触发过），必须真机复现。
+
+**脚本**：`tools/probe-intimacy-weekly.mjs`（只发 `gamepb.closefriendpb.CloseFriendService.CheckIntimacyWeeklyLimit`
+一个查询 RPC；不发 `Use`、不进场景、不写文件）。
+
+```bash
+export PATH="/c/Users/Administrator/AppData/Local/nvm/v22.19.0:$PATH"
+cd /e/code/me/qq-farm-bot
+pnpm -C core build:ts    # 只在 core/dist 过期时需要
+node tools/probe-intimacy-weekly.mjs <普通好友gid> <密友gid> [--item 6021] [--account 1]
+```
+
+**用户侧准备**：面板里得有一个登录中的账号（脚本复用其存的 code，过期就先重登）；一个普通好友 gid
++ 一个密友 gid；跑前把面板里同一账号停掉（同一 code 不能开两条连接，也别跟自动巡查抢配额）。
+
+**每个 gid 打印什么**：是否报错 / 错误码 / 错误文案；`remaining`（本周剩余可获额度，上限 500）、
+`limit`、已获额度 = `limit - remaining`；`period_start` / `period_end`（周期起止）；
+`flag`；`uid`；回包原始 hex。
+
+**什么算通过 / 结论怎么读**：
+
+| 观察结果 | 结论 |
+| --- | --- |
+| 普通好友和密友都返回 `remaining/limit`，都不报错 | 「查不到就跳过」不会挡普通好友，现状可直接用 |
+| 密友正常、普通好友报错（记下 code 与文案） | 「查不到就跳过」会把普通好友全静默跳过 → F-24 必须放宽成「查不到也照送，由 `Use` 回包裁决」 |
+| 两者都报错 | 更可能是 code 失效 / `--item` 不对 / 账号当日状态问题，先核参数再下结论 |
+
+请求编码自检（离线可做，不连服务器）：`{gid:1224669173, item_id:6011}` 应编码成
+`08f5effbc70410fb2e`，与本抓包里那一发 `CheckIntimacyWeeklyLimit` 的明文一致；
+6021/6022/6023（大麦/满堂红/彩蝶迎宾）分别是 `…10852f` / `…10862f` / `…10872f`。
+
+---
+
 ## 附：本次未能取证的项（避免误引）
 
 | 项 | 原因 |
