@@ -477,9 +477,7 @@
       ],
       "status": "todo",
       "owner": "玩法后端",
-      "dependsOn": [
-        "F-30"
-      ],
+      "dependsOn": [],
       "note": "用户 15:16 拍板：做。原 F-01 发现：core/src/services/restaurant/share.ts 只有手动入口（share_id=204，固定奖 80041:1 餐厅外卖×1），无自动化开关；牧场侧有每日自动分享流程可参照。【F-27 真机证据，tools/capture-20261230/README.md §⑥】客户端发的是 ReportShare{share_id:204, doc_id:3005}，而我们 core/src/services/restaurant/share.ts:20 的 DEFAULT_DOC_ID=3001（3001–3007 同在 ShareDoc 文案批次里，服务端是否认 doc_id 未知，先改 3005 再实机打一次）；204 的回包是全量 share_infos 快照（204/1/102/28 四条），不是本 share_id 的增量——解析依赖 F-30 把 sharepb 的 ReportShareReply 改成 map<int64,ShareInfo> share_infos=1。做：新增餐厅每日分享自动化开关（参照牧场每日自动分享流程与命名），doc_id 改 3005，share.ts 消费侧按 F-30 后的字段结构改（不再用 field_1/field_4），失败不阻断其他自动化步骤并记日志；加开关配置项到 core/src/config/restaurant-automation.ts（core/src/types/config.ts 属 panel-api，跨车道只加字段）。",
       "startedAt": "2026-12-30"
     },
@@ -709,7 +707,7 @@
       "type": "bug",
       "lane": "proto-net",
       "owner": "通信协议",
-      "status": "todo",
+      "status": "done",
       "title": "sharepb.proto 的 ReportShare 定义错：请求缺 params/channel，回包 map<int64,ShareInfo> 误写 bytes result=1",
       "scope": [
         "core/src/proto/sharepb.proto"
@@ -717,8 +715,9 @@
       "dependsOn": [
         "F-27"
       ],
-      "note": "F-27 解析时发现的同一车道缺陷：core/src/proto/sharepb.proto 的 ReportShareRequest/ReportShareReply 与真机包不符——请求缺 params(2)/channel(3)，回包把 map<int64,ShareInfo> 误写成 bytes result=1（protobufjs 只保留最后一条 share_info，另外三条静默丢掉，真机 204 回包是全量 share_infos 快照 204/1/102/28 四条）。对照 core/src/proto/ranchpb.proto 里的同名定义（那边是对的）与 tools/capture-20261230/ 的 204 实测，把 sharepb 修正并对齐消费方。注意：ShareService 的回包结构改动会影响所有消费 ReportShareReply.result 的代码（core/src/services/restaurant/share.ts、close-friend 等），需要 grep 全仓消费点；只改 proto 文件与必要消费点由通信协议做，跨车道消费点列清单交给对应 owner。",
-      "startedAt": "2026-12-30"
+      "note": "sharepb ReportShareRequest/Reply 按 ranchpb 对齐（share_id/params/channel/doc_id + map<int64,ShareInfo> share_infos）。真机 204 回包 #234 解出 204/1/102/28 四条；#513 解出 params=[500074]。改后重跑解码脚本 8 帧全解出、请求 roundtrip 对得上真机 hex。evidence.jsonl 8 条 ReportShare 已重生成。消费点 5 处交玩法后端（share.ts:54-57/73-76/59、snow-wish.ts:174-177、yishuhuanfu.ts:1271-1272），现在会 encode 空包必须同步改。提交 e00f0138。typecheck 绿，test 920/920。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-31",
@@ -736,6 +735,24 @@
       "note": "提交 ea357a47（shared-state.ts 迁移实现）+ 494ffb81（5 条用例）。实现：planRestaurantSeatCustomersMigration 从落盘原始值判定（其余 restaurant_auto_* 全 false 才迁移）、applyAccountConfigMigrations 挂在既有 loadGlobalConfig 加载路径、标记 accountConfigMigrations['restaurant-seat-customers-default-off']=1 最后写、worker 进程不参与、describeAccountConfigMigrations 只读干跑、FARM_ACCOUNT_CONFIG_MIGRATION_DRY_RUN=1 可干跑。真机干跑：core/data/account-configs 仅 1.json，12 个餐厅开关全 true（用户手动开过），按口径不动 → 实际改动 0 个账号，只写标记，重跑幂等。备份 core/data/account-configs.bak-20261230。验证 typecheck 绿 + 全量 920/920/0（基线 914）。",
       "startedAt": "2026-12-30",
       "doneAt": "2026-12-30"
+    },
+    {
+      "id": "F-32",
+      "type": "fix",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "status": "todo",
+      "title": "sharepb 定义修正后 4 处 ReportShare 消费点必须同步改（field_1/field_4 现已编码 0 字节）",
+      "scope": [
+        "core/src/services/share.ts",
+        "core/src/services/snow-wish.ts",
+        "core/src/services/activity-center/yishuhuanfu.ts"
+      ],
+      "dependsOn": [
+        "F-30"
+      ],
+      "note": "F-30（e00f0138）把 core/src/proto/sharepb.proto 的 ReportShareRequest 改成 {share_id(1),params(2),channel(3),doc_id(4)}，回包改 map<int64,ShareInfo> share_infos=1。实测：现在 create({field_1, field_4}) 会 encode 出 0 字节，服务端当没传 share_id → 以下 4 处分享上报已静默失效，必须同步改字段名：① core/src/services/share.ts:55-56 reportShare() {field_1:1,field_4:42} → {share_id:1,doc_id:42}（每日分享礼包）；② core/src/services/share.ts:74-75 reportActivityShare(source,scene) → {share_id:source,doc_id:scene}；③ core/src/services/snow-wish.ts:175-176 reportShareOnce(shareId,scene) → {share_id:shareId,doc_id:scene}（雪愿 1065 商城 share_only 前置，最要紧）；④ core/src/services/activity-center/yishuhuanfu.ts:1272 → {share_id:28,doc_id:2017}。可选增强：core/src/services/share.ts:58-62 回包已带全量 share_infos，可顺带 network.applyShareInfos(reply.share_infos)（core/src/utils/network.ts:362 已按 longFromHash 处理 int64 键，不用改）。`ClaimShareRewardRequest{field_1:true}`（core/src/services/share.ts:64）是真机确认的，保持不动；core/src/services/restaurant/share.ts 走 ranchpb 的 RanchReportShareRequest/Reply，不受影响。顺带把 F-09/F-29 的 ReportShare{share_id:201, params:[taskId], doc_id:3003} 一次做掉（现在 params 字段可用了）。",
+      "startedAt": null
     }
   ]
 }
