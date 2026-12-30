@@ -28,6 +28,7 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
+import { useToastStore } from '@/stores/toast'
 
 type RestaurantTab = 'overview' | 'business' | 'friends' | 'study' | 'recipes' | 'staff' | 'build' | 'mall' | 'auto'
 /** 「我的任务」作为营业页内的子 tab，不再单独占侧栏入口 */
@@ -483,8 +484,8 @@ const activities = ref<RestaurantActivitiesDto | null>(null)
 const mall = ref<RestaurantMallDto | null>(null)
 const loading = ref(false)
 const error = ref('')
-const actionError = ref('')
-const actionNotice = ref('')
+// 操作回执统一走全局 toast（3s/5s 自动消失）；常驻 banner 只留给需要用户处理的状态
+const toast = useToastStore()
 const pendingAction = ref('')
 /** 补货二次确认（花食材的动作必须先看到影响范围）。 */
 const confirmRestockAll = ref(false)
@@ -721,7 +722,7 @@ async function submitReplaceDish(recipe: RecipeRow) {
   try {
     await request('/api/restaurant/dish/replace', { method: 'post', body: { slotId: slot.slotId, dishId } })
     const action = slotIsEmpty(slot) ? '上架' : '替换为'
-    actionNotice.value = `已${action}「${recipe.name || dishId}」`
+    toast.success(`已${action}「${recipe.name || dishId}」`)
     replaceSlot.value = null
     await load(true)
   }
@@ -1363,7 +1364,7 @@ async function saveAutoSettings() {
     // 草稿同步归一化后的值：空输入 / 小数 / 越界值保存时会被兜回合法值，
     // 不同步草稿的话 autoDirty 会一直为 true，保存条不消失。
     autoSettings.value = { ...automation }
-    actionNotice.value = '自动化开关已保存'
+    toast.success('自动化开关已保存')
     // 保存后重拉一次快照：自动研发开关会影响可研发清单的读取
     refreshAutomationResearchable()
   }
@@ -1493,7 +1494,7 @@ async function loadTab(version = loadSequence) {
   }
   catch (cause: any) {
     if (version === loadSequence)
-      actionError.value = cause?.message || '读取子页失败'
+      toast.error(cause?.message || '读取子页失败')
   }
   if (activeTab.value === 'auto' && !autoSettingsLoaded.value)
     void loadAutoSettings()
@@ -1741,25 +1742,22 @@ async function runAction(path: string, body: Record<string, any> = {}, successTe
   const id = accountId.value
   if (!id || busy.value) return
   pendingAction.value = path
-  actionError.value = ''
-  actionNotice.value = ''
   try {
     const data: any = await request<any>(path, { method: 'post', body })
     const notice = describeResult(path, data) || successText
     await load(true)
-    // load(true) 会经 loadTab 重读偷学快照（version 变了），等它落地后再落提示，
-    // 否则先写的提示会被紧接着的刷新覆盖掉，看起来像「点了没反应」。
-    actionNotice.value = notice
+    // toast 是全局的，不会像原先的常驻 banner 那样被随后的 load(true) 覆盖掉
+    toast.success(notice)
   }
   catch (cause: any) {
     const msg = String(cause?.message || '操作失败')
     // 服务端终极裁决：1054321 = 无待领工资（未结算/已领取/辞职），转友好提示并刷新状态
     if (path.endsWith('/wage/claim') && /1054321|无待领工资/.test(msg)) {
-      actionNotice.value = '当前没有待领工资'
+      toast.info('当前没有待领工资')
       await load(true)
     }
     else {
-      actionError.value = msg
+      toast.error(msg)
     }
   }
   finally {
@@ -1840,8 +1838,6 @@ async function startRecipeResearch(recipe: RecipeRow) {
   if (!id || busy.value || !dishId) return
   pendingAction.value = `/api/restaurant/dish/research:${dishId}`
   researchingDishId.value = dishId
-  actionError.value = ''
-  actionNotice.value = ''
   try {
     const data = await request<{
       skipped: boolean
@@ -1850,21 +1846,21 @@ async function startRecipeResearch(recipe: RecipeRow) {
       research?: { endAtMs: string } | null
     }>('/api/restaurant/dish/research', { method: 'post', body: { dishId } })
     if (data?.skipped) {
-      actionNotice.value = `跳过研发：${data.reason || '当前不可研发'}`
+      toast.warning(`跳过研发：${data.reason || '当前不可研发'}`)
     }
     else {
       const cost = (data?.costs || []).map(item => `${item.name || item.id}×${item.count}`).join('、')
       const endAtMs = Number(data?.research?.endAtMs || 0)
       const remain = endAtMs > Date.now() ? durText(endAtMs - Date.now()) : ''
       const remainText = remain && remain !== '--' ? `，${remain} 后完成` : ''
-      actionNotice.value = `已开始研发「${recipe.name || dishId}」${cost ? `，消耗 ${cost}` : ''}${remainText}`
+      toast.success(`已开始研发「${recipe.name || dishId}」${cost ? `，消耗 ${cost}` : ''}${remainText}`)
     }
     // 研发会改菜谱状态，单独重拉菜谱列表（load() 只刷概览），并刷新自动化页的可研发清单
     recipes.value = await request<RestaurantRecipesDto>('/api/restaurant/recipes')
     void refreshAutomationResearchable()
   }
   catch (cause: any) {
-    actionError.value = cause?.message || '开始研发失败'
+    toast.error(cause?.message || '开始研发失败')
   }
   finally {
     pendingAction.value = ''
@@ -1882,8 +1878,6 @@ async function speedUpRecipeResearch(recipe: RecipeRow, count = 1) {
   if (!id || busy.value || !dishId || speedingDishId.value) return
   pendingAction.value = `/api/restaurant/dish/research/speed-up:${dishId}`
   speedingDishId.value = dishId
-  actionError.value = ''
-  actionNotice.value = ''
   try {
     const data = await request<{
       skipped: boolean
@@ -1893,22 +1887,22 @@ async function speedUpRecipeResearch(recipe: RecipeRow, count = 1) {
       state?: number | null
     }>('/api/restaurant/dish/research/speed-up', { method: 'post', body: { dishId, count } })
     if (data?.skipped) {
-      actionNotice.value = `跳过加速：${data.reason || '这道菜不在研发中'}`
+      toast.warning(`跳过加速：${data.reason || '这道菜不在研发中'}`)
     }
     else {
       const cost = (data?.costs || []).map(item => `${item.name || item.id}×${item.count}`).join('、')
       const endAtMs = Number(data?.research?.endAtMs || 0)
       const remain = endAtMs > Date.now() ? durText(endAtMs - Date.now()) : ''
       const done = Number(data?.state) === 2 || !data?.research
-      actionNotice.value = done
+      toast.success(done
         ? `「${recipe.name || dishId}」研发完成，已学会`
-        : `已加速「${recipe.name || dishId}」${cost ? `，消耗 ${cost}` : ''}${remain ? `，${remain} 后完成` : ''}`
+        : `已加速「${recipe.name || dishId}」${cost ? `，消耗 ${cost}` : ''}${remain ? `，${remain} 后完成` : ''}`)
     }
     recipes.value = await request<RestaurantRecipesDto>('/api/restaurant/recipes')
     void refreshAutomationResearchable()
   }
   catch (cause: any) {
-    actionError.value = cause?.message || '加速研发失败'
+    toast.error(cause?.message || '加速研发失败')
   }
   finally {
     pendingAction.value = ''
@@ -2061,11 +2055,15 @@ async function operateAction(
   const id = accountId.value
   if (!id || busy.value) return null
   pendingAction.value = `operate:${action}`
-  actionError.value = ''
-  actionNotice.value = ''
   try {
     const data: any = await request<any>('/api/restaurant/action', { method: 'post', body: { action, ...input } })
-    actionNotice.value = data?.notice || data?.reason || fallbackNotice
+    // notice = 真的做成了；只有 reason 说明服务端跳过了，用 info 区分开
+    if (data?.notice)
+      toast.success(data.notice)
+    else if (data?.reason)
+      toast.info(data.reason)
+    else
+      toast.success(fallbackNotice)
     if (reload) {
       if (activeTab.value === 'tasks') restaurantTasks.value = null
       await load(true)
@@ -2073,7 +2071,7 @@ async function operateAction(
     return data
   }
   catch (cause: any) {
-    actionError.value = cause?.message || '操作失败'
+    toast.error(cause?.message || '操作失败')
     return null
   }
   finally {
@@ -2219,7 +2217,7 @@ function currentLayoutId() {
 function previewLayoutDraft() {
   const placements = layoutPlacements()
   if (!placements.length) {
-    actionError.value = '请先勾选要摆放的家具'
+    toast.warning('请先勾选要摆放的家具')
     return
   }
   void operateAction('previewLayout', { layoutId: currentLayoutId(), placements }, '已计算装修评分', false)
@@ -2227,7 +2225,7 @@ function previewLayoutDraft() {
 function saveLayoutDraft() {
   const placements = layoutPlacements()
   if (!placements.length) {
-    actionError.value = '请先勾选要摆放的家具'
+    toast.warning('请先勾选要摆放的家具')
     return
   }
   void operateAction('saveLayout', { layoutId: currentLayoutId(), name: layoutName.value.trim(), placements }, '装修已保存')
@@ -2240,7 +2238,7 @@ async function visitFriendRestaurant(friend: RestaurantFriend) {
   const restaurant = data.visit.restaurant || {}
   const name = friend.restaurant?.name || friend.name || friend.gid
   const candidates = (data.visit.studyCandidates || []).length
-  actionNotice.value = `已进「${name}」餐厅：在架 ${restaurant.dishCount ?? '—'}/${restaurant.totalSlots ?? '—'}，可学 ${candidates} 道`
+  toast.success(`已进「${name}」餐厅：在架 ${restaurant.dishCount ?? '—'}/${restaurant.totalSlots ?? '—'}，可学 ${candidates} 道`)
 }
 
 // ---- 未开业：开店 ----
@@ -2250,16 +2248,16 @@ const createCuisineOptions = computed(() => overview.value?.catalog?.cuisines ||
 async function submitCreate() {
   const name = createName.value.trim()
   if (!name) {
-    actionError.value = '请填写餐厅名称'
+    toast.warning('请填写餐厅名称')
     return
   }
   if (name.length > 20) {
-    actionError.value = '餐厅名称不能超过 20 个字'
+    toast.warning('餐厅名称不能超过 20 个字')
     return
   }
   const cuisineId = Number(createCuisineId.value || createCuisineOptions.value[0]?.cuisineId || 0)
   if (!cuisineId) {
-    actionError.value = '请选择菜系'
+    toast.warning('请选择菜系')
     return
   }
   await operateAction('create', { name, cuisineId }, `餐厅「${name}」开张成功`)
@@ -2356,15 +2354,6 @@ onMounted(() => { void load() })
         <span v-if="claimableTasks.length" class="rs-pill is-accent">{{ claimableTasks.length }}</span>
       </button>
     </nav>
-
-    <p v-if="actionError" class="rest-msg is-error" role="alert">
-      <span class="i-carbon-warning-alt" aria-hidden="true" />
-      <span>{{ actionError }}</span>
-    </p>
-    <p v-else-if="actionNotice" class="rest-msg is-ok" role="status">
-      <span class="i-carbon-checkmark" aria-hidden="true" />
-      <span>{{ actionNotice }}</span>
-    </p>
 
     <div v-if="!accountId" class="rest-state rest-state--empty">
       <span class="rest-state__icon i-carbon-user-avatar" aria-hidden="true" />

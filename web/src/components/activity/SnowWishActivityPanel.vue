@@ -11,6 +11,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
 import { useAccountStore } from '@/stores/account'
+import { useToastStore } from '@/stores/toast'
 
 interface SnowWishReward {
   id: number
@@ -72,8 +73,8 @@ const loading = ref(false)
 const error = ref('')
 const clock = ref(Date.now())
 const pendingAction = ref('')
-const actionError = ref('')
-const actionNotice = ref('')
+// 操作回执走全局 toast（3s/5s 自动消失），不再用会占页面高度的常驻提示条
+const toast = useToastStore()
 const lastWish = ref<WishResultPayload | null>(null)
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let loadSequence = 0
@@ -221,8 +222,6 @@ async function runAction(action: string, body: Record<string, any> = {}) {
   if (!id || busy.value)
     return
   pendingAction.value = action
-  actionError.value = ''
-  actionNotice.value = ''
   try {
     const response = await api.post(`/api/activities/snow-wish/${action}`, body, {
       headers: { 'x-account-id': id },
@@ -241,7 +240,7 @@ async function runAction(action: string, body: Record<string, any> = {}) {
     applyActionFeedback(action, data)
   }
   catch (cause: any) {
-    actionError.value = cause?.message || '操作失败，请稍后重试'
+    toast.error(cause?.message || '操作失败，请稍后重试')
   }
   finally {
     pendingAction.value = ''
@@ -256,20 +255,18 @@ function applyActionFeedback(action: string, data: any) {
       ...(data.specialRewards || []).flatMap((row: SnowWishWishResult) => row.items || []),
       ...(data.dropRewards || []),
     ])
-    actionNotice.value = text ? `祈愿完成，获得 ${text}` : '祈愿完成'
+    toast.success(text ? `祈愿完成，获得 ${text}` : '祈愿完成')
     return
   }
   if (action === 'claim-ticket') {
-    actionNotice.value = data.claimed
+    toast.success(data.claimed
       ? `已领取每日祈愿券${rewardText(data.rewards) ? `：${rewardText(data.rewards)}` : ''}`
-      : String(data.reason || '今日祈愿券已领取')
+      : String(data.reason || '今日祈愿券已领取'))
   }
 }
 
 watch(accountId, () => {
   lastWish.value = null
-  actionNotice.value = ''
-  actionError.value = ''
   void load()
 }, { immediate: true })
 
@@ -352,13 +349,6 @@ onUnmounted(() => {
           祈愿券不足：每日可在下方领取 1 张免费券，其余需活动产出。
         </p>
       </section>
-
-      <p v-if="actionError" class="snow-wish__alert is-error">
-        {{ actionError }}
-      </p>
-      <p v-else-if="actionNotice" class="snow-wish__alert">
-        {{ actionNotice }}
-      </p>
 
       <section v-if="lastWish" class="snow-wish__panel">
         <h2>本次祈愿结果 <small class="snow-wish__panel-note">{{ lastWish.count }} 抽</small></h2>
@@ -648,18 +638,6 @@ onUnmounted(() => {
 .snow-wish__btn:disabled {
   opacity: 0.5;
   cursor: default;
-}
-.snow-wish__alert {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 10px;
-  font-size: 11.5px;
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-}
-.snow-wish__alert.is-error {
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft, color-mix(in srgb, var(--ui-danger) 12%, transparent));
 }
 .snow-wish__grid {
   display: grid;
