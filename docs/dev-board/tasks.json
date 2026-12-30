@@ -815,17 +815,19 @@
       "title": "活动 122 子字段逐字段降级容错（整包 decode 失败时保住能解的字段）",
       "scope": [
         "core/src/services/restaurant/transport.ts",
+        "core/src/services/restaurant/actions.ts",
         "core/tests/restaurant-protocol.test.js"
       ],
       "dependsOn": [],
-      "note": "依据上游 c2e57985 / 48237bd9（transport.ts +399）。本仓 core/src/services/restaurant/transport.ts 现 118 行，grep 122|逐字段|fallback 零命中，无骨架。做法：整包 decode 抛错时按字段 try-catch 重建 message，单字段失败只丢该字段并记 warn；用例锁「f12 单字段坏掉时 level/pending_gifts 仍在」。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null,
+      "note": "提交 5b26e136。transport.ts 加 decodeReplyIsolated（整包 decode 抛错时按 wire 逐字段重建，子消息递归一层，单字段失败只丢该字段）+ actions.ts rawRpc 接上降级（活动 List/Operate/商城）；同一坏字段组合 5 分钟内只记一条 warn（event=restaurant_decode_degraded）。用例 +4 条：样本真实抛错 / f12 坏礼品时 level+score+好礼品仍在 / 正常包不降级且无 warn / 轮询去重。scope 追加 actions.ts。typecheck 绿、eslint 绿、core 全量 1012/1012/0。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
       "crossLane": [
         "backend-gameplay",
         "qa"
-      ]
+      ],
+      "claimNote": "降级函数落在 transport.ts（本车道+玩法后端共用），但真正的 decode 调用点在 actions.ts rawRpc（活动 122 的 ActivityListReply 走这里），只改 transport.ts 会变成死代码。scope 追加 actions.ts，crossLane 仍为 backend-gameplay + qa。"
     },
     {
       "id": "F-34",
@@ -838,10 +840,10 @@
         "core/tests/"
       ],
       "dependsOn": [],
-      "note": "依据上游 6eade882（+8 行）。core/src/utils/utils.ts:126-148 的 moduleMap 与 inferModuleFromTag 的 tagMap 缺 餐厅→restaurant / 活动→activity / 宠物→pet / 好友（close-friend→好友）。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null,
+      "note": "提交 8dcb2896。utils.ts 两张表补 restaurant/activity/pet/dog/close-friend；新增 core/tests/log-module-tag-restaurant.test.js 4 条。typecheck 绿，core test 998/998/0（基线 994+4）。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
       "crossLane": [
         "qa"
       ]
@@ -854,13 +856,16 @@
       "title": "RecallStudy 抛 1054111 有待缴学费时降级 settle 再继续（含学费钻石保护与阻塞态清理）",
       "scope": [
         "core/src/services/restaurant/index.ts",
-        "core/src/services/restaurant/auto-social.ts"
+        "core/src/services/restaurant/auto.ts",
+        "core/tests/restaurant-study-tuition.test.js"
       ],
       "dependsOn": [],
-      "note": "依据上游 bdd1a070 / 7a15698c。本仓 core/src/services/restaurant/index.ts:2268 payStudyTuition RPC 已有（F-17 74583c00），1054111 全仓零命中。需：RecallStudy 抛 1054111 或文案「有待缴学费」→ 调 payStudyTuition 结算后继续；学费钻石扣费走 RESTAURANT_DIAMOND_PROTECTED（tuitionItem.id===1004）；阻塞态用 clearStudyTuitionBlock 清。有真机路径可验。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "note": "index.ts 落 1054111 降级结清+钻石保护+阻塞态（clearStudyTuitionBlock、快照 tuitionBlockedCount）、auto.ts 给阻塞跳过原因；新增 tests/restaurant-study-tuition.test.js 4 条用例全过。commit ed9f7583。全量 1004 pass / 3 fail（失败在通信协议车道未提交的 transport.ts）。scope 由 auto-social.ts 更正为 auto.ts + 该测试文件，crossLane=true。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
+      "crossLane": true,
+      "claimNote": "scope 原写 auto-social.ts（社交车道），本仓该文件只有送花，召回循环在 auto.ts；阻塞态/结清逻辑全落 index.ts。新增 tests/restaurant-study-tuition.test.js 属质量医生车道，已置 crossLane。"
     },
     {
       "id": "F-36",
@@ -870,15 +875,15 @@
       "title": "极速偷师优先主菜：compareStudyCandidate 加 preferMain，priorityCapReached 追加 main 条件",
       "scope": [
         "core/src/services/restaurant/index.ts",
-        "web/src/"
+        "core/tests/restaurant-study-fast.test.js"
       ],
       "dependsOn": [],
-      "note": "依据上游 13b36246。core/src/services/restaurant/index.ts:2476 compareStudyCandidate(a,b) 现只比 dishUnlockLevel → totalProficiency → fee；上游改 compareStudyCandidate(a,b,preferMain) 且 preferMain = fastStudy，priorityCapReached = myLevel>0 && chosen.level>=myLevel && (!preferMain || chosen.dish?.type===main)。F-22 没覆盖这条。策略面板文案「优先主菜」同步（跨 web/ 需报跨车道）。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null,
+      "note": "提交 9c4c457f；typecheck/build/eslint 绿，core 1000/1000/0",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
       "crossLane": [
-        "web-panel"
+        "tests-quality-doctor"
       ]
     },
     {
@@ -888,14 +893,16 @@
       "owner": "玩法后端",
       "title": "爆单计划空领判定：groupLocked/claimedAllAvailable 修正 canClaim，负载高时 defer",
       "scope": [
-        "core/src/services/restaurant/index.ts",
-        "core/src/services/restaurant/model.ts"
+        "core/src/core/worker.ts",
+        "core/src/services/restaurant/auto.ts",
+        "core/tests/restaurant-auto-yield.test.js"
       ],
       "dependsOn": [],
-      "note": "依据上游 72e8c207 / 1b6d78b1。上游在 mapGrowthTier 里算 groupLocked/claimedAllAvailable 再修正 canClaim；本仓 core/src/services/restaurant/index.ts 内 canClaim|claimable 零命中。另含 defer under load（负载高推迟本轮领奖）。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "note": "worker.ts 餐厅巡查改 background 班次 + 网关空闲闸门（定时巡查让路、偷学准点唤醒不让），auto.ts 让路不计失败并整轮收尾；新增 tests/restaurant-auto-yield.test.js 4 条用例全过。commit eec4f381。爆单计划 canClaim/空领回读本仓已在 actions.ts（a1f9c4f9），未改。全量 1012 pass / 0 fail。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
+      "crossLane": true
     },
     {
       "id": "F-38",
@@ -1035,8 +1042,8 @@
       ],
       "dependsOn": [],
       "note": "依据上游 6adeeb3b / 28ed21e7，上游另有 docs/ios-safari-mobile-fix.md 82 行清单。本仓 web/index.html 与 web/src/App.vue 内 safe-area|dvh|Safari 零命中。优先级最高（手机用户直接用不了、改动独立）。",
-      "status": "todo",
-      "startedAt": null,
+      "status": "doing",
+      "startedAt": "2026-12-30",
       "doneAt": null
     },
     {
