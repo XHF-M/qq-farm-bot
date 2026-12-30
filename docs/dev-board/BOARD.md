@@ -17,9 +17,11 @@
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| F-53 | 活动中心 8 个服务补显式 ledgerAttribution 归因声明（F-44 拆分第 2 块的 activity-center 部分） | 通信协议 | F-44 | 依据上游 a3d56a49。玩法后端在 F-44 已完成账本能力（c75fe41c 存储+货币账本、1d23f20e 操作账本、911a2ac2 CSV+路由、08837925 网络层写入侧与 LedgerAttributionHint 随请求穿队列），但显式归因声明横跨多条车道，压给一个人会撞车，按车道拆：本条只做活动中心（core/src/services/activity-center/**，含 travel.ts / shop 等），各调用点补 ledgerAttribution 声明。跨车道已置 crossLane（activity-center 不在 proto-net 车道）。F-44 done 后才 claim。 |
-| F-55 | friend/api.ts 补 ledgerAttribution 归因声明（F-44 拆分第 2 块的好友线） | 社交后端 | F-44 | 依据上游 a3d56a49。与 F-53/F-54 同批拆分，只做好友接口的归因声明。排在 F-38 收口之后。 |
+| F-53 | 活动中心 8 个服务补显式 ledgerAttribution 归因声明（F-44 拆分第 2 块的 activity-center 部分） | 通信协议 | F-44 | 依据上游 a3d56a49。玩法后端在 F-44 已完成账本能力（c75fe41c 存储+货币账本、1d23f20e 操作账本、911a2ac2 CSV+路由、08837925 网络层写入侧与 LedgerAttributionHint 随请求穿队列），但显式归因声明横跨多条车道，压给一个人会撞车，按车道拆：本条只做活动中心（core/src/services/activity-center/**，含 travel.ts / shop 等），各调用点补 ledgerAttribution 声明。跨车道已置 crossLane（activity-center 不在 proto-net 车道）。F-44 done 后才 claim。
+
+【裁决 2026-12-30 22:41，F-44 已 done，依赖解除】① 不建本地构造器，**共享构造器就放在你自己的车道** core/src/utils/ledger-attribution.ts（导出 buildLedgerAttribution + getLedgerSource），三家车道（activity-center / commerce / friend）以后都用这一份，避免 key 规则三份漂移；② 顺手把 core/src/utils/network.ts:63 的 LedgerAttributionHint.direction 由 'in'|'out' 补成 'in'|'out'|'none'（currency-ledger.ts 的 isNonCausalTrace 已经在读 none，社交后端只能拿 any 绕过）；③ 你核的「winter-wish.ts 本仓没有、实际 7 个文件、约 20 个调用点」我认。sport: travel.ts 的 rpc() 加可选 ledgerAttribution 再把 19 处调用点透传。 |
 | F-56 | web 面板流水展示 + 筛选 + 导出按钮（接 F-44 的四条 /api/*-ledger 路由） | 面板前端 | F-44 | F-44 已落地的后端接口：GET /api/currency-ledger（分页/游标）、GET /api/currency-ledger/export（CSV，BOM + 公式注入转义）、GET /api/operation-ledger、GET /api/operation-ledger/export（农场/牧场两本）。前端要：流水列表（时间/方向/金额/余额/归因 reason/归因来源）、经营与未归因拆分视图、按 reason/keyword 筛选、导出按钮（走浏览器下载，不要自己拼 CSV）、以及 operation-ledger 两本账的切换。排在 F-43 之后。 |
+| F-57 | 账本与归因的回归用例：四条 /api/*-ledger 路由 + 归因折叠 + 未归因拆分 | 质量医生 | - | F-44 已落地的能力需要回归网：① GET /api/currency-ledger 与 /export（游标分页、5 万行上限、CSV 的 BOM 与公式注入转义）；② GET /api/operation-ledger 与 /export（farm/ranch 两本）；③ auto|manual 折叠规则（core/src/services/currency-ledger.ts:595 的 HARVEST_EXPLICIT_KEY，steal.auto|manual.harvest → steal.harvest）；④ 余额差值记账的重复推送去重、登录校准、5 秒「刚完成」窗口；⑤ 经营/未归因拆分与 direction:none 的非因果行为（isNonCausalTrace）。只加用例，不改生产代码；若发现生产缺陷，在群里报缺陷和最小复现，由对应车道修，不自己改。 |
 
 ## 阻塞
 
@@ -29,9 +31,6 @@ _空_
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| F-44 | 流水归因修正 + 经营/未归因拆分 + 筛选导出（currency-ledger/ledger-export） | 玩法后端 | - | 依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。
-
-【拆分 2026-12-30 21:22】玩法后端已交付四步（c75fe41c / 1d23f20e / 911a2ac2 / 08837925，全量 1137/0）。剩余三块按车道拆出：F-53（活动中心归因，通信协议）、F-54（commerce/mall/skin-shop/warehouse 归因，玩法后端）、F-55（friend/api 归因，社交后端）、F-56（web 流水展示+导出，面板前端）。**F-44 只保留最后一块：操作流水的写入点**——core/src/services/farm/api.ts、core/src/services/ranch/actions.ts、core/src/services/ranch/transport.ts，做完即 done。 |
 | F-45 | iOS Safari 视口适配：viewport-fit=cover + safe-area-inset-* + dvh | 面板前端 | - | 提交 ba7187ee（仅 web/）：viewport-fit=cover + 新增 utils/visual-viewport.ts 写 --vvh 到 html + .app-shell 改 fixed/inset 0 与 100vh→100dvh→var(--vvh) 三层回退 + body:has(.app-shell) 固定视口禁回弹 + 布局/侧栏/底部导航/弹窗安全区 + 新增 web/tests/ios-safari-viewport.test.mjs 6 条契约用例。验证：web typecheck 0 错、web test 154/154/0、web build 通过；CDP 按 iPhone 390x844 DPR3 实测 docScrollWidth=390 无横向溢出、--vvh=844px。未适用：本仓无 TopAccountMenu.vue，BaseSelect.vue 只是 NSelect 薄包装。真机待验三项：1) 地址栏收起/展开不出现整页拖动 2) 底部按钮不被 Safari 工具栏遮 3) 聚焦输入框键盘弹起时输入框不跑出屏幕。 |
 | F-46 | 装修房间可视化比例/朝向渲染（数据已由 F-49 备好） | 面板前端 | F-49,F-51,F-52 | web 侧落地：room-view 等距预览 + 朝向 1..4 下拉校验 + preview mock；37c64ce5（含 log-filters 补「餐厅通知补领」）；typecheck/test 173/build 三绿，lint 无新增 error |
 | F-47 | 新建 web/src/utils/runtime-log.ts 的 RUNTIME_EVENT_LABELS 中文事件名（约 80 条） | 面板前端 | - | bfca8812：新建 web/src/utils/runtime-log.ts（RUNTIME_EVENT_LABELS 36 条英文事件中文名 + format/display/hasCjkText），RunLogPanel 的 facets 补选项与事件行都走该映射表，后端 facets 的英文 label 不再当下拉文字；web typecheck 0 错 / test 161/161 / build 通过 |
@@ -41,6 +40,9 @@ _空_
 | F-51 | 新增 GET /api/restaurant/levels 暴露餐厅静态装饰配置（家具占格几何 + zone，供装修房间预览） | 面板前端 | F-49 | 提交 fc1b1c73：新增 core/src/controllers/admin/restaurant-levels.ts（GET /api/restaurant/levels DTO：floor/grid/directions/zones/furniture/sources），restaurant-routes.ts 挂路由（authRequired + x-account-id 校验，{ok,data}）。zones 7 条（boundsRule 按 cols/rows 重算，104 不可编辑无 bounds，allowedDirections 由 dirMask 展开），furniture 72 条带 furniture-geometry 的 geometry + gridSizeByDirection，grid 参数含 proj 公式。core typecheck exit 0、eslint 0、全量 test 1069/1069/0（新增 7 条 restaurant-levels.test.js）。 |
 | F-52 | 家具几何字段透传：furniture DTO 补 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer | 玩法后端 | F-49 | 提交 962ff202：新建 core/src/services/restaurant/furniture-geometry.ts（72 条 gameConfig 几何索引 + attachFurnitureGeometry 合入 DTO），index.ts 背包聚合行与 catalog.furniture 均带 geometry 子对象；dir=2/4 宽高互换、default_direction 中文转 1..4 按配置原样下发（18110001 掩码冲突仅标 defaultDirectionAllowed=false）、mask null 按全朝向、缺失配置 fallback 1×1+source。typecheck exit 0、eslint 0 告警、全量 core test 1038/1038/0（新增 10 条 restaurant-furniture-geometry.test.js）。 |
 | F-54 | commerce / mall / skin-shop / warehouse 补 ledgerAttribution 归因声明（F-44 拆分第 2 块的商业线） | 玩法后端 | F-44 | 依据上游 a3d56a49。与 F-53/F-55 同批拆分，只做商业/商城/皮肤店/仓库四个文件的归因声明。排在 F-44 收口之后。 |
+| F-55 | friend/api.ts 补 ledgerAttribution 归因声明（F-44 拆分第 2 块的好友线） | 社交后端 | F-44 | 依据上游 a3d56a49。与 F-53/F-54 同批拆分，只做好友接口的归因声明。排在 F-38 收口之后。
+
+【收口 2026-12-30 22:41】提交 e31cbfc7，用例 core/tests/friend-ledger-attribution.test.js 5 条，全量 1142/0。direction 的 any 绕过等 F-53 把核心类型补成 in|out|none 后换回严格类型（已在 F-53 scope 内）。 |
 
 ## 车道分工
 

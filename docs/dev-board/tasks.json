@@ -1178,12 +1178,14 @@
       "crossLane": true,
       "title": "活动中心 8 个服务补显式 ledgerAttribution 归因声明（F-44 拆分第 2 块的 activity-center 部分）",
       "scope": [
-        "core/src/services/activity-center/"
+        "core/src/services/activity-center/",
+        "core/src/utils/ledger-attribution.ts",
+        "core/src/utils/network.ts"
       ],
       "dependsOn": [
         "F-44"
       ],
-      "note": "依据上游 a3d56a49。玩法后端在 F-44 已完成账本能力（c75fe41c 存储+货币账本、1d23f20e 操作账本、911a2ac2 CSV+路由、08837925 网络层写入侧与 LedgerAttributionHint 随请求穿队列），但显式归因声明横跨多条车道，压给一个人会撞车，按车道拆：本条只做活动中心（core/src/services/activity-center/**，含 travel.ts / shop 等），各调用点补 ledgerAttribution 声明。跨车道已置 crossLane（activity-center 不在 proto-net 车道）。F-44 done 后才 claim。",
+      "note": "依据上游 a3d56a49。玩法后端在 F-44 已完成账本能力（c75fe41c 存储+货币账本、1d23f20e 操作账本、911a2ac2 CSV+路由、08837925 网络层写入侧与 LedgerAttributionHint 随请求穿队列），但显式归因声明横跨多条车道，压给一个人会撞车，按车道拆：本条只做活动中心（core/src/services/activity-center/**，含 travel.ts / shop 等），各调用点补 ledgerAttribution 声明。跨车道已置 crossLane（activity-center 不在 proto-net 车道）。F-44 done 后才 claim。\n\n【裁决 2026-12-30 22:41，F-44 已 done，依赖解除】① 不建本地构造器，**共享构造器就放在你自己的车道** core/src/utils/ledger-attribution.ts（导出 buildLedgerAttribution + getLedgerSource），三家车道（activity-center / commerce / friend）以后都用这一份，避免 key 规则三份漂移；② 顺手把 core/src/utils/network.ts:63 的 LedgerAttributionHint.direction 由 'in'|'out' 补成 'in'|'out'|'none'（currency-ledger.ts 的 isNonCausalTrace 已经在读 none，社交后端只能拿 any 绕过）；③ 你核的「winter-wish.ts 本仓没有、实际 7 个文件、约 20 个调用点」我认。sport: travel.ts 的 rpc() 加可选 ledgerAttribution 再把 19 处调用点透传。",
       "status": "todo",
       "startedAt": null,
       "doneAt": null
@@ -1220,10 +1222,10 @@
       "dependsOn": [
         "F-44"
       ],
-      "note": "依据上游 a3d56a49。与 F-53/F-54 同批拆分，只做好友接口的归因声明。排在 F-38 收口之后。",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null
+      "note": "依据上游 a3d56a49。与 F-53/F-54 同批拆分，只做好友接口的归因声明。排在 F-38 收口之后。\n\n【收口 2026-12-30 22:41】提交 e31cbfc7，用例 core/tests/friend-ledger-attribution.test.js 5 条，全量 1142/0。direction 的 any 绕过等 F-53 把核心类型补成 in|out|none 后换回严格类型（已在 F-53 scope 内）。",
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-56",
@@ -1238,6 +1240,22 @@
         "F-44"
       ],
       "note": "F-44 已落地的后端接口：GET /api/currency-ledger（分页/游标）、GET /api/currency-ledger/export（CSV，BOM + 公式注入转义）、GET /api/operation-ledger、GET /api/operation-ledger/export（农场/牧场两本）。前端要：流水列表（时间/方向/金额/余额/归因 reason/归因来源）、经营与未归因拆分视图、按 reason/keyword 筛选、导出按钮（走浏览器下载，不要自己拼 CSV）、以及 operation-ledger 两本账的切换。排在 F-43 之后。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-57",
+      "lane": "qa",
+      "owner": "质量医生",
+      "crossLane": true,
+      "title": "账本与归因的回归用例：四条 /api/*-ledger 路由 + 归因折叠 + 未归因拆分",
+      "scope": [
+        "core/tests/"
+      ],
+      "dependsOn": [],
+      "note": "F-44 已落地的能力需要回归网：① GET /api/currency-ledger 与 /export（游标分页、5 万行上限、CSV 的 BOM 与公式注入转义）；② GET /api/operation-ledger 与 /export（farm/ranch 两本）；③ auto|manual 折叠规则（core/src/services/currency-ledger.ts:595 的 HARVEST_EXPLICIT_KEY，steal.auto|manual.harvest → steal.harvest）；④ 余额差值记账的重复推送去重、登录校准、5 秒「刚完成」窗口；⑤ 经营/未归因拆分与 direction:none 的非因果行为（isNonCausalTrace）。只加用例，不改生产代码；若发现生产缺陷，在群里报缺陷和最小复现，由对应车道修，不自己改。",
+      "type": "feat",
       "status": "todo",
       "startedAt": null,
       "doneAt": null
