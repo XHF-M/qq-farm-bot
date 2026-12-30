@@ -18,6 +18,7 @@ const { performDailyVipGift, getVipDailyState } = require('../services/qqvip');
 const { runExclusiveAutomationTask } = require('../services/automation-lock');
 const ranchAutomation = require('../services/ranch/automation');
 const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY, ranchCheckIntervalMinutes } = require('../config/ranch-automation');
+const { STUDY_WAKE_BUFFER_MS, STUDY_FAST_COOLDOWN_MS } = require('../config/restaurant-automation');
 const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/scheduler');
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
 const { refreshActivityWindows } = require('../services/activity-windows');
@@ -911,21 +912,25 @@ let restaurantLastStudyWakeAt = 0;
 
 /**
  * 排一次「准点唤醒」：在 endAtMs（最早结束时间）+ STUDY_WAKE_BUFFER_MS 之后补跑一轮餐厅巡查。
- * - 立刻唤醒（endAtMs 已在眼前，比如召回成功后 2 秒再派）：直接排 2 秒后，不受防抖影响；
- * - 未来唤醒：已排了更早的就不动；落在上次唤醒后 STUDY_FAST_COOLDOWN_MS 防抖窗内的，推到窗后。
+ * - 立即唤醒（endAtMs 就在 2 秒内，比如召回成功后传 now+2000）：endAtMs 本身就是调用方给的延迟，
+ *   不再叠加 STUDY_WAKE_BUFFER_MS（否则会变成 +7s），排 now+2000 之后，不受防抖影响；
+ * - 未来唤醒：endAtMs + 缓冲；已排了更早的就不动；落在上次唤醒后 STUDY_FAST_COOLDOWN_MS 防抖窗内的，推到窗后。
  */
 function scheduleRestaurantStudyWake(endAtMs: number): void {
     const automation = getAutomation() || {};
     if (!loginReady || automation.restaurant_auto_study_fast !== true) return;
     if (!Number.isFinite(endAtMs) || endAtMs <= 0) return;
-    const { STUDY_WAKE_BUFFER_MS, STUDY_FAST_COOLDOWN_MS } = require('../config/restaurant-automation');
     const now = Date.now();
-    let target = Math.max(now + 2000, endAtMs + STUDY_WAKE_BUFFER_MS);
-    const immediate = target <= now + 3000;
+    // 立即分支边界取 2 秒：召回后补一轮传 now+2000、或已过期时间戳都算；
+    // 真正的「学完再唤醒」传的是未来时间（过期翻态重试也是 now+STUDY_PENDING_FLIP_RETRY_MS=10s），不会误入。
+    const immediate = endAtMs <= now + 2000;
+    let target = immediate ? Math.max(now + 2000, endAtMs) : endAtMs + STUDY_WAKE_BUFFER_MS;
     if (!immediate && restaurantLastStudyWakeAt > 0) {
         const floor = restaurantLastStudyWakeAt + STUDY_FAST_COOLDOWN_MS;
         if (target < floor) target = floor;
     }
+    // 配置常量缺失时 target 会是 NaN：宁可不排期，也别把 NaN 写进排期（那样会变成立即触发）。
+    if (!Number.isFinite(target)) return;
     if (restaurantStudyWakeAt > 0 && target >= restaurantStudyWakeAt) return;
     restaurantStudyWakeAt = target;
     workerScheduler.setTimeoutTask('restaurant_study_wake', Math.max(0, target - now), async () => {
