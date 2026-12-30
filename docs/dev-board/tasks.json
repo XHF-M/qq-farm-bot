@@ -70,86 +70,6 @@
       "doneAt": "2026-12-30"
     },
     {
-      "id": "C-02",
-      "title": "面板后端 WIP checkpoint：controllers/runtime/models/types 的 11 个未提交文件验证后提交",
-      "type": "chore",
-      "lane": "panel-api",
-      "scope": [
-        "core/src/controllers/**",
-        "core/src/runtime/**",
-        "core/src/models/**",
-        "core/src/types/**"
-      ],
-      "status": "done",
-      "owner": "面板后端",
-      "dependsOn": [],
-      "note": "11 个文件已随 f0edb9c0 入库（面板后端路径限定重提），typecheck/test 绿。",
-      "doneAt": "2026-12-30"
-    },
-    {
-      "id": "C-03",
-      "title": "面板前端 WIP checkpoint：web 的 40 个未提交文件（含 3 个 web/tests）验证后提交，并修掉 4 个 web typecheck 错误",
-      "type": "chore",
-      "lane": "web-panel",
-      "scope": [
-        "web/**"
-      ],
-      "status": "done",
-      "owner": "面板前端",
-      "dependsOn": [],
-      "note": "提交 23702f6f，681 文件（web/**，含 641 个餐厅贴图），web typecheck 4→0，build 通过，web 测试 131/132（既有失败 purchase-count.test.mjs:76 转 B-01）",
-      "doneAt": "2026-12-30"
-    },
-    {
-      "id": "C-04",
-      "title": "通信协议 WIP checkpoint：11 个 proto 同步改动 + 2 个下载脚本验证后提交",
-      "type": "chore",
-      "lane": "proto-net",
-      "scope": [
-        "core/src/proto/**",
-        "core/src/utils/**",
-        "core/src/session/**",
-        "core/src/gameConfig/**",
-        "core/src/activity-data/**",
-        "tools/download-*.js"
-      ],
-      "status": "done",
-      "owner": "通信协议",
-      "dependsOn": [],
-      "note": "提交 8f962be7，17 文件",
-      "doneAt": "2026-12-30"
-    },
-    {
-      "id": "C-05",
-      "title": "测试用例 WIP checkpoint：22 个 core/tests 未提交文件验证后提交",
-      "type": "chore",
-      "lane": "qa",
-      "scope": [
-        "core/tests/**"
-      ],
-      "status": "done",
-      "owner": "质量医生",
-      "dependsOn": [],
-      "note": "提交 da3fd226，22 文件；全量 876/864/12 未恶化",
-      "doneAt": "2026-12-30"
-    },
-    {
-      "id": "C-06",
-      "title": "文档与设计稿入库：docs 改动 + 3 个 .miora 设计稿 + .preview 截图是否入库决策",
-      "type": "chore",
-      "lane": "docs",
-      "scope": [
-        "docs/**",
-        "README.md",
-        "*.miora"
-      ],
-      "status": "done",
-      "owner": "Chief",
-      "dependsOn": [],
-      "note": "提交 c083a2b8 + 762b1960；.miora 设计稿暂未入库，待用户定",
-      "doneAt": "2026-12-30"
-    },
-    {
       "id": "D-01",
       "title": "12 条历史失败用例定性：按 5 组给出真 bug / 用例过期 / 环境相关的结论（只读分析，先不改代码）",
       "type": "bug",
@@ -164,43 +84,6 @@
         "C-05"
       ],
       "note": "产物 docs/dev-board/triage-12.md，每条给归属车道",
-      "startedAt": "2026-12-30",
-      "doneAt": "2026-12-30"
-    },
-    {
-      "id": "F-04",
-      "title": "概览页面布局优化：对齐 docs/overview-redesign/shots 的效果图",
-      "type": "feature",
-      "lane": "web-panel",
-      "scope": [
-        "web/src/views/Dashboard.vue",
-        "web/src/stores/status.ts"
-      ],
-      "status": "done",
-      "owner": "面板前端",
-      "dependsOn": [
-        "C-03"
-      ],
-      "note": "Dashboard.vue 已重写为 1110 行，新增 utils/dashboard-countdown.ts 单调时钟倒计时槽 + stores/status.ts 的 statusReceivedAtMono；先确认当前改动就是要的效果再对齐 shots。",
-      "startedAt": "2026-12-30",
-      "doneAt": "2026-12-30"
-    },
-    {
-      "id": "F-03",
-      "title": "餐厅面板 UI 对齐 docs/restaurant-redesign/shots-v8 效果图",
-      "type": "feature",
-      "lane": "web-panel",
-      "scope": [
-        "web/src/views/Restaurant.vue",
-        "web/src/preview-restaurant-v2.ts"
-      ],
-      "status": "done",
-      "owner": "面板前端",
-      "dependsOn": [
-        "C-03",
-        "C-01"
-      ],
-      "note": "九分区全部拆分并提交（85de0efc overview / bc7eaaba business / 31122f34 study / 9547a0a6 recipes / 8f9dfa93 staff / bef71b31 build / d6d1843d mall / 5b7330a9 friends / 15f40f55 auto，父组件 4477→2718 行），provide/inject context 方案 B；每步 typecheck 0 + test 132/132 + build 绿；九分区×1440/800 对拍逐像素一致（study/recipes/build/mall/auto 全 0，其余仅时间戳文字跳动），DOM 探针 17 字段 20 组全同；预览脚手架补 mall 分区 856adb62（此前 ?section=mall 静默回落 overview，已自纠重拍）",
       "startedAt": "2026-12-30",
       "doneAt": "2026-12-30"
     },
@@ -220,6 +103,39 @@
       ],
       "note": "核对结论（4 条，1 条需你裁定）：\n\n①【需裁定】默认值口径与注释矛盾：core/src/models/store/shared-state.ts:166 restaurant_auto_seat_customers: true，而紧邻注释写「默认关」。因为 auto.ts:44-46 的 isRestaurantAutomationEnabled 是「任一开关为 true 即开」，当下每个账号默认就已开启餐厅巡查（worker.ts:664 startRestaurantTimer → 每 restaurant_check_minutes~max 分钟一轮），并且默认会真的上报 PlaceOrder 造订单。要么值应改 false（注释对），要么注释该改成「默认开」并接受默认开巡查（值对）。改 models 属面板后端车道，我没动，等裁定。\n\n② 开关数量口径要更新：餐厅自动化实际 15 个键 = auto.ts:24-37 的 12 个 RESTAURANT_AUTOMATION_KEYS（worker.ts:932-943 逐个映射 run() flags）+ 2 个任务键（shared-state.ts:187 restaurant_auto_task_growth / :189 restaurant_auto_task_daily，默认 true，消费在 task.ts:398-399 与 455-456）+ F-12 的数值键 restaurant_restock_threshold_percent。所以「12 个开关、默认全关」只对那 12 个里的 11 个成立。\n\n③ 接口边界：restock/replace/recycle/recall/pay/expose 都有 null 校验，数值入参统一走 str()/num()，非数字会静默变 '0' 交服务端拒绝（错误信息落服务端原文，可接受）；唯一缺范围的入口是 index.ts:1524 recycleRestaurantDish(slotId, dishId, count=1) 不校验 count>0。商城购买侧校验完整（canBuy/unavailableReason/remaining/1..999/免费商品强制 1，actions.ts:400-425）。\n\n④ 队列：所有 mutation 入口都进 deps.ts:55-62 createSerializer 的单链串行，RPC 间隔 auto.ts:42 的 900ms，worker 侧另有 50s 读超时 + queueDeadline；未发现绕过串行器的写入口（openRestaurantVisit 与商城列表是只读）。\n\n⑤ 顺带发现缺口（建议另开任务）：餐厅每日分享礼包（share.ts claimDailyShare，share_id=204，80041:1）只在 worker.ts:1941 的手动入口暴露，没有自动化开关，牧场侧对应的是 ranch/daily.ts:68 的自动流程 —— 餐厅这边目前不会自动领。\n【主控裁定】core/src/models/store/shared-state.ts:166 restaurant_auto_seat_customers 改为 false（以注释/文档口径为准，已派面板后端单独提交）。开关集合口径：RESTAURANT_AUTOMATION_KEYS 12 个（auto.ts:24-37），restaurant_auto_task_growth/daily 默认 true 但不属该集合（走任务模块，不触发巡查）；数值键 3 个（check_minutes/check_max_minutes/restock_threshold_percent）。\n【后续修复】297cffb3 已修掉 ③ 的 recycleRestaurantDish 无入参校验，并补 6 处：todayKey() 改本地日期、claimWage 后补 900ms spacer、recycle 校验 slot/dish/count、claimWage 非数组 employmentIds 报 400、getRestaurantStudyCandidates 校验 hostGid、autoDispatchRestaurantStudy 空 hosts 文案。配套用例 restaurant-boundary-guards.test.js(6) + restaurant-auto-pacing.test.js(4) 已提交 2c0a6163；全量 core 910/910/0。",
       "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
+    },
+    {
+      "id": "B-01",
+      "title": "purchase-count 口径定性：余额不足一份时购买数量下限是 1 还是 0",
+      "type": "bug",
+      "lane": "qa",
+      "scope": [
+        "core/tests/**",
+        "web/tests/**"
+      ],
+      "status": "done",
+      "owner": "质量医生",
+      "dependsOn": [],
+      "note": "web/tests/purchase-count.test.mjs:76 期望下限 1，web/src/utils/purchase-count.ts 实测返回 0；用例与实现都在 HEAD 未被改动，是既有失败。先定口径（业务上余额不足一份到底给不给买），再决定改用例还是改实现，改实现需面板前端配合。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
+    },
+    {
+      "id": "C-02",
+      "title": "面板后端 WIP checkpoint：controllers/runtime/models/types 的 11 个未提交文件验证后提交",
+      "type": "chore",
+      "lane": "panel-api",
+      "scope": [
+        "core/src/controllers/**",
+        "core/src/runtime/**",
+        "core/src/models/**",
+        "core/src/types/**"
+      ],
+      "status": "done",
+      "owner": "面板后端",
+      "dependsOn": [],
+      "note": "11 个文件已随 f0edb9c0 入库（面板后端路径限定重提），typecheck/test 绿。",
       "doneAt": "2026-12-30"
     },
     {
@@ -244,6 +160,107 @@
       "doneAt": "2026-12-30"
     },
     {
+      "id": "D-02",
+      "title": "修掉 12 条历史失败用例（11 条用例过期 + 1 条环境相关），把基线缺口清零",
+      "type": "chore",
+      "lane": "qa",
+      "scope": [
+        "core/tests/**"
+      ],
+      "status": "done",
+      "owner": "质量医生",
+      "dependsOn": [
+        "D-01"
+      ],
+      "note": "已清零 1c3fd9a5（8 文件 +29/-12，只落 core/tests）。pnpm -C core test 899 通过 / 0 失败，typecheck 绿。逐条：charity field138 query->agreement；email-claim-schedule 改 JSON 深拷贝；email-daily vm process.once；fertilize mock types.FertilizeReply；land-upgrade:5 新条件语义+landsMap；land-upgrade:37 用 level_need:0+landsMap 命中 unknown 分支，无需玩法后端改实现；milk-tea 补子活动时间；milk-tea:92 settlement 期兑换照常开放改断言；network/player-scene 补 getServerTimeSec + formatDateKeyInTimeZone（只补前者不够）。baseline.md 已由主控刷新为 899/899/0（门槛=0 失败）。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
+    },
+    {
+      "id": "C-03",
+      "title": "面板前端 WIP checkpoint：web 的 40 个未提交文件（含 3 个 web/tests）验证后提交，并修掉 4 个 web typecheck 错误",
+      "type": "chore",
+      "lane": "web-panel",
+      "scope": [
+        "web/**"
+      ],
+      "status": "done",
+      "owner": "面板前端",
+      "dependsOn": [],
+      "note": "提交 23702f6f，681 文件（web/**，含 641 个餐厅贴图），web typecheck 4→0，build 通过，web 测试 131/132（既有失败 purchase-count.test.mjs:76 转 B-01）",
+      "doneAt": "2026-12-30"
+    },
+    {
+      "id": "F-03",
+      "title": "餐厅面板 UI 对齐 docs/restaurant-redesign/shots-v8 效果图",
+      "type": "feature",
+      "lane": "web-panel",
+      "scope": [
+        "web/src/views/Restaurant.vue",
+        "web/src/preview-restaurant-v2.ts"
+      ],
+      "status": "done",
+      "owner": "面板前端",
+      "dependsOn": [
+        "C-03",
+        "C-01"
+      ],
+      "note": "九分区全部拆分并提交（85de0efc overview / bc7eaaba business / 31122f34 study / 9547a0a6 recipes / 8f9dfa93 staff / bef71b31 build / d6d1843d mall / 5b7330a9 friends / 15f40f55 auto，父组件 4477→2718 行），provide/inject context 方案 B；每步 typecheck 0 + test 132/132 + build 绿；九分区×1440/800 对拍逐像素一致（study/recipes/build/mall/auto 全 0，其余仅时间戳文字跳动），DOM 探针 17 字段 20 组全同；预览脚手架补 mall 分区 856adb62（此前 ?section=mall 静默回落 overview，已自纠重拍）",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
+    },
+    {
+      "id": "C-04",
+      "title": "通信协议 WIP checkpoint：11 个 proto 同步改动 + 2 个下载脚本验证后提交",
+      "type": "chore",
+      "lane": "proto-net",
+      "scope": [
+        "core/src/proto/**",
+        "core/src/utils/**",
+        "core/src/session/**",
+        "core/src/gameConfig/**",
+        "core/src/activity-data/**",
+        "tools/download-*.js"
+      ],
+      "status": "done",
+      "owner": "通信协议",
+      "dependsOn": [],
+      "note": "提交 8f962be7，17 文件",
+      "doneAt": "2026-12-30"
+    },
+    {
+      "id": "F-04",
+      "title": "概览页面布局优化：对齐 docs/overview-redesign/shots 的效果图",
+      "type": "feature",
+      "lane": "web-panel",
+      "scope": [
+        "web/src/views/Dashboard.vue",
+        "web/src/stores/status.ts"
+      ],
+      "status": "done",
+      "owner": "面板前端",
+      "dependsOn": [
+        "C-03"
+      ],
+      "note": "Dashboard.vue 已重写为 1110 行，新增 utils/dashboard-countdown.ts 单调时钟倒计时槽 + stores/status.ts 的 statusReceivedAtMono；先确认当前改动就是要的效果再对齐 shots。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
+    },
+    {
+      "id": "C-05",
+      "title": "测试用例 WIP checkpoint：22 个 core/tests 未提交文件验证后提交",
+      "type": "chore",
+      "lane": "qa",
+      "scope": [
+        "core/tests/**"
+      ],
+      "status": "done",
+      "owner": "质量医生",
+      "dependsOn": [],
+      "note": "提交 da3fd226，22 文件；全量 876/864/12 未恶化",
+      "doneAt": "2026-12-30"
+    },
+    {
       "id": "F-05",
       "title": "面板接口收口：重新提交 11 个 WIP 文件 + researchable flag 透传 + AutomationConfig 补 4 键 + /api/automation 路由级鉴权",
       "type": "feature",
@@ -261,6 +278,22 @@
       "doneAt": "2026-12-30"
     },
     {
+      "id": "C-06",
+      "title": "文档与设计稿入库：docs 改动 + 3 个 .miora 设计稿 + .preview 截图是否入库决策",
+      "type": "chore",
+      "lane": "docs",
+      "scope": [
+        "docs/**",
+        "README.md",
+        "*.miora"
+      ],
+      "status": "done",
+      "owner": "Chief",
+      "dependsOn": [],
+      "note": "提交 c083a2b8 + 762b1960；.miora 设计稿暂未入库，待用户定",
+      "doneAt": "2026-12-30"
+    },
+    {
       "id": "F-06",
       "title": "接口错误码统一：handleApiError 返回结构化 code，替代裸字符串 error",
       "type": "feature",
@@ -274,22 +307,6 @@
         "F-05"
       ],
       "note": "第1步 a9ce04ad 映射表 docs/dev-board/api-error-codes.md；第2步 456191d0 新增 api-error.ts 判定表+sendApiError、handleApiError 改薄封装、farm-routes.ts:26 200→400；a61bc4e9 API_ERRORS 码表唯一真源；逐文件收口：farm 52(6442d965)、friend 22(51f5e56b)、account 15(9f84245b+d786bb46)、activity/commerce 补 code 保留 errorCode(b56be247)、401 AUTH_UNAUTHORIZED(7682162d)、farm/index 404(ca9ebc14)、activity-center 三路由(ded05e90)、close-friend 9(102c49cd)、giftcode 3(76e2ce11)、restaurant 5(d0bd83a7)、wx-login 7(9c3721a9)、auth-routes(ac6e4bd7)、协议错补回 errorMessage(2ad5a55f)、文档落地状态 §7(c500d16f)。controllers/admin 内裸 res.status(4xx/5xx) 清零；error 文案与 HTTP 状态逐字未改。第3步（HTTP 状态归位、error 文案淘汰、errorMessage 删除）未做，等前端清完 error.includes()。验证：core typecheck 绿、eslint 0、core test 全绿。",
-      "startedAt": "2026-12-30",
-      "doneAt": "2026-12-30"
-    },
-    {
-      "id": "B-01",
-      "title": "purchase-count 口径定性：余额不足一份时购买数量下限是 1 还是 0",
-      "type": "bug",
-      "lane": "qa",
-      "scope": [
-        "core/tests/**",
-        "web/tests/**"
-      ],
-      "status": "done",
-      "owner": "质量医生",
-      "dependsOn": [],
-      "note": "web/tests/purchase-count.test.mjs:76 期望下限 1，web/src/utils/purchase-count.ts 实测返回 0；用例与实现都在 HEAD 未被改动，是既有失败。先定口径（业务上余额不足一份到底给不给买），再决定改用例还是改实现，改实现需面板前端配合。",
       "startedAt": "2026-12-30",
       "doneAt": "2026-12-30"
     },
@@ -445,23 +462,6 @@
         "F-12"
       ],
       "note": "commit 77b12cef：阈值键类型 + 设置卡独立分组 + 自动化页「补货与节奏」阈值行；clampRestockThreshold 缺键按 0；前端只做整数输入约束，判定语义交给后端 isRestockNeeded，另加 slotFillPercent/slotRestockDue 预览「这一轮会补几个」。web typecheck 0 / test 132-132 / build 通过。",
-      "startedAt": "2026-12-30",
-      "doneAt": "2026-12-30"
-    },
-    {
-      "id": "D-02",
-      "title": "修掉 12 条历史失败用例（11 条用例过期 + 1 条环境相关），把基线缺口清零",
-      "type": "chore",
-      "lane": "qa",
-      "scope": [
-        "core/tests/**"
-      ],
-      "status": "done",
-      "owner": "质量医生",
-      "dependsOn": [
-        "D-01"
-      ],
-      "note": "已清零 1c3fd9a5（8 文件 +29/-12，只落 core/tests）。pnpm -C core test 899 通过 / 0 失败，typecheck 绿。逐条：charity field138 query->agreement；email-claim-schedule 改 JSON 深拷贝；email-daily vm process.once；fertilize mock types.FertilizeReply；land-upgrade:5 新条件语义+landsMap；land-upgrade:37 用 level_need:0+landsMap 命中 unknown 分支，无需玩法后端改实现；milk-tea 补子活动时间；milk-tea:92 settlement 期兑换照常开放改断言；network/player-scene 补 getServerTimeSec + formatDateKeyInTimeZone（只补前者不够）。baseline.md 已由主控刷新为 899/899/0（门槛=0 失败）。",
       "startedAt": "2026-12-30",
       "doneAt": "2026-12-30"
     },
@@ -797,6 +797,292 @@
         "qa"
       ],
       "doneAt": "2026-12-30"
+    },
+    {
+      "id": "F-33",
+      "type": "fix",
+      "lane": "proto-net",
+      "owner": "通信协议",
+      "title": "活动 122 子字段逐字段降级容错（整包 decode 失败时保住能解的字段）",
+      "scope": [
+        "core/src/services/restaurant/transport.ts",
+        "core/tests/restaurant-protocol.test.js"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 c2e57985 / 48237bd9（transport.ts +399）。本仓 core/src/services/restaurant/transport.ts 现 118 行，grep 122|逐字段|fallback 零命中，无骨架。做法：整包 decode 抛错时按字段 try-catch 重建 message，单字段失败只丢该字段并记 warn；用例锁「f12 单字段坏掉时 level/pending_gifts 仍在」。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "crossLane": [
+        "backend-gameplay",
+        "qa"
+      ]
+    },
+    {
+      "id": "F-34",
+      "type": "chore",
+      "lane": "proto-net",
+      "owner": "通信协议",
+      "title": "utils.ts 模块标签补餐厅/活动/宠物/好友（日志模块列不再全是 unknown）",
+      "scope": [
+        "core/src/utils/utils.ts",
+        "core/tests/"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 6eade882（+8 行）。core/src/utils/utils.ts:126-148 的 moduleMap 与 inferModuleFromTag 的 tagMap 缺 餐厅→restaurant / 活动→activity / 宠物→pet / 好友（close-friend→好友）。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "crossLane": [
+        "qa"
+      ]
+    },
+    {
+      "id": "F-35",
+      "type": "fix",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "title": "RecallStudy 抛 1054111 有待缴学费时降级 settle 再继续（含学费钻石保护与阻塞态清理）",
+      "scope": [
+        "core/src/services/restaurant/index.ts",
+        "core/src/services/restaurant/auto-social.ts"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 bdd1a070 / 7a15698c。本仓 core/src/services/restaurant/index.ts:2268 payStudyTuition RPC 已有（F-17 74583c00），1054111 全仓零命中。需：RecallStudy 抛 1054111 或文案「有待缴学费」→ 调 payStudyTuition 结算后继续；学费钻石扣费走 RESTAURANT_DIAMOND_PROTECTED（tuitionItem.id===1004）；阻塞态用 clearStudyTuitionBlock 清。有真机路径可验。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-36",
+      "type": "fix",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "title": "极速偷师优先主菜：compareStudyCandidate 加 preferMain，priorityCapReached 追加 main 条件",
+      "scope": [
+        "core/src/services/restaurant/index.ts",
+        "web/src/"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 13b36246。core/src/services/restaurant/index.ts:2476 compareStudyCandidate(a,b) 现只比 dishUnlockLevel → totalProficiency → fee；上游改 compareStudyCandidate(a,b,preferMain) 且 preferMain = fastStudy，priorityCapReached = myLevel>0 && chosen.level>=myLevel && (!preferMain || chosen.dish?.type===main)。F-22 没覆盖这条。策略面板文案「优先主菜」同步（跨 web/ 需报跨车道）。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "crossLane": [
+        "web-panel"
+      ]
+    },
+    {
+      "id": "F-37",
+      "type": "fix",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "title": "爆单计划空领判定：groupLocked/claimedAllAvailable 修正 canClaim，负载高时 defer",
+      "scope": [
+        "core/src/services/restaurant/index.ts",
+        "core/src/services/restaurant/model.ts"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 72e8c207 / 1b6d78b1。上游在 mapGrowthTier 里算 groupLocked/claimedAllAvailable 再修正 canClaim；本仓 core/src/services/restaurant/index.ts 内 canClaim|claimable 零命中。另含 defer under load（负载高推迟本轮领奖）。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-38",
+      "type": "feat",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "title": "偷师好友建档 + 菜系等级筛选 + 外菜系新菜自动收录",
+      "scope": [
+        "core/src/services/restaurant/auto-social.ts",
+        "core/src/services/friend/"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 6eade882 / c6699a2a（auto-social.ts +635）。要点：好友侧建档（gid→餐厅快照）、按菜系等级筛偷师目标、偷师到本仓未收录的新菜自动写进 catalog。这是 F-36 的上下文依赖，建议先做 F-36。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-39",
+      "type": "refactor",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "title": "通知领取调度统一入口 + 同账号消费互斥（避免 auto-social/auto-staff 并发领）",
+      "scope": [
+        "core/src/services/restaurant/"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 39a7a279（restaurant-automation.ts/actions.ts/auto-budget.ts/round.ts/transport.ts 多点）。本仓无 auto-budget.ts/round.ts，auto-social.ts 与 auto-staff.ts 各自领通知。按看板口径不整文件替换：在单体布局里收敛成单一调度入口 + 同账号互斥。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-40",
+      "type": "fix",
+      "lane": "backend-gameplay",
+      "owner": "玩法后端",
+      "title": "1000020 进场被拒按跳过处理，且不误发 LeaveScene",
+      "scope": [
+        "core/src/services/restaurant/auto-social.ts"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 ceaabbcc。本仓 core/src/services/restaurant/auto-social.ts:53 RETRY_USE_CODES = new Set([1000020, 1020001]) 把 1000020 当重试；1054101 已按跳过（index.ts:2457 STUDY_NOT_OPEN_CODE）。上游口径：1000020 跳过该好友且不发 LeaveScene，否则未进场就发离场刷失败。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-41",
+      "type": "fix",
+      "lane": "panel-api",
+      "owner": "面板后端",
+      "title": "每日分享重复领取告警去重 + 未解锁图鉴/商店/场景轮询静默",
+      "scope": [
+        "core/src/utils/network.ts",
+        "core/src/services/illustrated.ts",
+        "core/src/services/rare-shop-auto.ts",
+        "core/src/services/rare-shop.ts"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 b9dead2c / 70b90385。core/src/services/share.ts:95,138 已有「分享礼包今日已领取」静默；缺 core/src/utils/network.ts(+12) 的告警去重，以及 illustrated.ts(+10)/rare-shop-auto.ts(+17)/rare-shop.ts(+6) 遇未解锁直接跳过不刷日志。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "crossLane": [
+        "backend-gameplay",
+        "proto-net"
+      ]
+    },
+    {
+      "id": "F-42",
+      "type": "feat",
+      "lane": "panel-api",
+      "owner": "面板后端",
+      "title": "新建 scene-log-store 场景日志存储并接 runtime-engine/data-provider/account-routes",
+      "scope": [
+        "core/src/runtime/scene-log-store.ts",
+        "core/src/runtime/",
+        "core/src/controllers/"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 21ab0907。本仓 core/src/runtime/scene-log-store.ts 不存在；上游 184 行等价物 + runtime-engine.ts(5)/data-provider.ts(8)/account-routes.ts(2)。只搬存储，不搬共享侧栏布局（那是既定选择，见 upstream-gap.md 第四节）。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-43",
+      "type": "fix",
+      "lane": "panel-api",
+      "owner": "面板后端",
+      "title": "餐厅查询排队超时后前端不再转圈（transport 超时口径 + store 收敛）",
+      "scope": [
+        "core/src/services/restaurant/transport.ts",
+        "web/src/stores/restaurant.ts"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 f3619589 / 81f41ee9。core/src/services/automation-lock.ts 已在本仓（107 行上游改动），缺 core/tests/restaurant-queue.test.js(135)、web/src/stores/restaurant.ts(31)、transport.ts(41) 的排队超时改造。跨 web/ 需报跨车道或改派。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "crossLane": [
+        "backend-gameplay",
+        "web-panel"
+      ]
+    },
+    {
+      "id": "F-44",
+      "type": "feat",
+      "lane": "panel-api",
+      "owner": "面板后端",
+      "title": "流水归因修正 + 经营/未归因拆分 + 筛选导出（currency-ledger/ledger-export）",
+      "scope": [
+        "core/src/services/currency-ledger.ts",
+        "core/src/services/ledger-export.ts",
+        "core/src/services/operation-ledger.ts"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 a3d56a49。本仓 currency-ledger.ts / ledger-export.ts 均不存在；上游 +396/+111 行，改 operation-ledger.ts(77)/commerce.ts(26)/mall.ts(41)/farm/api.ts(59) 等 15 文件。工作量最大，建议排最后。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "crossLane": [
+        "backend-gameplay"
+      ]
+    },
+    {
+      "id": "F-45",
+      "type": "fix",
+      "lane": "web-panel",
+      "owner": "面板前端",
+      "title": "iOS Safari 视口适配：viewport-fit=cover + safe-area-inset-* + dvh",
+      "scope": [
+        "web/index.html",
+        "web/src/App.vue",
+        "web/src/components/"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 6adeeb3b / 28ed21e7，上游另有 docs/ios-safari-mobile-fix.md 82 行清单。本仓 web/index.html 与 web/src/App.vue 内 safe-area|dvh|Safari 零命中。优先级最高（手机用户直接用不了、改动独立）。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-46",
+      "type": "feat",
+      "lane": "web-panel",
+      "owner": "面板前端",
+      "title": "装修房间可视化比例/朝向渲染 + RestaurantLevel.json 楼层数据",
+      "scope": [
+        "web/src/components/restaurant/partitions/BuildPartition.vue",
+        "core/src/gameConfig/restaurant/RestaurantLevel.json"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 1d79f394 / bf77238c。本仓无可视化房间（只有 BuildPartition.vue 的「朝向」列 :156），缺 RestaurantLevel.json（上游 402 行）。数据文件在 core/src/gameConfig/ 属通信协议车道，需一起提跨车道。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "crossLane": [
+        "proto-net"
+      ]
+    },
+    {
+      "id": "F-47",
+      "type": "feat",
+      "lane": "web-panel",
+      "owner": "面板前端",
+      "title": "新建 web/src/utils/runtime-log.ts 的 RUNTIME_EVENT_LABELS 中文事件名（约 80 条）",
+      "scope": [
+        "web/src/utils/runtime-log.ts"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 6eade882。本仓 web/src/utils/runtime-log.ts 不存在；只新建映射表并替换调用点，别处只引用。与 F-34（后端模块标签）配套。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null
+    },
+    {
+      "id": "F-48",
+      "type": "fix",
+      "lane": "proto-net",
+      "owner": "通信协议",
+      "title": "宠物旅行结伴协议修复（TravelGrowthFundOperateRequest 逐字段核）",
+      "scope": [
+        "core/src/proto/travelpb.proto",
+        "core/src/services/activity-center/travel.ts",
+        "core/src/utils/proto.ts"
+      ],
+      "dependsOn": [],
+      "note": "依据上游 adb12e79 / e40a050a（travelpb.proto +14 / activity-center/travel.ts +280 / utils/proto.ts +1）。本仓 travel-carry.ts、travel-auto.ts 已在，协议侧不对。范围跨 proto 与 services/activity-center，需报跨车道。",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "crossLane": [
+        "backend-gameplay"
+      ]
     }
   ]
 }
