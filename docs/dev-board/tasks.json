@@ -675,7 +675,7 @@
       "type": "chore",
       "lane": "qa",
       "owner": "质量医生",
-      "status": "todo",
+      "status": "done",
       "title": "上游搬运配套用例：牧场回执 / 研发试配探测 / 好友缓存 / 极速偷师唤醒 / 招募空位语义 / 送花跳过",
       "scope": [
         "core/tests/",
@@ -690,7 +690,9 @@
         "F-24",
         "F-25"
       ],
-      "note": "逐项锁行为：F-19 扣量/余量/目标三者不一致必须 unknown 且空背包不当作零；F-20 1054209 一次后 requiredCount 被记住、单轮不超过 8 次、池外 ingredient 被过滤；F-21 盘缓存命中后不再发请求且 name 缺省为 GID:<gid>；F-22 status=1 且剩余 0 秒时 10s 后重试、status=2 时立即唤醒、跨好友择优取最高等级；F-23 StaffQuota.max=0 允许继续招、max=1 招满即止；F-24 亲密度满额不发包。用例只写测试目录，实现改动交各车道。"
+      "note": "逐项锁行为：F-19 扣量/余量/目标三者不一致必须 unknown 且空背包不当作零；F-20 1054209 一次后 requiredCount 被记住、单轮不超过 8 次、池外 ingredient 被过滤；F-21 盘缓存命中后不再发请求且 name 缺省为 GID:<gid>；F-22 status=1 且剩余 0 秒时 10s 后重试、status=2 时立即唤醒、跨好友择优取最高等级；F-23 StaffQuota.max=0 允许继续招、max=1 招满即止；F-24 亲密度满额不发包。用例只写测试目录，实现改动交各车道。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-27",
