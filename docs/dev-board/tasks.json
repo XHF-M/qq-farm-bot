@@ -307,13 +307,14 @@
         "core/src/services/restaurant/auto.ts",
         "core/src/core/worker.ts"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "玩法后端",
       "dependsOn": [
         "C-01"
       ],
-      "note": "用户报：设置里 restaurant_auto_study_recall/tuition/expose/dispatch 全开，但巡查轮次没有偷学动作。已知线索：worker.ts:940-943 把 settings 键映射成 run() 的 flags（studyRecall/studyTuition/studyExpose/studyDispatch），auto.ts:118 用 flags 判定 studyEnabled，auto.ts:260-274 才进偷学分支，读不到 snapshot.study 就 skip(\"偷学\", \"没读到偷学状态\")。要查清是 snapshot.study 没取、巡查路径没走 auto.run、还是开关读取层丢了键。复现与根因写清楚再改。",
-      "startedAt": "2026-12-30"
+      "note": "根因：studyingCount 用 !canRecall 反推，把已结算/已中断历史记录当成在学，永久挡住派学；已按 state/end_reason 与学时过期修正，auto.ts 透传真实失败原因；新增 4 条用例，typecheck 绿，全量 880/868/12 与基线一致；代码 ac2880a3，用例在 qa 车道待入库",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-09",
@@ -324,12 +325,13 @@
         "core/src/services/restaurant/share.ts",
         "core/src/config/restaurant-automation.ts"
       ],
-      "status": "todo",
+      "status": "doing",
       "owner": "玩法后端",
       "dependsOn": [
         "F-08"
       ],
-      "note": "用户 12-30 需求：餐厅成长任务是否已有「自动分享→奖励翻倍」。主控初查结论：翻倍机制本身是通用的——core/src/services/task.ts:49-56 claimTaskReward(taskId, doShared) 发 do_shared 字段；task.ts:542-545 自动领取时 useShare = task.shareMultiple > 1，即任务若带 share_multiple>1 就自动按翻倍领。牧场手点路径同口径在 core/src/services/ranch/actions.ts:525。餐厅成长任务 = sceneId 3 / 500001+（task.ts:35-37）。所以真正要查三件事：①自动领取循环有没有扫 sceneId=3；②餐厅成长任务服务端返回的 share_multiple 是否 >1（=1 说明服务端没给餐厅开这个活动）；③是否需要先上报分享再领（ranch/daily-share.ts 那套 ReportShare+ClaimShareReward）。core/src/services/restaurant/share.ts 只有每日分享 share_id=204 固定奖 80041:1，没有翻倍。缺失就补，新增开关默认关。"
+      "note": "用户 12-30 需求：餐厅成长任务是否已有「自动分享→奖励翻倍」。主控初查结论：翻倍机制本身是通用的——core/src/services/task.ts:49-56 claimTaskReward(taskId, doShared) 发 do_shared 字段；task.ts:542-545 自动领取时 useShare = task.shareMultiple > 1，即任务若带 share_multiple>1 就自动按翻倍领。牧场手点路径同口径在 core/src/services/ranch/actions.ts:525。餐厅成长任务 = sceneId 3 / 500001+（task.ts:35-37）。所以真正要查三件事：①自动领取循环有没有扫 sceneId=3；②餐厅成长任务服务端返回的 share_multiple 是否 >1（=1 说明服务端没给餐厅开这个活动）；③是否需要先上报分享再领（ranch/daily-share.ts 那套 ReportShare+ClaimShareReward）。core/src/services/restaurant/share.ts 只有每日分享 share_id=204 固定奖 80041:1，没有翻倍。缺失就补，新增开关默认关。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-10",
@@ -361,6 +363,65 @@
         "F-10"
       ],
       "note": "后端 F-10 修好字段映射后前端改两处：1) web/src/components/restaurant/RestaurantPanel.vue:3930 `candidate.tierName || `档位 ${candidate.job}`` 回退到岗位号是错的（显示「档位 0」），应回退 tierId 或「未知档位」；2) :3927 `:key=\"candidate.staffId\"` 在 staffId 为空时会重复，键改用 cfgId+gid。雇佣代价展示随 F-10 的 hireCost 契约走，若代价从 {itemId,count} 变为 wage 口径同步改 :3931。"
+    },
+    {
+      "id": "F-12",
+      "title": "餐厅自动补货改为按库存百分比阈值触发（新增可配置百分比）",
+      "type": "feature",
+      "lane": "backend-gameplay",
+      "scope": [
+        "core/src/services/restaurant/auto.ts",
+        "core/src/services/restaurant/index.ts",
+        "core/src/types/config.ts",
+        "core/src/config/restaurant-automation.ts"
+      ],
+      "status": "todo",
+      "owner": "玩法后端",
+      "dependsOn": [
+        "F-08"
+      ],
+      "note": "用户需求（m00127 区）：「自动补货目前是什么逻辑，什么时候补货，新增一个自动化设置，可以设置按百分比补货，不用每次巡查都补货」。现状（主控已查证）：开关 restaurant_auto_restock（core/src/types/config.ts:167-168，默认关）→ auto.ts:176-186 每轮巡查读 snapshot.restockSlotCount，>0（或 undefined 老快照）就调 restockAll → worker.ts:916 restaurant.restockRestaurantDish(undefined, true) → index.ts:1395-1455 逐个槽位 RestockDish，count = capacity - remaining 直接补满；预检在 index.ts:2033-2037，条件是 已解锁 && dishId 非空 && capacity>0 && remaining<capacity（即「只要不满就补」，不管少 1 份还是少 99 份）。要做的：新增设置键 restaurant_restock_threshold_percent（整数 0-99，默认 0 = 保持现状「不满就补」，行为不变），语义 = 仅当某槽位 remaining/capacity*100 <= 阈值 时才补；补货量仍补满到 capacity（用户只要求触发条件，不要求补到部分）。快照 index.ts:2117 restockSlotCount 与 restockSlots[]（已带 remaining/capacity）按同一阈值过滤，避免「预检说不用补、RPC 前又补」的口径分裂；auto.ts 的 skip 日志要把阈值和每条槽位的百分比写出来（现在只说「所有槽位都已满仓」，阈值生效后要能看出为什么跳过）。注意老快照没有该键时按 0 处理（不能因为配置缺失就永远不补）。前端设置 UI 见 F-15。要测试：core/tests/restaurant-auto.test.js 已有补货用例，补一条阈值边界（刚好等于阈值要补、低于阈值不补、0 阈值等价旧行为）；typecheck 绿、全量测试不新增失败。"
+    },
+    {
+      "id": "F-13",
+      "title": "菜谱「查看配方」只弹一句「已掌握菜谱」：返回值被丢弃，应展示食材清单并记住已揭示状态",
+      "type": "bug",
+      "lane": "web-panel",
+      "scope": [
+        "web/src/components/restaurant/RestaurantPanel.vue"
+      ],
+      "status": "todo",
+      "owner": "面板前端",
+      "note": "用户报（m00136 区）：「菜谱页面中的查看配方按钮，点完只提示已掌握菜谱，那这个按钮就没什么实际用途，一个提示没有实际功能」。主控已查证后端是好的：core/src/services/restaurant/actions.ts:177-189 doRevealRecipe 发 RevealRecipe 并返回 ingredientIds / ingredients（含食材名、图标、稀有度）/ costs / notice「已揭示配方：A、B、C」；proto core/src/proto/restaurantpb.proto:310-313 RevealRecipeReply = { repeated int64 ingredient_ids = 1; repeated corepb.Item costs = 2 }。问题在前端：web/src/components/restaurant/RestaurantPanel.vue:2143-2145 revealRecipe() 直接 operateAction('revealRecipe', { dishId }, '已揭示配方')，把返回的 ingredients/costs 全丢了，只把 notice 塞进 rest-msg 一行提示，所以用户看到的就是「一句提示」。要做的：1) 点「查看配方」后弹一个配方弹窗（复用现有 rest-modal），列出食材图标+名称+（若 proto 只有 id 没数量，至少列食材，并显示本次消耗 costs）；2) 揭示后菜谱行要能记住「已揭示」，别每次都能再点一次（先查 GetAllRecipeProgress 回包里有无 reveal 相关字段；若没有持久化字段，退化为「本次会话内记住 + 按钮文案改成已揭示」，并在 note 里说明需通信协议补字段）；3) 保持 recipe.trial?.canReveal 的显示条件（RestaurantPanel.vue:3741-3749 那块 v-if）。注意别改 trial 流程（试做）。web typecheck 不许新增错误。"
+    },
+    {
+      "id": "F-14",
+      "title": "餐厅页提示从常驻 rest-msg 改为 toast 自动消失",
+      "type": "feature",
+      "lane": "web-panel",
+      "scope": [
+        "web/src/components/restaurant/RestaurantPanel.vue"
+      ],
+      "status": "todo",
+      "owner": "面板前端",
+      "note": "用户需求（m00198 区）：「目前所有页面的提示都是在 rest-msg 提示，占据了页面高度，改成 toast 等提示，定时自动关掉」。现状：只有 web/src/components/restaurant/RestaurantPanel.vue 用 rest-msg（12 处），actionNotice / actionError 由 operateAction（:2055-2082）写入并常驻渲染，占页面高度。已有现成基建别自造：web/src/stores/toast.ts 的 useToastStore，已有 success/error/warning/info，默认 duration 3000/5000/4000 且自带同消息去重与 2 秒防抖，main.ts 已在用。要做的：operateAction / quietAction / 各处 actionNotice 写入改成 toast.success / toast.error，删掉 rest-msg 的模板与样式；异常（actionError）用 toast.error，成功用 toast.success；需要保留的长期状态（例如「未开业」「余额不足」这类需要用户处理的）可以留一条静态 banner，但普通操作回执一律 toast。web typecheck 不许新增错误。"
+    },
+    {
+      "id": "F-15",
+      "title": "餐厅自动化设置面板加「补货阈值百分比」输入",
+      "type": "feature",
+      "lane": "web-panel",
+      "scope": [
+        "web/src/components/settings/RestaurantAutomationCard.vue",
+        "web/src/stores/setting.ts",
+        "web/src/components/restaurant/RestaurantPanel.vue"
+      ],
+      "status": "todo",
+      "owner": "面板前端",
+      "dependsOn": [
+        "F-12"
+      ],
+      "note": "配合 F-12 的 restaurant_restock_threshold_percent（0-99，0 = 不满就补）。参考现有数字项写法：web/src/components/settings/RestaurantAutomationCard.vue:42 CHECK_MIN_KEY = restaurant_check_minutes 那套（RestaurantPanel.vue:1099-1131 有同样的 clamp 逻辑，两处都要改，否则两套面板口径不一致）；开关列表在 RestaurantAutomationCard.vue:29-30、RestaurantPanel.vue:1150-1151。要求：输入框 clamp 到 0-99 整数、默认 0，旁边一句话说明「库存低于该百分比才补货，0 表示不满就补」；保存后触发自动刷新（同 :1201 的 dirty 判断）；web/src/stores/setting.ts:172 的 Restaurant 类型补上该键。"
     }
   ]
 }
