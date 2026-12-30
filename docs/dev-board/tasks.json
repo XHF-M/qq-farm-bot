@@ -1344,9 +1344,9 @@
       "type": "fix",
       "lane": "backend-gameplay",
       "owner": "玩法后端",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null,
+      "status": "done",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30",
       "title": "ledger-export 三处缺陷：csvCell 漏 - 号、formatDateTime 每格新建、非法时区兜底不输出本地时间",
       "scope": [
         "core/src/services/ledger-export.ts",
@@ -1354,7 +1354,7 @@
         "core/tests/"
       ],
       "dependsOn": [],
-      "note": "质量医生在 F-57 回归用例（cac66cba）里报的三条生产侧发现，交 F-44 车道修。\n1. core/src/services/ledger-export.ts:11 的 csvCell 正则是 /^[=+@]/，漏了 - ：CSV 公式注入还能从「-1+1」进来。要改成覆盖 - 号（注意：纯负数金额是否也该转义，一并想清楚并在用例里定死口径）。\n2. formatDateTime（ledger-export.ts:24-38）每格新建 Intl.DateTimeFormat，5 万行导出耗时 8.1 秒；按 timeZone 缓存实例即可。\n3. 同函数非法时区兜底只返回日期，注释里说的「本地时间」没输出——要么改代码输出本地时间，要么改注释对齐实际，但得在用例里锁住行为。\n4. 顺带（质量医生的建议，你定要不要做）：网络层 5 秒归因窗口没有可注入测试缝，只能源码断言兜住；可考虑导出 __getRecentCompletedForTest() 之类的测试钩子，让行为用例能真跑。\n验收：先补失败用例（CSV 的 - 开头转义、时区缓存复用、非法时区行为），再修；核心全量不降。"
+      "note": "质量医生在 F-57 回归用例（cac66cba）里报的三条生产侧发现，交 F-44 车道修。\n1. core/src/services/ledger-export.ts:11 的 csvCell 正则是 /^[=+@]/，漏了 - ：CSV 公式注入还能从「-1+1」进来。要改成覆盖 - 号（注意：纯负数金额是否也该转义，一并想清楚并在用例里定死口径）。\n2. formatDateTime（ledger-export.ts:24-38）每格新建 Intl.DateTimeFormat，5 万行导出耗时 8.1 秒；按 timeZone 缓存实例即可。\n3. 同函数非法时区兜底只返回日期，注释里说的「本地时间」没输出——要么改代码输出本地时间，要么改注释对齐实际，但得在用例里锁住行为。\n4. 顺带（质量医生的建议，你定要不要做）：网络层 5 秒归因窗口没有可注入测试缝，只能源码断言兜住；可考虑导出 __getRecentCompletedForTest() 之类的测试钩子，让行为用例能真跑。\n验收：先补失败用例（CSV 的 - 开头转义、时区缓存复用、非法时区行为），再修；核心全量不降。\n【完成 2026-12-30】4c7160da：三条全修——csvCell 覆盖 - 号（纯数字 -1200/-12.5 不转义，口径写进用例）、formatDateTime 按 timeZone 缓存实例（老写法 50k 次构造 6114ms → 整张 50k 行导出 654ms）、非法时区降级到 CONFIG.timeZone 仍输出完整「YYYY-MM-DD HH:mm:ss」。\n22cd7c82：道具商店归因改走 buildLedgerAttribution（farm.manual|auto.buy_props:<id>），currency-ledger 读取时把新键与历史 farm.props.buy:<id> 一起折到 farm.buy_props:<id>，历史流水不分裂。\n43307511：可选第 4 条做了——network.ts 抽出 trimRecentCompletedRequests + 三个 __*ForTest 钩子，新增 2 条行为用例跑通 5 秒裁剪/40 条上限/方向过滤。\n验证：core tsc --noEmit 0；全量 1195/1195/0；eslint 改动文件 0。"
     }
   ]
 }

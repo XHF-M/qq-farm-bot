@@ -18,12 +18,6 @@
 | F-59 | 自动化页所有选项改为统一一个保存条/保存按钮（去掉每个分组各自的保存按钮） | 面板前端 | F-58 | 用户要求（2026-12-30 22:43）：所有自动化的所有选项修改完，只要一个保存按钮，不要每个单独一个。
 现状：web/src/components/settings/AutomationSettingsForm.vue:1163 自己有保存按钮并 emit save；web/src/components/restaurant/RestaurantPanel.vue 也有保存条（:1060 注释：只改本地草稿、出现保存条再点保存）；web/src/views/Settings.vue:2268 与 web/src/views/RanchStrategy.vue:159/175 各有一套。
 目标：整页只有一个落盘入口，任何改动汇总到同一份草稿，未保存时统一提示（含「有 N 项未保存」），路由离开前提示；保存一次落盘全部。F-58 回存已修，可以做这条。 |
-| F-63 | ledger-export 三处缺陷：csvCell 漏 - 号、formatDateTime 每格新建、非法时区兜底不输出本地时间 | 玩法后端 | - | 质量医生在 F-57 回归用例（cac66cba）里报的三条生产侧发现，交 F-44 车道修。
-1. core/src/services/ledger-export.ts:11 的 csvCell 正则是 /^[=+@]/，漏了 - ：CSV 公式注入还能从「-1+1」进来。要改成覆盖 - 号（注意：纯负数金额是否也该转义，一并想清楚并在用例里定死口径）。
-2. formatDateTime（ledger-export.ts:24-38）每格新建 Intl.DateTimeFormat，5 万行导出耗时 8.1 秒；按 timeZone 缓存实例即可。
-3. 同函数非法时区兜底只返回日期，注释里说的「本地时间」没输出——要么改代码输出本地时间，要么改注释对齐实际，但得在用例里锁住行为。
-4. 顺带（质量医生的建议，你定要不要做）：网络层 5 秒归因窗口没有可注入测试缝，只能源码断言兜住；可考虑导出 __getRecentCompletedForTest() 之类的测试钩子，让行为用例能真跑。
-验收：先补失败用例（CSV 的 - 开头转义、时区缓存复用、非法时区行为），再修；核心全量不降。 |
 
 ## 阻塞
 
@@ -33,7 +27,6 @@ _空_
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| F-51 | 新增 GET /api/restaurant/levels 暴露餐厅静态装饰配置（家具占格几何 + zone，供装修房间预览） | 面板前端 | F-49 | 提交 fc1b1c73：新增 core/src/controllers/admin/restaurant-levels.ts（GET /api/restaurant/levels DTO：floor/grid/directions/zones/furniture/sources），restaurant-routes.ts 挂路由（authRequired + x-account-id 校验，{ok,data}）。zones 7 条（boundsRule 按 cols/rows 重算，104 不可编辑无 bounds，allowedDirections 由 dirMask 展开），furniture 72 条带 furniture-geometry 的 geometry + gridSizeByDirection，grid 参数含 proj 公式。core typecheck exit 0、eslint 0、全量 test 1069/1069/0（新增 7 条 restaurant-levels.test.js）。 |
 | F-52 | 家具几何字段透传：furniture DTO 补 gridWidth/gridHeight/defaultDirection/directionMask/canDrag/placeLayer | 玩法后端 | F-49 | 提交 962ff202：新建 core/src/services/restaurant/furniture-geometry.ts（72 条 gameConfig 几何索引 + attachFurnitureGeometry 合入 DTO），index.ts 背包聚合行与 catalog.furniture 均带 geometry 子对象；dir=2/4 宽高互换、default_direction 中文转 1..4 按配置原样下发（18110001 掩码冲突仅标 defaultDirectionAllowed=false）、mask null 按全朝向、缺失配置 fallback 1×1+source。typecheck exit 0、eslint 0 告警、全量 core test 1038/1038/0（新增 10 条 restaurant-furniture-geometry.test.js）。 |
 | F-53 | 活动中心 8 个服务补显式 ledgerAttribution 归因声明（F-44 拆分第 2 块的 activity-center 部分） | 通信协议 | F-44 | 0a840499：活动中心 7 个服务补显式归因（charity/pet-diary/qingmei/qixi/stellar/travel/yishuhuanfu），复用 ledger-attribution 构造器（键=域.来源模式.动作[:商品]）；travel rpc() 增加可选归因透传参数，16 处写操作补齐，只读请求不声明归因；本仓无 winter-wish.ts 故上游 7 文件中落地 7 个（winter-wish 缺席）；新增 core/tests/activity-ledger-attribution.test.js 7 条；core typecheck exit 0，全量 test 1189/1189/0，7 文件 eslint 与改前逐文件持平；文档 upstream-gap.md 第十一节 |
 | F-54 | commerce / mall / skin-shop / warehouse 补 ledgerAttribution 归因声明（F-44 拆分第 2 块的商业线） | 玩法后端 | F-44 | 依据上游 a3d56a49。与 F-53/F-55 同批拆分，只做商业/商城/皮肤店/仓库四个文件的归因声明。排在 F-44 收口之后。 |
@@ -52,6 +45,16 @@ web 侧：web/src/stores/setting.ts:212 有类型；web/src/components/settings/
 | F-60 | 手动雇佣可选时长 6/12/24 小时（后端 HireStaffRequest 传时长） | 玩法后端 | - | 用户要求（2026-12-30 22:44）：候选列表手动雇佣可选 6/12/24 小时。
 实现（676a9d65）：HireStaffRequest 没有独立时长字段，时长由 HireTarget.tier_id 表示（staff_tiers：1=6h / 2=12h / 3=24h，按 hireSec 换算）。手动雇佣传 hours（也接受 hireHours / hire_hours），只认 {6,12,24}，换算成 tier_id 传 RPC；不传时沿用旧逻辑（默认 1 = 6h）。非法值或 hours 与显式 tierId 冲突 → RESTAURANT_INVALID_INPUT 且不发 RPC。回包新增 tierId 与 hours。自动雇佣的 restaurant_hire_hours 未改。用例 6 条，全量 1182/0。 |
 | F-61 | 雇员候选列表手动雇佣加 6/12/24 小时选择器（接 F-60） | 面板前端 | F-60 | 实现（a85d0916）：雇用确认弹窗加「雇佣时长」单选 6/12/24 小时（默认候选主档），切档即时更新档位与代价，并列各档报价；只传 hours 不传 tierId。restaurant-hire.mjs 新增 hireCostForHours() / defaultHireHours() + 3 条用例。顺带修原有移动端 bug：.rest-modal 加 grid-template-columns: minmax(0,1fr)，390px 视口弹窗 440px 溢出 → 342px。web test 190/190、typecheck 0 错、build 过。 |
+| F-63 | ledger-export 三处缺陷：csvCell 漏 - 号、formatDateTime 每格新建、非法时区兜底不输出本地时间 | 玩法后端 | - | 质量医生在 F-57 回归用例（cac66cba）里报的三条生产侧发现，交 F-44 车道修。
+1. core/src/services/ledger-export.ts:11 的 csvCell 正则是 /^[=+@]/，漏了 - ：CSV 公式注入还能从「-1+1」进来。要改成覆盖 - 号（注意：纯负数金额是否也该转义，一并想清楚并在用例里定死口径）。
+2. formatDateTime（ledger-export.ts:24-38）每格新建 Intl.DateTimeFormat，5 万行导出耗时 8.1 秒；按 timeZone 缓存实例即可。
+3. 同函数非法时区兜底只返回日期，注释里说的「本地时间」没输出——要么改代码输出本地时间，要么改注释对齐实际，但得在用例里锁住行为。
+4. 顺带（质量医生的建议，你定要不要做）：网络层 5 秒归因窗口没有可注入测试缝，只能源码断言兜住；可考虑导出 __getRecentCompletedForTest() 之类的测试钩子，让行为用例能真跑。
+验收：先补失败用例（CSV 的 - 开头转义、时区缓存复用、非法时区行为），再修；核心全量不降。
+【完成 2026-12-30】4c7160da：三条全修——csvCell 覆盖 - 号（纯数字 -1200/-12.5 不转义，口径写进用例）、formatDateTime 按 timeZone 缓存实例（老写法 50k 次构造 6114ms → 整张 50k 行导出 654ms）、非法时区降级到 CONFIG.timeZone 仍输出完整「YYYY-MM-DD HH:mm:ss」。
+22cd7c82：道具商店归因改走 buildLedgerAttribution（farm.manual|auto.buy_props:<id>），currency-ledger 读取时把新键与历史 farm.props.buy:<id> 一起折到 farm.buy_props:<id>，历史流水不分裂。
+43307511：可选第 4 条做了——network.ts 抽出 trimRecentCompletedRequests + 三个 __*ForTest 钩子，新增 2 条行为用例跑通 5 秒裁剪/40 条上限/方向过滤。
+验证：core tsc --noEmit 0；全量 1195/1195/0；eslint 改动文件 0。 |
 
 ## 车道分工
 
