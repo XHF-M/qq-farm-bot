@@ -32,11 +32,18 @@ const props = withDefaults(defineProps<{
   listClass?: string
   levelInSignature?: boolean
   defaultModule?: string
+  /**
+   * 概览页紧凑头：标题 + 最近 N 条 + 农场/好友/全部 三段页签 + 自动滚动开关，
+   * 隐藏五档筛选条与筛选胶囊（概览页只回答「在跑什么」，不承担排查）。
+   * 关掉时保持原样，牧场页 / 日志页（DefaultLayout 里的排查视图）不受影响。
+   */
+  compactHeader?: boolean
 }>(), {
   maxLogs: 300,
   listClass: '',
   levelInSignature: false,
   defaultModule: '',
+  compactHeader: false,
 })
 
 const statusStore = useStatusStore()
@@ -77,6 +84,69 @@ const filter = reactive({ module: '', submodule: '', event: '', keyword: '', lev
 const hasActiveLogFilter = computed(() =>
   !!(filter.module || filter.submodule || filter.event || filter.keyword || filter.level),
 )
+
+// 紧凑头三段页签：概览页只分「农场 / 好友 / 全部」。
+// 页签不写进 filter.module —— 它和下方的五档筛选是两套状态，写进去会把「筛选激活」误判成真、
+// 顺带关掉实时日志。语义按效果图：农场页签 = 本空间（农场+好友+仓库+任务，效果图里农场页签
+// 就混着好友与任务行）；好友页签 = 只好友互动；全部页签 = 不限模块（含牧场/餐厅/活动）。
+type CompactTabKey = 'farm' | 'friend' | 'all'
+const COMPACT_TABS: { key: CompactTabKey, label: string }[] = [
+  { key: 'farm', label: '农场' },
+  { key: 'friend', label: '好友' },
+  { key: 'all', label: '全部' },
+]
+const COMPACT_MODULE_QUERY: Record<CompactTabKey, string | undefined> = {
+  farm: 'farm,friend,warehouse,task',
+  friend: 'friend',
+  all: undefined,
+}
+const compactTabValue = ref<CompactTabKey>('farm')
+const compactTab = computed(() => compactTabValue.value)
+// 页签本身也是筛选（后端按 module 过滤），有页签筛选时关掉实时推送，
+// 否则别的模块的新日志会越过页签混进概览页的列表里。
+const logFilterActive = computed(() =>
+  hasActiveLogFilter.value || (props.compactHeader && compactTabValue.value !== 'all'),
+)
+
+// 概览页紧凑行：标签收成一枚胶囊（农场 / 好友 / 任务 / 牧场 / 仓库），
+// 视觉规范要求「卡片内不出现第二层带底色小卡」，所以行本身不要底色。
+function compactTag(log: any): { label: string, cls: string } {
+  const path = getModulePath(log)
+  if (path.includes('好友'))
+    return { label: '好友', cls: 'is-friend' }
+  if (path.includes('牧场'))
+    return { label: '牧场', cls: 'is-ranch' }
+  if (path.includes('任务'))
+    return { label: '任务', cls: 'is-task' }
+  if (path.includes('活动'))
+    return { label: '活动', cls: 'is-activity' }
+  if (path.includes('仓库'))
+    return { label: '仓库', cls: 'is-storage' }
+  return { label: '农场', cls: 'is-farm' }
+}
+
+// 紧凑行按设计稿只保留「时间 · 模块标签 · 正文」三列，事件名不再重复渲染
+function displayEvent(log: any): string {
+  if (props.compactHeader)
+    return ''
+  return getEventLabel(log.meta?.event)
+}
+
+function setCompactTab(key: CompactTabKey) {
+  if (compactTabValue.value === key)
+    return
+  compactTabValue.value = key
+  filter.submodule = ''
+  filter.event = ''
+  statusStore.setRealtimeLogsEnabled(!logFilterActive.value)
+  loadLogs(true)
+}
+
+function toggleAutoScroll() {
+  autoScroll.value = !autoScroll.value
+  if (autoScroll.value)
+    scrollToBottom()
+}
 
 // 二级子模块选项：有父模块时跟随父模块；无父模块时展示全部子模块（去重）
 const submoduleOptions = computed(() => {
@@ -274,7 +344,9 @@ function collapseCycles(logs: any[]): any[] {
 const logGroups = computed<LogGroup[]>(() => {
   const groups: LogGroup[] = []
   // 先聚合、后截断：保证显示的是 maxLogs 条「聚合后的实际日志」
-  const collapsed = collapseCycles(allLogs.value).slice(-props.maxLogs)
+  const tail = collapseCycles(allLogs.value).slice(-props.maxLogs)
+  // 紧凑卡片（概览页）按效果图把最新一条放最上面；其它页面维持「新日志在下 + 自动贴底」
+  const collapsed = props.compactHeader ? [...tail].reverse() : tail
   for (const log of collapsed) {
     const level = getLogLevel(log)
     const signature = `${props.levelInSignature ? level + '|' : ''}${log.tag}|${log.meta?.event || ''}|${String(log.msg || '').replace(/\d+/g, '#')}`
@@ -333,7 +405,7 @@ function clearAllLogFilters() {
 
 async function loadLogs(force = false) {
   if (!currentAccountId.value) return
-  if (force || hasActiveLogFilter.value || !realtimeConnected.value) {
+  if (force || logFilterActive.value || !realtimeConnected.value) {
     // 子模块是事件级归类：对 byEvents 型子模块不传 event 给后端，改为拉全量后前端过滤
     const submoduleKey = `${filter.module}:${filter.submodule}`
     const byEvents = filter.submodule && (
@@ -343,7 +415,9 @@ async function loadLogs(force = false) {
     await statusStore.fetchLogs(currentAccountId.value, {
       // 拉满缓存冗余，保证聚合前有足够原始行；聚合后再截到 maxLogs
       limit: LOG_CACHE_LIMIT,
-      module: filter.module ? (PARENT_MODULE_QUERY[filter.module] || filter.module) : undefined,
+      module: props.compactHeader
+        ? COMPACT_MODULE_QUERY[compactTabValue.value]
+        : (filter.module ? (PARENT_MODULE_QUERY[filter.module] || filter.module) : undefined),
       event: filter.event && !byEvents ? filter.event : undefined,
       keyword: filter.keyword || undefined,
       // 等级统一走后端 level（读 meta.level），前端 getLogLevel 同源兜底
@@ -360,7 +434,7 @@ watch(currentAccountId, async () => {
   await loadLogs(true)
   scrollToBottom()
 })
-watch(hasActiveLogFilter, (enabled) => {
+watch(logFilterActive, (enabled) => {
   statusStore.setRealtimeLogsEnabled(!enabled)
   loadLogs()
 })
@@ -368,7 +442,10 @@ watch(hasActiveLogFilter, (enabled) => {
 function onLogScroll(e: Event) {
   const el = e.target as HTMLElement
   if (!el) return
-  autoScroll.value = el.scrollHeight - el.scrollTop - el.clientHeight < 50
+  // 紧凑卡片里最新一条在最上面，所以「贴顶」就是跟随最新
+  autoScroll.value = props.compactHeader
+    ? el.scrollTop < 40
+    : el.scrollHeight - el.scrollTop - el.clientHeight < 50
 }
 
 async function clearLogs() {
@@ -394,7 +471,9 @@ function scheduleLogScroll(force = false) {
   nextTick(() => {
     if (!logContainer.value || (!force && !autoScroll.value) || logScrollFrame !== undefined) return
     logScrollFrame = window.requestAnimationFrame(() => {
-      if (logContainer.value) logContainer.value.scrollTop = logContainer.value.scrollHeight
+      if (logContainer.value) {
+        logContainer.value.scrollTop = props.compactHeader ? 0 : logContainer.value.scrollHeight
+      }
       logScrollFrame = undefined
     })
   })
@@ -405,9 +484,10 @@ function scrollToBottom() { scheduleLogScroll(true) }
 onMounted(async () => {
   // 农牧场页面各自默认筛选对应模块；用户手动删除胶囊后当前保持，
   // 但下次切换页面（组件重新挂载）或换账号会重新套用默认筛选。
-  if (props.defaultModule) filter.module = props.defaultModule
+  // 概览页紧凑头用三段页签管筛选，不走五档筛选的 defaultModule
+  if (props.defaultModule && !props.compactHeader) filter.module = props.defaultModule
   const filteredBefore = !realtimeLogsEnabled.value
-  statusStore.setRealtimeLogsEnabled(!hasActiveLogFilter.value)
+  statusStore.setRealtimeLogsEnabled(!logFilterActive.value)
   await statusStore.fetchLogFacets()
   await loadLogs(filteredBefore)
   scrollToBottom()
@@ -426,8 +506,42 @@ function formatLogTime(timeStr: string) {
 </script>
 
 <template>
-  <div class="run-log-panel flex min-h-0 flex-1 flex-col">
-    <div class="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+  <div class="run-log-panel flex min-h-0 flex-1 flex-col" :class="{ 'run-log-panel--compact': props.compactHeader }">
+    <div v-if="props.compactHeader" class="ov-logs__head">
+      <h3 class="ov-logs__title">
+        <span class="i-carbon-document" />
+        <span>运行日志</span>
+        <span class="ov-logs__count">最近 {{ props.maxLogs }} 条</span>
+      </h3>
+      <div class="ov-logs__tools">
+        <div class="ov-logs__tabs" role="tablist" aria-label="日志分组">
+          <button
+            v-for="tab in COMPACT_TABS"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            class="ov-logs__tab"
+            :class="{ 'is-active': compactTab === tab.key }"
+            :aria-selected="compactTab === tab.key"
+            @click="setCompactTab(tab.key)"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="ov-logs__switch"
+          role="switch"
+          :aria-checked="autoScroll"
+          @click="toggleAutoScroll"
+        >
+          <span class="ov-logs__switch-track" :class="{ 'is-on': autoScroll }"><span class="ov-logs__switch-thumb" /></span>
+          <span>自动滚动</span>
+        </button>
+      </div>
+    </div>
+
+    <div v-else class="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <h3 class="flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-bold">
         <span class="i-carbon-document" /> <span>运行日志</span>
       </h3>
@@ -449,7 +563,7 @@ function formatLogTime(timeStr: string) {
       </div>
     </div>
 
-    <div v-if="activeFilterChips.length" class="run-log-chips">
+    <div v-if="!props.compactHeader && activeFilterChips.length" class="run-log-chips">
       <span class="text-gray-400">筛选中</span>
       <button v-for="chip in activeFilterChips" :key="chip.key" class="run-log-chip" :title="`移除筛选：${chip.label}`" @click="removeFilter(chip.key)">
         {{ chip.label }} <span class="opacity-60">×</span>
@@ -461,12 +575,13 @@ function formatLogTime(timeStr: string) {
       <div ref="logContainer" class="run-log-scroll" @scroll="onLogScroll">
         <div v-if="!allLogs.length" class="py-8 text-center text-gray-400">暂无日志</div>
         <template v-for="(group, index) in logGroups" :key="group.uid">
-          <div v-if="showDateDivider(index)" class="run-log-date">{{ dateLabel(group.dateKey) }}</div>
+          <div v-if="!props.compactHeader && showDateDivider(index)" class="run-log-date">{{ dateLabel(group.dateKey) }}</div>
           <div class="log-row" :class="[`log-row--${group.level}`, { 'log-row--ranch': isRanchLog(group.log) }]">
             <span class="log-row__time">{{ formatLogTime(group.log.time) }}</span>
-            <span class="log-row__tag">{{ getModulePath(group.log) }}</span>
+            <span v-if="props.compactHeader" class="log-row__tag" :class="compactTag(group.log).cls">{{ compactTag(group.log).label }}</span>
+            <span v-else class="log-row__tag">{{ getModulePath(group.log) }}</span>
             <span class="log-row__body">
-              <span v-if="getEventLabel(group.log.meta?.event)" class="log-row__event">{{ getEventLabel(group.log.meta.event) }}</span>
+              <span v-if="displayEvent(group.log)" class="log-row__event">{{ displayEvent(group.log) }}</span>
               <span class="log-row__msg">{{ group.log.msg }}</span>
               <button v-if="group.count > 1" class="log-row__repeat" :title="`${formatLogTime(group.firstTime)} 起重复 ${group.count} 次`" @click="toggleGroup(group.uid)">
                 ×{{ group.count }} · {{ expandedGroups[group.uid] ? '收起' : '展开' }}
@@ -483,7 +598,7 @@ function formatLogTime(timeStr: string) {
         </template>
       </div>
       <button v-if="!autoScroll && allLogs.length" class="run-log-to-latest" title="回到最新日志" @click="scrollToBottom">
-        <span class="i-carbon-arrow-down" /> 回到最新
+        <span :class="props.compactHeader ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" /> 回到最新
       </button>
     </div>
   </div>
@@ -523,6 +638,193 @@ function formatLogTime(timeStr: string) {
 .log-row--error .log-row__tag, .log-row--error .log-row__msg { color: var(--ui-danger); }
 .run-log-to-latest { position: absolute; right: 16px; bottom: 14px; display: flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px; font-size: 12px; color: var(--ui-ink); background: color-mix(in srgb, var(--ui-surface-strong) 82%, transparent); border: 1px solid var(--ui-border); backdrop-filter: blur(4px); }
 .run-log-to-latest:hover { background: var(--ui-surface-strong); }
+
+/* 紧凑头（概览页）：标题 + 最近 N 条 + 三段页签 + 自动滚动开关 */
+.ov-logs__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.ov-logs__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ui-ink);
+  font-size: 15px;
+  font-weight: var(--fw-600);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.ov-logs__title > .i-carbon-document {
+  color: var(--ui-subtle);
+  font-size: 16px;
+}
+.ov-logs__count {
+  color: var(--ui-subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+.ov-logs__tools {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ov-logs__tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
+}
+.ov-logs__tab {
+  height: 26px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 13px;
+  line-height: 26px;
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.4, 0, 0.2, 1), color 160ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ov-logs__tab:hover {
+  color: var(--ui-ink);
+}
+.ov-logs__tab.is-active {
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font-weight: var(--fw-600);
+  box-shadow: var(--ui-shadow-sm);
+}
+.ov-logs__tab:focus-visible,
+.ov-logs__switch:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
+.ov-logs__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ov-logs__switch-track {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  box-shadow: inset 0 0 0 1px var(--ui-border);
+  transition: background-color 160ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ov-logs__switch-track.is-on {
+  background: var(--ui-primary);
+  box-shadow: none;
+}
+.ov-logs__switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  box-shadow: 0 1px 2px rgba(45, 66, 52, 0.18);
+  transition: transform 160ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ov-logs__switch-track.is-on .ov-logs__switch-thumb {
+  transform: translateX(14px);
+}
+
+/* 紧凑行：白底、无左边框，标签收成胶囊；行高 28 与规格 §6 一致 */
+.run-log-panel--compact {
+  /* 设计稿语义标签文字色（浅色） */
+  --ov-log-friend-text: #3f6b82;
+  --ov-log-task-text: #8a5a16;
+}
+
+:global(.dark) .run-log-panel--compact {
+  --ov-log-friend-text: var(--ui-blue);
+  --ov-log-task-text: var(--ui-warning);
+}
+
+.run-log-panel--compact :deep(.log-row__time) {
+  color: var(--ui-muted);
+}
+
+.run-log-panel--compact :deep(.run-log-scroll) {
+  padding: 0;
+  background: transparent;
+}
+.run-log-panel--compact :deep(.log-row) {
+  grid-template-columns: 64px 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  border-left: 0;
+  border-radius: 0;
+}
+.run-log-panel--compact :deep(.log-row + .log-row) {
+  margin-top: 0;
+}
+.run-log-panel--compact :deep(.log-row__tag) {
+  justify-self: start;
+  width: auto;
+  min-width: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: var(--fw-500);
+  line-height: 16px;
+}
+.run-log-panel--compact :deep(.log-row__tag.is-friend) {
+  background: var(--ui-blue-soft);
+  color: var(--ov-log-friend-text);
+}
+.run-log-panel--compact :deep(.log-row__tag.is-task) {
+  background: var(--ui-warning-soft);
+  color: var(--ov-log-task-text);
+}
+.run-log-panel--compact :deep(.log-row__tag.is-ranch) {
+  background: var(--ui-violet-soft);
+  color: var(--ui-violet);
+}
+.run-log-panel--compact :deep(.log-row__event::after) {
+  margin-left: 0;
+  content: '';
+}
+.run-log-panel--compact :deep(.log-row__body) {
+  /* 规格 §6：文本超长省略，行高恒为 28（窄屏也不换行） */
+  display: block;
+  grid-column: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-log-panel--compact :deep(.log-row--warn),
+.run-log-panel--compact :deep(.log-row--error) {
+  border-left: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov-logs__tab,
+  .ov-logs__switch-track,
+  .ov-logs__switch-thumb {
+    transition: none;
+  }
+}
 @media (max-width: 640px) {
   .log-row { grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; }
   .log-row__body { grid-column: 1 / -1; }

@@ -582,7 +582,7 @@ useIntervalFn(updateCountdowns, 1000)
 
     <!-- 第三行：运行日志，整行阅读区 -->
     <section class="ov-card ov-logs">
-      <RunLogPanel default-module="farm" :max-logs="200" list-class="ov-logs__list" />
+      <RunLogPanel :max-logs="200" compact-header list-class="ov-logs__list" />
     </section>
   </div>
 </template>
@@ -996,7 +996,8 @@ useIntervalFn(updateCountdowns, 1000)
 }
 
 .ov-logs :deep(.ov-logs__list) {
-  height: 268px;
+  /* 紧凑头（标题 26 + 间距 16）+ 10 行 × 28 = 280，卡内不再有第二层底色框 */
+  height: 300px;
 }
 
 @media (min-width: 768px) and (max-width: 1279px) {

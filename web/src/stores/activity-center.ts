@@ -4,6 +4,40 @@ import api from '@/api'
 
 export type ActivityTabKey = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'snowwish' | 'chuanshu' | 'trip' | 'pass' | 'map' | 'memory'
 export type ActivityGameplayKey = 'stellar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'chuanshu' | 'snowwish'
+
+/**
+ * 活动页签白名单（唯一事实来源）。
+ * Web 侧的活动目录归一化要用它过滤 detailTarget / gameplayTargets；
+ * 以前 normalizeActivityDirectory 里内联了两份同样的字面量，改一处漏一处会静默丢页签，
+ * 所以收敛到这个常量。新增页签时改这里 + ActivityTabKey 即可。
+ */
+export const ACTIVITY_TAB_KEYS: readonly ActivityTabKey[] = [
+  'travel',
+  'constellation',
+  'shop',
+  'solar',
+  'qixi',
+  'qingmei',
+  'charity',
+  'weather',
+  'pet',
+  'wish',
+  'happy',
+  'milk',
+  'muge',
+  'yishuhuanfu',
+  'snowwish',
+  'chuanshu',
+  'trip',
+  'pass',
+  'map',
+  'memory',
+]
+const ACTIVITY_TAB_KEY_SET = new Set<string>(ACTIVITY_TAB_KEYS)
+
+export function isActivityTabKey(value: string): value is ActivityTabKey {
+  return ACTIVITY_TAB_KEY_SET.has(value)
+}
 export type ActivityVariant = 'blue' | 'violet' | 'gold' | 'green'
 export type ActivityRecord = Record<string, unknown>
 
@@ -895,13 +929,11 @@ function normalizeSolarTerms(value: unknown): SolarTermsDto | null {
 export function normalizeActivityDirectory(value: unknown): ActivityDirectoryItemDto[] {
   return records(value).map((entry) => {
     const detailTarget = text(entry.detailTarget, entry.detail_target)
-    const normalizedDetailTarget = ['travel', 'constellation', 'shop', 'solar', 'qixi', 'qingmei', 'charity', 'weather', 'pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'snowwish', 'chuanshu', 'trip', 'pass', 'map', 'memory'].includes(detailTarget)
-      ? detailTarget as ActivityTabKey
-      : null
+    const normalizedDetailTarget = isActivityTabKey(detailTarget) ? detailTarget : null
     const gameplayKey = text(entry.gameplayKey, entry.gameplay_key)
     const rawGameplayTargets = first(entry.gameplayTargets, entry.gameplay_targets)
     const gameplayTargets = Array.isArray(rawGameplayTargets)
-      ? rawGameplayTargets.map(value => text(value)).filter((value): value is ActivityTabKey => ['travel', 'constellation', 'shop', 'solar', 'qixi', 'qingmei', 'charity', 'weather', 'pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'snowwish', 'chuanshu', 'trip', 'pass', 'map', 'memory'].includes(value))
+      ? rawGameplayTargets.map(value => text(value)).filter(isActivityTabKey)
       : []
     const id = text(entry.id, entry.activityId, entry.activity_id)
     const rawActivityIds = first(entry.activityIds, entry.activity_ids)

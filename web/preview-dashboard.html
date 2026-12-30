@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>概览页 · 真实组件渲染</title>
+  <style>
+    html, body { margin: 0; padding: 0; }
+    body { background: #f3f5ef; }
+    /* 对齐线上内容列宽（1440 − 248 侧栏 − 32×2 内边距 = 1128），截图才和真机一致 */
+    .preview-shell {
+      width: 1128px;
+      margin: 0 auto;
+      padding: 0 0 32px;
+      box-sizing: border-box;
+    }
+    html.dark body { background: #111418; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/preview-dashboard.ts"></script>
+</body>
+</html>
