@@ -3,12 +3,12 @@ import type { AdminContext } from '../context';
 import type { ActivityRouteContext } from './types';
 import { handleActivityApiError } from './error-handler';
 
-const { getAccId } = require('../middleware');
+const { getAccId, sendApiErrorCode } = require('../middleware');
 
 export function createActivityRouteContext(app: Application, ctx: AdminContext): ActivityRouteContext {
     const withAccount = (handler: (accountId: string, req: Request, res: Response) => Promise<any>) => async (req: Request, res: Response) => {
         const accountId = getAccId(ctx, req);
-        if (!accountId) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        if (!accountId) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
         try {
             const data = await handler(accountId, req, res);
             if (!res.headersSent) return res.json({ ok: true, data });

@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import type { ActivityRouteContext } from './types';
 
+const { sendApiErrorCode } = require('../middleware');
+
 export function mountStellarActivityRoutes({ app, ctx, withAccount, mountGet }: ActivityRouteContext): void {
     mountGet('/api/activity-center/season', 'getCurrentSeasonEvent');
     mountGet('/api/activity-center/stellar', 'getCurrentStellarActivity');
@@ -12,7 +14,7 @@ export function mountStellarActivityRoutes({ app, ctx, withAccount, mountGet }: 
     app.post('/api/activity-center/solar-terms/:termId/claim', withAccount((accountId, req: Request, res: Response) => {
         const termId = String(req.params.termId || '');
         if (!/^[1-9]\d*$/.test(termId)) {
-            res.status(400).json({ ok: false, error: 'termId 必须是正十进制整数' });
+            sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'termId 必须是正十进制整数');
             return Promise.resolve(undefined);
         }
         return ctx.provider.claimSolarTerm(accountId, termId);

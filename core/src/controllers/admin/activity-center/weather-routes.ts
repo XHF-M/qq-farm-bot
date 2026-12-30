@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import type { ActivityRouteContext } from './types';
 
+const { sendApiErrorCode } = require('../middleware');
+
 export function mountWeatherActivityRoutes({ app, ctx, withAccount, mountGet }: ActivityRouteContext): void {
     mountGet('/api/activity-center/weather', 'getCurrentWeatherActivity');
     mountGet('/api/activity-center/weather/friends', 'getWeatherFriends');
@@ -17,7 +19,7 @@ export function mountWeatherActivityRoutes({ app, ctx, withAccount, mountGet }: 
     app.post('/api/activity-center/weather/research/:nodeId/advance', withAccount((accountId, req: Request, res: Response) => {
         const nodeId = String(req.params.nodeId || '');
         if (!/^[1-9]\d*$/.test(nodeId)) {
-            res.status(400).json({ ok: false, error: 'nodeId 必须是正十进制整数' });
+            sendApiErrorCode(res, 400, 'INVALID_ARGUMENT', 'nodeId 必须是正十进制整数');
             return Promise.resolve(undefined);
         }
         return ctx.provider.advanceWeatherResearch(accountId, nodeId);
