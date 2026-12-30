@@ -15,6 +15,9 @@ const {
   confirmExpose,
   confirmStudyDispatch,
   dishIconUrl,
+  dispatchMasteryText,
+  dispatchProgressPercent,
+  dispatchStatusText,
   durText,
   exposeTarget,
   exposeThresholdText,
@@ -26,7 +29,6 @@ const {
   openExposeConfirm,
   openStudyConfirm,
   pickStudyHost,
-  recallRemainShortText,
   refreshStudySilently,
   runAction,
   study,
@@ -279,9 +281,7 @@ const {
                       <strong>{{ record.dishName || record.dishId }}</strong>
                       <span class="rest-table__sub">
                         <template v-if="record.dishUnlockLevel">菜品 Lv.{{ record.dishUnlockLevel }} 解锁 · </template>
-                        <template v-if="Number(record.pendingProficiency) > 0">待结 +{{ record.pendingProficiency }} · </template>
-                        <template v-else-if="Number(record.gainedProficiency) > 0">已得 +{{ record.gainedProficiency }} · </template>
-                        预计 +{{ record.expectedProficiency || 0 }}
+                        {{ dispatchMasteryText(record) }}
                       </span>
                     </span>
                   </div>
@@ -289,9 +289,14 @@ const {
                 <td>{{ friendNameOf(record.hostGid) || record.hostGid }}</td>
                 <td>
                   <div class="rs-bar" :class="{ 'is-warn': record.canRecall }">
-                    <i :style="{ width: `${studyBarWidth(record.learnedSec, record.planStudySec)}%` }" />
+                    <i :style="{ width: `${dispatchProgressPercent(record)}%` }" />
                   </div>
-                  <span class="rest-table__sub" :class="{ 'is-hot': record.canRecall }">{{ studyBarWidth(record.learnedSec, record.planStudySec) }}% · {{ recallRemainShortText(record) }} · 学费 {{ record.tuition?.count ?? '—' }}</span>
+                  <!-- 两列宽度下进度副文案只有约 112px（restaurant-panel.css 的 bar-col 128），
+                       已学完待召回的行不能再带「· 学费 N」—— 多 4 个汉字就会把操作列顶出面板。
+                       学费挪到交学费按钮的 title 上，信息不丢。 -->
+                  <span class="rest-table__sub" :class="{ 'is-hot': record.canRecall }">
+                    {{ dispatchProgressPercent(record) }}% · {{ dispatchStatusText(record) }}<template v-if="Number(record.state || 0) !== 2"> · 学费 {{ record.tuition?.count ?? '—' }}</template>
+                  </span>
                 </td>
                 <td>
                   <div class="rest-todo__acts">
@@ -302,13 +307,14 @@ const {
                       :disabled="busy || !record.canRecall"
                       @click="runAction('/api/restaurant/study/recall', { dispatchId: record.dispatchId }, '已召回')"
                     >
-                      {{ record.canRecall ? '召回' : '进行中' }}
+                      {{ record.canRecall ? '召回' : (Number(record.state || 0) === 2 ? '待召回' : '进行中') }}
                     </button>
                     <button
                       v-if="Number(record.pendingProficiency) > 0 || Number(record.tuition?.count || 0) > 0"
                       type="button"
                       class="btn btn--sm"
                       :disabled="busy || Number(record.pendingProficiency) <= 0"
+                      :title="`学费 ${record.tuition?.count ?? '—'}`"
                       @click="runAction('/api/restaurant/study/tuition', { dispatchId: record.dispatchId }, '学费已交')"
                     >
                       交学费

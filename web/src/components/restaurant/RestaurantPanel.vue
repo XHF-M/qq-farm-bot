@@ -552,6 +552,38 @@ function studyBarWidth(learnedSec: string | number | null | undefined, planSec: 
   return studyPercent(learnedSec, planSec)
 }
 
+/**
+ * 我在学 · 进度百分比。
+ * state=DONE(2) 是「已学完、待召回」，学时进度按 100% 画 —— 真机里这种记录
+ * learned_sec 可能刚好差几秒没到 plan，直接算会让进度条停在 99% 却已经在等召回。
+ */
+function dispatchProgressPercent(record: StudyDispatch) {
+  if (Number(record?.state || 0) === 2) return 100
+  return studyBarWidth(record?.learnedSec, record?.planStudySec)
+}
+
+/**
+ * 我在学 · 状态文案：学完待召回的写「已完成，待召回」，其余写剩余时间。
+ * F-25（对齐上游 a727ca01 的 dispatchStatusText）：status=2 的记录仍占偷师位，
+ * 显示成「进行中」会让人以为还在学，显示「已完成，待召回」才指出下一步该召回。
+ */
+function dispatchStatusText(record: StudyDispatch) {
+  if (Number(record?.state || 0) === 2) return '已完成，待召回'
+  return recallRemainShortText(record)
+}
+
+/**
+ * 我在学 · 熟练度文案「已积累熟练度 N/M」。
+ * 用 pendingProficiency 而不是 gainedProficiency：gained 要等召回结算后才落，
+ * 进行中恒为 0（真机截图里 6 条在学记录 gained 全空、pending 才有值）。
+ * M 取 expectedProficiency；缺失时只写 N，避免出现「3/undefined」。
+ */
+function dispatchMasteryText(record: StudyDispatch) {
+  const pending = Number(record?.pendingProficiency || 0)
+  const target = Number(record?.expectedProficiency || 0)
+  return target > 0 ? `已积累熟练度 ${pending}/${target}` : `已积累熟练度 ${pending}`
+}
+
 /** 我派出去的偷学还剩多久到点（recallReadyAt 秒级时间戳，0 表示没有排期）。 */
 function recallRemainMs(record: StudyDispatch) {
   const readyAt = Number(record.recallReadyAt || 0)
@@ -577,16 +609,26 @@ function studyEndReasonText(reason?: number) {
 }
 
 /**
- * 这条偷学算不算「已经学过」：还能召回的一律不算结束（哪怕快照里 state 给了 DONE），
- * 其余按 state=SETTLED/DONE 或 endReason>0 判定。state 枚举语义没完全逆出来，
- * 所以宁可把它留在「我在学」里，也不要误塞进历史。
+ * 这条偷学算不算「已经学过」。
+ *
+ * F-25 口径（对齐上游 a727ca01）：活跃派驻是 state ∈ {LEARNING(1), DONE(2)}，
+ * 只有 SETTLED(3) 或带 endReason 的才算进历史。state=DONE 是「已学完、待召回」——
+ * 真机证据（tools/capture-20261230/README.md §②）里唯一一条 state=2 的 dispatch
+ * 带 pending_proficiency=4 且没有 gained，结算动作是 RecallStudy，所以它必须留在
+ * 「我在学」里等召回，不能因为 canRecall=false 就沉进历史。
+ *
+ * 注意与后端 core/src/services/restaurant/index.ts 的 isStudyDispatchFinished 存在口径分叉：
+ * 那边把 DONE 也算结束（用于「别让历史记录挡住自动派学」），前端这里只用来分段渲染。
+ * 本次不动后端，分叉已记在提交说明里待玩法后端复核。
  */
 function isStudyFinished(record: StudyDispatch) {
   if (!record) return false
-  if (record.canRecall) return false
   const state = Number(record.state || 0)
-  if (state === 3 || state === 2) return true
-  return Number(record.endReason || 0) > 0
+  if (record.canRecall) return false
+  // endReason 先判：被清退/到期的记录可能同时带 state=DONE，那属于历史，不能再留在「我在学」。
+  if (Number(record.endReason || 0) > 0) return true
+  if (state === 3) return true
+  return false
 }
 
 /** 我在学：还没结束的派遣（含已到点待召回的）。 */
@@ -1908,13 +1950,18 @@ const hireTarget = ref<RestaurantStaffDto['candidates'][number] | null>(null)
 const COIN_ITEM_ID = '1034'
 
 /**
- * 候选行的 :key。
+ * 候选行的 :key（F-25：cfg/uid 复合前缀键）。
+ *
  * 后端 staffCandidateDto（core/src/services/restaurant/index.ts:1174-1179）优先给 target.gid，
- * 没有再退 cfg_id，最后退 `candidate-${index}`。这里用 cfgId+gid 组合，避免同一份候选人
- * 被服务端重复下发时 Vue 直接复用错行。
+ * 没有再退 cfg_id，最后退 `candidate-${index}`。**好友雇佣的候选没有 cfg_id**（source=2，
+ * 走 target_id），只用 cfgId 会让这类行全部塌成同一个 key，Vue 直接复用错行的雇用按钮。
+ * 所以按来源分前缀：有 cfgId 用 `cfg:`（再拼 gid 防同一份 cfg 重复下发），否则用 `uid:`。
  */
 function candidateRowKey(candidate: RestaurantStaffDto['candidates'][number]) {
-  return `${candidate.cfgId || 'no-cfg'}-${candidate.gid || candidate.staffId}`
+  const cfgId = String(candidate.cfgId || '')
+  const uid = String(candidate.gid || '')
+  if (cfgId) return uid ? `cfg:${cfgId}-uid:${uid}` : `cfg:${cfgId}`
+  return `uid:${uid || candidate.name || candidate.staffId}`
 }
 
 /** 岗位名：优先用后端翻好的 jobName（working_job → 厨师/服务员/保安），再兜底本地映射。 */
@@ -1928,6 +1975,25 @@ function candidateJobLabel(candidate: RestaurantStaffDto['candidates'][number]) 
   if (candidate.job === 3)
     return '保安'
   return '未定'
+}
+
+/**
+ * 在岗名额文案（F-25：`max===0` 表示不限，不能显示成 `0/0`）。
+ *
+ * staff.limit 来自 limits.employeeLimit（core/src/services/restaurant/index.ts:935），
+ * 等级表缺失时会退化成 0 —— 那种情况下「在岗 2/0」「岗位空缺 0 个」都是假信息，
+ * 统一显示「不限」，与上游 7563ff1e 对 StaffQuota.max===0 的处理一致。
+ */
+function staffLimitText(limit: number | string | null | undefined) {
+  const value = Number(limit || 0)
+  return value > 0 ? String(value) : '不限'
+}
+
+/** 岗位空缺：上限未知（0）时同样是「不限」，不要算出负数或 0。 */
+function staffVacancyText(limit: number | string | null | undefined, employed: number) {
+  const value = Number(limit || 0)
+  if (value <= 0) return '不限'
+  return String(Math.max(0, value - Number(employed || 0)))
 }
 
 /**
@@ -2196,6 +2262,9 @@ provide(RESTAURANT_PANEL_KEY, {
   exposeThresholdText,
   studyEndReasonText,
   studyBarWidth,
+  dispatchProgressPercent,
+  dispatchStatusText,
+  dispatchMasteryText,
   recallRemainShortText,
   dishIconUrl,
   // 菜谱分区
@@ -2236,6 +2305,8 @@ provide(RESTAURANT_PANEL_KEY, {
   isRecipeRevealed,
   // 雇员分区
   staff,
+  staffLimitText,
+  staffVacancyText,
   hireTarget,
   openHire,
   confirmHire,

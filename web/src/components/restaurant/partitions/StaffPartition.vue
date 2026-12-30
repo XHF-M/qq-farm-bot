@@ -21,6 +21,8 @@ const {
   openHire,
   runAction,
   staff,
+  staffLimitText,
+  staffVacancyText,
   tabLoading,
   markAvatarBroken,
 } = inject(RESTAURANT_PANEL_KEY)!
@@ -35,7 +37,7 @@ const {
     <div class="rest-head">
       <div>
         <h1 class="rest-head__title">雇员</h1>
-        <p class="rest-head__desc">在岗 {{ staff.staffs.length }} / {{ staff.limit }}。工资不领不能调岗，招人前先看岗位空缺。</p>
+        <p class="rest-head__desc">在岗 {{ staff.staffs.length }} / {{ staffLimitText(staff.limit) }}。工资不领不能调岗，招人前先看岗位空缺。</p>
       </div>
       <div class="rs-pills">
         <span class="rs-pill" :class="Number(staff.overview?.unclaimedWage || 0) > 0 ? 'is-warn' : 'is-line'">
@@ -54,10 +56,15 @@ const {
     </div>
 
     <dl class="rs-strip">
-      <div><dt>在岗</dt><dd>{{ staff.staffs.length }}<small>/ {{ staff.limit }}</small></dd></div>
+      <div><dt>在岗</dt><dd>{{ staff.staffs.length }}<small>/ {{ staffLimitText(staff.limit) }}</small></dd></div>
       <div><dt>应付工资</dt><dd>{{ staff.overview?.totalWage || 0 }}<small>金币</small></dd></div>
       <div><dt>待领工资</dt><dd class="is-warn">{{ staff.overview?.unclaimedWage || 0 }}</dd></div>
-      <div><dt>岗位空缺</dt><dd>{{ Math.max(0, staff.limit - staff.staffs.length) }}<small>个</small></dd></div>
+      <div>
+        <dt>岗位空缺</dt>
+        <dd>
+          {{ staffVacancyText(staff.limit, staff.staffs.length) }}<small v-if="Number(staff.limit || 0) > 0">个</small>
+        </dd>
+      </div>
     </dl>
 
     <section class="rest-panel">

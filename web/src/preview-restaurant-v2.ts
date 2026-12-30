@@ -112,9 +112,12 @@ const OVERVIEW = {
 /** 偷学快照：概览底部 chips + 偷学三段共用。 */
 const STUDY = {
   dispatches: [
-    { dispatchId: 'd1', hostGid: '3001', dishId: '1900402', dishName: '白切鸡', icon: '', learnedSec: '7200', planStudySec: '7200', recallReadyAt: '0', protectionEndAt: '0', expectedProficiency: '40', pendingProficiency: '12', gainedProficiency: '8', tuition: { id: '2', count: '280', name: '金币' }, canRecall: true },
-    { dispatchId: 'd2', hostGid: '3002', dishId: '1900408', dishName: '豉汁蒸排骨', icon: '', learnedSec: '4464', planStudySec: '7200', recallReadyAt: String(Math.floor(now / 1000) + 12000), protectionEndAt: '0', expectedProficiency: '40', pendingProficiency: '6', gainedProficiency: '4', tuition: { id: '2', count: '320', name: '金币' }, canRecall: false },
-    { dispatchId: 'd3', hostGid: '3003', dishId: '1900411', dishName: '菠萝咕咾肉', icon: '', learnedSec: '2448', planStudySec: '7200', recallReadyAt: String(Math.floor(now / 1000) + 29100), protectionEndAt: '0', expectedProficiency: '32', pendingProficiency: '0', gainedProficiency: '9', tuition: { id: '2', count: '180', name: '金币' }, canRecall: false },
+    // state=1 还在学：gainedProficiency 故意留空 —— 真机里召回结算前该字段恒为 0（F-25），
+    // 面板必须用 pendingProficiency 显示「已积累熟练度 N/M」，填了 gained 就验不出这条。
+    { dispatchId: 'd1', hostGid: '3001', dishId: '1900402', dishName: '白切鸡', icon: '', learnedSec: '7200', planStudySec: '7200', recallReadyAt: '0', protectionEndAt: '0', expectedProficiency: '40', pendingProficiency: '12', gainedProficiency: '0', tuition: { id: '2', count: '280', name: '金币' }, canRecall: true, state: 1 },
+    { dispatchId: 'd2', hostGid: '3002', dishId: '1900408', dishName: '豉汁蒸排骨', icon: '', learnedSec: '4464', planStudySec: '7200', recallReadyAt: String(Math.floor(now / 1000) + 12000), protectionEndAt: '0', expectedProficiency: '40', pendingProficiency: '6', gainedProficiency: '0', tuition: { id: '2', count: '320', name: '金币' }, canRecall: false, state: 1 },
+    // state=2 已学完待召回（上游 a727ca01）：进度按 100% 画、文案「已完成，待召回」，仍留在「我在学」
+    { dispatchId: 'd3', hostGid: '3003', dishId: '1900411', dishName: '菠萝咕咾肉', icon: '', learnedSec: '7188', planStudySec: '7200', recallReadyAt: '0', protectionEndAt: '0', expectedProficiency: '32', pendingProficiency: '9', gainedProficiency: '0', tuition: { id: '2', count: '180', name: '金币' }, canRecall: false, state: 2 },
     // ?history=1 时灌 8 条已结算记录，验「已经学过」段的滚动容器 + 表头吸顶
     ...(qs.get('history') === '1'
       ? Array.from({ length: 8 }, (_, i) => ({
@@ -264,6 +267,10 @@ const STAFF = {
 }
 
 const FURNITURE_TYPES = ['桌椅', '灶台', '出餐台', '地板', '墙纸', '门', '学艺台', '地毯', '摆件', '墙饰', '招牌']
+
+// ?staffLimit=0 验「上限未知显示不限」（F-25）：等级表缺失时 employeeLimit 会退化成 0，
+// 面板得显示「在岗 2 / 不限」「岗位空缺 不限」，不能再出现 0/0。
+if (qs.get('staffLimit') === '0') STAFF.limit = 0
 const ownedByType: Record<string, string> = { '1': '14', '2': '6', '3': '2', '4': '5', '5': '3', '7': '1', '8': '3', '9': '19', '10': '4', '11': '1' }
 const limitByType: Record<string, string> = { '1': '24', '2': '8', '3': '4', '4': '12', '5': '8', '7': '4', '8': '8', '9': '20', '10': '10', '11': '4' }
 const BUILD = {

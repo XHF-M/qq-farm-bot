@@ -112,6 +112,12 @@ export interface RestaurantPanelContext {
   exposeThresholdText: (learner: HostLearner) => string
   studyEndReasonText: (reason?: number) => string
   studyBarWidth: (learnedSec: string | number | null | undefined, planSec: string | number | null | undefined) => number
+  /** 我在学进度：state=DONE 直接 100%。 */
+  dispatchProgressPercent: (record: StudyDispatch) => number
+  /** 我在学状态文案：state=DONE 写「已完成，待召回」，否则写剩余时间。 */
+  dispatchStatusText: (record: StudyDispatch) => string
+  /** 我在学熟练度文案「已积累熟练度 pending/expected」（用 pending，不用 gained）。 */
+  dispatchMasteryText: (record: StudyDispatch) => string
   recallRemainShortText: (record: StudyDispatch) => string
   dishIconUrl: (dishId: string | number | null | undefined) => string
   // ---- 菜谱分区 ----
@@ -152,6 +158,10 @@ export interface RestaurantPanelContext {
   isRecipeRevealed: (recipe: RecipeRow) => boolean
   // ---- 雇员分区 ----
   staff: Ref<RestaurantStaffDto | null>
+  /** 在岗上限文案：limit<=0（等级表缺失）显示「不限」。 */
+  staffLimitText: (limit: number | string | null | undefined) => string
+  /** 岗位空缺：上限未知时返回「不限」。 */
+  staffVacancyText: (limit: number | string | null | undefined, employed: number) => string
   hireTarget: Ref<RestaurantStaffDto['candidates'][number] | null>
   openHire: (candidate: RestaurantStaffDto['candidates'][number]) => void
   confirmHire: () => void
