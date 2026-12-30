@@ -547,27 +547,34 @@
       "title": "自动研发：用 1054209「试配食材种类数错误」反推 requiredCount，单轮试配上限提到 8",
       "scope": [
         "core/src/services/restaurant/index.ts",
-        "core/src/services/restaurant/auto.ts"
+        "core/src/services/restaurant/auto.ts",
+        "core/src/services/restaurant/trial-probe.ts",
+        "core/tests/restaurant-trial-probe.test.js",
+        "core/tests/restaurant-research.test.js"
       ],
       "dependsOn": [],
       "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 a0bc4ce5（后端部分）。现状 trialDishForResearch/researchRestaurantDish 在 core/src/services/restaurant/index.ts:1576/:1611，无错误码探测、无 requiredCount。要点：错误码 1054209 与文案「试配食材种类数错误」双识别；把上一次失败的长度或 known 长度记进 trials.requiredCount；`maxTrialsFor(poolSize, requiredCount) = max(4, ceil(poolSize/requiredCount)+2)`，单轮试配上限 3→8、每轮最多 2 道菜保持不变；组合生成必须在菜谱自己的 ingredients 池内取，池外 id 过滤掉；next.length < targetCount 直接放弃不再空试。",
-      "startedAt": "2026-12-30"
+      "startedAt": "2026-12-30",
+      "crossLane": [
+        "qa"
+      ]
     },
     {
       "id": "F-21",
       "type": "bug",
       "lane": "backend-gameplay",
       "owner": "社交后端",
-      "status": "todo",
+      "status": "doing",
       "title": "好友基础缓存落盘 + 餐厅页/策略面板预热，修未进好友页前显示数字 GID",
       "scope": [
         "core/src/services/friend/visit-strategy.ts",
         "core/src/services/friend/index.ts",
-        "core/src/services/restaurant/index.ts",
-        "core/src/config/runtime-paths.ts"
+        "core/src/config/runtime-paths.ts",
+        "core/tests/friend-list-disk-cache.test.js"
       ],
       "dependsOn": [],
-      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 27bf522c。要点：缓存文件 `friends-list-cache-<sha256(FARM_ACCOUNT_ID)>.json`（getDataFile），version=1，读盘失败按空缓存；条目归一化只留 gid/name/avatarUrl/level，name 缺省 `GID:<gid>`；`getFriendsListCacheOnly()` 先给内存再给盘；餐厅快照与策略面板入口补 ensureFriendsCached()（缓存空才真正拉一次 getFriendsList(false)，失败不阻断快照）。我们已有 getFriendsListCacheOnly（core/src/services/restaurant/index.ts:318）但没有盘缓存与预热。\n【并行分工 2026-12-30 16:07】本条归「社交后端」；文件边界：可用 core/src/services/friend/**、core/src/services/restaurant/share.ts、新建 core/src/services/restaurant/auto-social.ts、core/src/config/**（仅加开关）。禁止碰 core/src/services/restaurant/index.ts 与 auto.ts（玩法后端），需要挂载点就把要加的行贴群里由玩法后端加；proto/models/runtime/controllers/web 都不是本车道。"
+      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 27bf522c。要点：缓存文件 `friends-list-cache-<sha256(FARM_ACCOUNT_ID)>.json`（getDataFile），version=1，读盘失败按空缓存；条目归一化只留 gid/name/avatarUrl/level，name 缺省 `GID:<gid>`；`getFriendsListCacheOnly()` 先给内存再给盘；餐厅快照与策略面板入口补 ensureFriendsCached()（缓存空才真正拉一次 getFriendsList(false)，失败不阻断快照）。我们已有 getFriendsListCacheOnly（core/src/services/restaurant/index.ts:318）但没有盘缓存与预热。\n【并行分工 2026-12-30 16:07】本条归「社交后端」；文件边界：可用 core/src/services/friend/**、core/src/services/restaurant/share.ts、新建 core/src/services/restaurant/auto-social.ts、core/src/config/**（仅加开关）。禁止碰 core/src/services/restaurant/index.ts 与 auto.ts（玩法后端），需要挂载点就把要加的行贴群里由玩法后端加；proto/models/runtime/controllers/web 都不是本车道。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-22",

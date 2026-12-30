@@ -3,6 +3,9 @@ import catalog from '../../activity-data/restaurant-2026122801.json';
 const { logWarn, serverTimeToLocalMs } = require('../../utils/utils');
 const { inScene, send: sendRaw, restaurantFromScene, RESTAURANT_SCENE } = require('./transport');
 const { createRestaurantActions } = require('./actions');
+const { getDataFile } = require('../../config/runtime-paths');
+const { readJsonFile, writeJsonFileAtomic } = require('../json-db');
+const { TRIAL_ROUND_LIMIT, maxTrialsFor, learnRequiredCount, ingredientCombinations, combinationKey } = require('./trial-probe');
 const {
     restaurantRestockThresholdPercent,
     dishSlotFillPercent,
@@ -1555,6 +1558,33 @@ function createRestaurantService(deps: any) {
 
     /** 服务端「必须先试配成功才能研发」错误码（RestaurantRecipeTrialRequired）。 */
     const RECIPE_TRIAL_REQUIRED = 1054208;
+    /**
+     * 1054209 = 「试配食材种类数错误」（RestaurantRecipeTrialCountInvalid）。
+     * 老服务端只回文案不给码，所以码和文案两种都认（见 isTrialCountError）。
+     */
+    const RECIPE_TRIAL_COUNT_INVALID = 1054209;
+    const TRIAL_COUNT_MESSAGE_PATTERN = /试配食材种类数|食材种类数(?:错误|不对)/;
+    function isTrialCountError(error: any): boolean {
+        if (Number(error?.code) === RECIPE_TRIAL_COUNT_INVALID) return true;
+        return TRIAL_COUNT_MESSAGE_PATTERN.test(String(error?.errorMessage || error?.message || error || ''));
+    }
+
+    /**
+     * 试配探测的本地记录（F-20）：按菜谱记住「服务端要几种食材」和已经试过的组合。
+     * 这份记录必须跨进程存活 —— 一次研发要跨好几轮巡查，记在内存里等于每轮都从零猜。
+     */
+    const TRIAL_PROBE_FILE = getDataFile('restaurant-trial-probe.json');
+    function readTrialProbeState(): any {
+        const state = readJsonFile(TRIAL_PROBE_FILE, () => ({ dishes: {} }));
+        if (!state || typeof state !== 'object' || !state.dishes || typeof state.dishes !== 'object') return { dishes: {} };
+        return state;
+    }
+    function saveTrialProbeDish(dishId: string, patch: { requiredCount?: number, tried?: string[] } | null): void {
+        const state = readTrialProbeState();
+        if (patch === null) delete state.dishes[dishId];
+        else state.dishes[dishId] = { ...(state.dishes[dishId] || {}), ...patch };
+        try { writeJsonFileAtomic(TRIAL_PROBE_FILE, state); } catch { /* 记录写不进去不该阻断研发 */ }
+    }
 
     /**
      * 统一动作入口（actions.ts）：开业 / 试做 / 揭示配方 / 雇佣 / 装修保存 / 商城 /
@@ -1569,8 +1599,16 @@ function createRestaurantService(deps: any) {
     });
 
     /**
-     * 自动试配：ResearchRecipe 被 1054208 拦住时，按服务端配方揭示 + 试做一次。
-     * 配方来源优先用 trial_progress 里已揭示的 ingredient_ids；没有就先 RevealRecipe（扣少量美食金币）。
+     * 自动试配（F-20）：ResearchRecipe 被 1054208 拦住时，揭示配方后**试探**出正确的食材组合。
+     *
+     * 以前只把揭示出来的整组 id 提交一次：服务端要的种类数不对就回 1054209，这一轮就废了，
+     * 那道菜从此永远研发不出来。现在按池子做有界探测：
+     *   1. 池子 = 该菜谱自己揭示出来的 ingredient_ids（绝不拿全局食材表凑）；
+     *   2. 先按池子大小整组试一次；回 1054209 就把目标种类数退一格（learnRequiredCount），
+     *      并在同一轮里继续试新规模的组合，单轮上限 TRIAL_ROUND_LIMIT(8) 次；
+     *   3. 单次规模用 maxTrialsFor 反推预算，组合按字典序枚举、跳过已试过的；
+     *   4. 学到的种类数与已试组合写进 restaurant-trial-probe.json，下一轮接着探，不重复烧钱；
+     *   5. 池子凑不出目标种类数时直接放弃该菜（不退化成一堆随机组合）。
      * 注意：调用方已在 serializeMutation 里，这里必须用 actions 的 raw 版本，不能再包一层串行器。
      */
     async function trialDishForResearch(dishId: string, row: any) {
@@ -1590,16 +1628,63 @@ function createRestaurantService(deps: any) {
         if (!ingredientIds.length) {
             return { matched: false, revealed, ingredientIds, costs, reason: '揭示配方后没有拿到配方食材' };
         }
-        const trialReply = await actions.doTrialRecipe({ dishId, ingredientIds });
-        const matched = !!trialReply?.matched;
-        return {
-            matched,
-            revealed,
-            ingredientIds,
-            costs,
-            failCount: trialReply?.trial?.failCount ?? null,
-            reason: matched ? '' : '试配未匹配（配方食材不对）',
-        };
+        const pool: string[] = Array.from(new Set(ingredientIds));
+        const record = (readTrialProbeState().dishes || {})[dishId] || {};
+        const tried = new Set<string>(Array.isArray(record.tried) ? record.tried.map(String) : []);
+        let requiredCount: number = Number(record.requiredCount) > 0
+            ? Math.min(Number(record.requiredCount), pool.length)
+            : pool.length;
+        let attempts = 0;
+        let lastIds: string[] = ingredientIds;
+        let lastFailCount: any = null;
+        const abandon = (reason: string) => ({ matched: false, revealed, ingredientIds: lastIds, costs, failCount: lastFailCount, trials: attempts, requiredCount, reason });
+
+        while (attempts < TRIAL_ROUND_LIMIT) {
+            const budget = Math.min(TRIAL_ROUND_LIMIT, maxTrialsFor(pool.length, requiredCount));
+            if (attempts >= budget) break;
+            const combos = ingredientCombinations(pool, requiredCount).filter(ids => !tried.has(combinationKey(ids)));
+            if (!combos.length) {
+                // 当前规模已经试遍：池子凑不出这个种类数，或组合都被试过 —— 该菜放弃，等下轮揭示出新食材再说。
+                return abandon(pool.length < requiredCount
+                    ? `该菜谱只有 ${pool.length} 种食材，凑不出 ${requiredCount} 种的组合`
+                    : `试配未匹配：已试遍 ${requiredCount} 种食材的全部组合`);
+            }
+            const ids = combos[0];
+            attempts += 1;
+            lastIds = ids;
+            let trialReply: any = null;
+            try {
+                trialReply = await actions.doTrialRecipe({ dishId, ingredientIds: ids });
+            } catch (error: any) {
+                if (!isTrialCountError(error)) throw error;
+                // 种类数不对：把刚刚提交的数量退一格当作下一次的目标，并记住这次组合试过了。
+                tried.add(combinationKey(ids));
+                requiredCount = learnRequiredCount(ids.length);
+                saveTrialProbeDish(dishId, { requiredCount, tried: [...tried] });
+                if (pool.length < requiredCount) {
+                    return abandon(`该菜谱只有 ${pool.length} 种食材，凑不出 ${requiredCount} 种的组合`);
+                }
+                continue;
+            }
+            tried.add(combinationKey(ids));
+            lastFailCount = trialReply?.trial?.failCount ?? null;
+            if (trialReply?.matched) {
+                // 学到了就清掉探测记录，下次这道菜不用再猜。
+                saveTrialProbeDish(dishId, null);
+                return {
+                    matched: true,
+                    revealed,
+                    ingredientIds: ids,
+                    costs,
+                    failCount: lastFailCount,
+                    trials: attempts,
+                    requiredCount,
+                    reason: '',
+                };
+            }
+            saveTrialProbeDish(dishId, { requiredCount, tried: [...tried] });
+        }
+        return abandon(`试配未匹配：本轮试了 ${attempts} 次（${requiredCount} 种食材的组合），下轮继续`);
     }
 
     /**

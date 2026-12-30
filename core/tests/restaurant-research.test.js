@@ -1,7 +1,17 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const protobuf = require('protobufjs');
+
+// F-20：试配探测记录落在 data 目录（`FARM_DATA_DIR` 下的 restaurant-trial-probe.json），
+// 记录里带着「已经试过哪些组合」。用例必须给它一个临时目录，否则同一组合第二次跑就会被
+// 跳过（本文件里的试配用例池子都只有一种组合，串味后第二轮就全部判成「已试遍」）。
+process.env.FARM_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qf-restaurant-research-'));
+process.on('exit', () => {
+    try { fs.rmSync(process.env.FARM_DATA_DIR, { recursive: true, force: true }); } catch { /* 清理失败无所谓 */ }
+});
 
 // 餐厅菜谱「开始研发 / 加速研发」的口径回归锁（2026-12-29 修正）：
 //   recipe_state 枚举（客户端协议包导出）：UNKNOWN=0 / RESEARCHABLE=1 / MASTERED=2 /
