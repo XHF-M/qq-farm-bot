@@ -597,6 +597,28 @@ function slotNeedsRestock(slot: DishSlot) {
   if (capacity <= 0) return false
   return Number(slot.remaining ?? slot.count ?? 0) < capacity
 }
+/**
+ * 槽位库存百分比（整数 0–100），口径同后端 `dishSlotFillPercent`；容量缺失返回 null。
+ */
+function slotFillPercent(slot: DishSlot): number | null {
+  const capacity = Number(slot.capacity || 0)
+  if (!Number.isFinite(capacity) || capacity <= 0) return null
+  const remaining = Math.max(0, Number(slot.remaining ?? slot.count ?? 0))
+  return Math.round(Math.min(remaining, capacity) / capacity * 100)
+}
+/**
+ * 自动补货这一轮会不会补这个槽位：口径同后端 `isRestockNeeded`。
+ * 阈值 0 = 不满就补；阈值 N = 库存百分比 ≤ N 才补。
+ * 注意它只用于「自动补货会补几个」的预览，手动「补满」用的仍是 slotNeedsRestock（不满就补）。
+ */
+function slotRestockDue(slot: DishSlot, thresholdPercent: number) {
+  if (!slotNeedsRestock(slot)) return false
+  const percent = slotFillPercent(slot)
+  if (percent === null) return false
+  const limit = clampRestockThreshold(thresholdPercent)
+  if (limit <= 0) return true
+  return percent <= limit
+}
 const restockSlotCount = computed(() => dishSlots.value.filter(slotNeedsRestock).length)
 /** 已解锁 / 总槽位（后端补齐未解锁槽位后 totalCount 才有值）。 */
 const slotStats = computed(() => {
@@ -1098,6 +1120,15 @@ const RESTAURANT_AUTOMATION_SWITCH_KEYS = [
 /** 这几个开关默认 true，配置里缺键时要按 true 处理，不能当 false 覆盖掉。 */
 const AUTOMATION_DEFAULT_TRUE = new Set<string>(['restaurant_auto_task_growth', 'restaurant_auto_task_daily'])
 const RESTAURANT_CHECK_NUMBER_KEYS = ['restaurant_check_minutes', 'restaurant_check_max_minutes'] as const
+/**
+ * 自动补货阈值百分比（0–99，默认 0）。
+ * 口径与后端 `core/src/config/restaurant-automation.ts` 的 `isRestockNeeded` 一致：
+ *   0 = 不满就补（旧行为）；N = 剩余/容量×100 ≤ N 才补，且仍补满到容量。
+ * 前端只做输入约束（整数 0–99），不自己截断成别的语义；服务端还会再夹一次。
+ */
+const RESTOCK_THRESHOLD_KEY = 'restaurant_restock_threshold_percent'
+const RESTOCK_THRESHOLD_MIN = 0
+const RESTOCK_THRESHOLD_MAX = 99
 
 const autoSettings = ref<Record<string, any>>({})
 const autoSettingsSaved = ref<Record<string, any>>({})
@@ -1110,9 +1141,11 @@ const autoDirty = computed(() => RESTAURANT_AUTOMATION_SWITCH_KEYS.some(
   key => (autoSettings.value[key] === true) !== (autoSettingsSaved.value[key] === true),
 ) || RESTAURANT_CHECK_NUMBER_KEYS.some(
   key => Number(autoSettings.value[key]) !== Number(autoSettingsSaved.value[key]),
-))
+)
+  || Number(autoSettings.value[RESTOCK_THRESHOLD_KEY] ?? 0) !== Number(autoSettingsSaved.value[RESTOCK_THRESHOLD_KEY] ?? 0),
+)
 
-/** 把 9 个布尔开关 + 2 个巡查间隔分钟数从账号配置里摘出来，缺省值跟后端一致（10 / 20）。 */
+/** 把 9 个布尔开关 + 2 个巡查间隔分钟数 + 1 个补货阈值从账号配置里摘出来，缺省值跟后端一致（10 / 20 / 0）。 */
 function pickRestaurantAutomation(source: Record<string, any> | null | undefined) {
   const picked: Record<string, any> = {}
   for (const key of RESTAURANT_AUTOMATION_SWITCH_KEYS) {
@@ -1125,7 +1158,15 @@ function pickRestaurantAutomation(source: Record<string, any> | null | undefined
   picked.restaurant_check_max_minutes = Number.isFinite(max) && max > 0
     ? Math.min(60, Math.max(picked.restaurant_check_minutes, max))
     : Math.max(picked.restaurant_check_minutes, 20)
+  picked[RESTOCK_THRESHOLD_KEY] = clampRestockThreshold(source?.[RESTOCK_THRESHOLD_KEY])
   return picked
+}
+
+/** 补货阈值：只收 0–99 整数；缺键 / 非法值按 0（= 不满就补，与后端默认一致）。 */
+function clampRestockThreshold(value: unknown): number {
+  const number = Math.round(Number(value))
+  if (!Number.isFinite(number) || number <= RESTOCK_THRESHOLD_MIN) return RESTOCK_THRESHOLD_MIN
+  return Math.min(RESTOCK_THRESHOLD_MAX, number)
 }
 
 /** 只改本地草稿，点「保存」才落盘（跟设置页的手动保存一致）。 */
@@ -1148,7 +1189,7 @@ const AUTO_SWITCH_GROUPS: Array<{
       { key: 'restaurant_auto_seat_customers', label: '自动招待顾客', hint: '有空闲桌椅且未达在场顾客上限，上报落座订单' },
       { key: 'restaurant_auto_process_orders', label: '自动结算订单', hint: '到点订单数大于 0' },
       { key: 'restaurant_auto_claim_offline', label: '自动领离线收益', hint: '存在未领的离线结算' },
-      { key: 'restaurant_auto_restock', label: '自动补货', hint: '已解锁、已上架且剩余少于容量的槽位' },
+      { key: 'restaurant_auto_restock', label: '自动补货', hint: '已解锁、已上架，且库存百分比 ≤ 补货阈值（阈值 0 = 不满就补）的槽位' },
       { key: 'restaurant_auto_clean_trash', label: '自动清垃圾', hint: '垃圾数量大于 0' },
       { key: 'restaurant_auto_research', label: '自动研发新菜', hint: '没有菜品在研发中且可研发数量大于 0（按配方扣美食金币；要求先试配时自动揭示配方并试配）' },
       { key: 'restaurant_auto_list_dish', label: '自动上架新菜', hint: '已学会但未上架的菜：优先补同类型空槽位，没空位时只替换更弱的菜' },
@@ -1202,6 +1243,8 @@ const autoChangedItems = computed(() => {
   if (Number(autoSettings.value.restaurant_check_minutes) !== Number(autoSettingsSaved.value.restaurant_check_minutes)
     || Number(autoSettings.value.restaurant_check_max_minutes) !== Number(autoSettingsSaved.value.restaurant_check_max_minutes))
     labels.push('巡查间隔')
+  if (Number(autoSettings.value[RESTOCK_THRESHOLD_KEY] ?? 0) !== Number(autoSettingsSaved.value[RESTOCK_THRESHOLD_KEY] ?? 0))
+    labels.push('补货阈值')
   return labels
 })
 
@@ -1223,6 +1266,25 @@ function updateAutoNumber(key: string, value: string | number | null | undefined
 function resetAutoSettings() {
   autoSettings.value = { ...autoSettingsSaved.value }
 }
+
+/**
+ * 补货阈值输入：只收 0–99 整数，空值存空串（保存时由 pickRestaurantAutomation 兜回 0）。
+ * 不做「小数四舍五入以外」的自定义解释——口径只由后端 isRestockNeeded 决定。
+ */
+function updateRestockThreshold(value: string | number | null | undefined) {
+  let next: number | '' = ''
+  if (value !== '' && value !== null && value !== undefined) {
+    const num = Number(value)
+    if (Number.isFinite(num)) next = clampRestockThreshold(num)
+  }
+  autoSettings.value = { ...autoSettings.value, [RESTOCK_THRESHOLD_KEY]: next }
+}
+
+/** 已保存的补货阈值（自动补货实际用的那个；草稿未保存时不参与判定预览）。 */
+const savedRestockThreshold = computed(() => clampRestockThreshold(autoSettingsSaved.value[RESTOCK_THRESHOLD_KEY]))
+
+/** 按已保存阈值算出的「这一轮自动补货会补几个槽位」，口径同后端 isRestockNeeded。 */
+const autoRestockDueCount = computed(() => dishSlots.value.filter(slot => slotRestockDue(slot, savedRestockThreshold.value)).length)
 
 /** 自动化分区用的快照（可研发清单）：进页 / 保存开关 / 研发成功后都重拉一次。 */
 async function refreshAutomationResearchable() {
@@ -4623,8 +4685,37 @@ onMounted(() => { void load() })
             <section class="rest-panel">
               <div class="rest-panel__head">
                 <div>
-                  <h2>巡查节奏</h2>
-                  <p class="rest-panel__sub">每轮结束后在区间内重新随机，上下限相同时固定间隔；改完点保存生效</p>
+                  <h2>补货与节奏</h2>
+                  <p class="rest-panel__sub">补货阈值决定「什么时候才值得补」，巡查间隔决定「多久看一次」；改完点保存生效</p>
+                </div>
+              </div>
+
+              <div class="rest-setting">
+                <div class="rest-setting__main">
+                  <strong>补货阈值</strong>
+                  <span class="rest-setting__hint">
+                    库存低于该百分比才补货，0 表示不满就补
+                    <template v-if="savedRestockThreshold > 0">
+                      · 当前阈值 {{ savedRestockThreshold }}%，这一轮会补 {{ autoRestockDueCount }} 个槽位
+                    </template>
+                    <template v-else>
+                      · 当前阈值 0%，不满的 {{ restockSlotCount }} 个槽位都会被补
+                    </template>
+                  </span>
+                </div>
+                <div class="rest-stepper">
+                  <BaseInput
+                    type="number"
+                    :min="0"
+                    :max="99"
+                    :precision="0"
+                    :step="1"
+                    :disabled="autoSettingsSaving"
+                    aria-label="补货阈值百分比"
+                    :model-value="autoSettings[RESTOCK_THRESHOLD_KEY] ?? 0"
+                    @update:model-value="updateRestockThreshold($event)"
+                  />
+                  <span class="rest-setting__hint">%</span>
                 </div>
               </div>
               <div class="rest-setting">

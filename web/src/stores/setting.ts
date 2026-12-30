@@ -190,6 +190,8 @@ export interface AutomationConfig {
   restaurant_check_minutes?: number
   /** 餐厅：巡查间隔上限（分钟，1–60）；等于下限即固定间隔 */
   restaurant_check_max_minutes?: number
+  /** 餐厅：自动补货阈值百分比（0–99）；0=不满就补，N=库存占比≤N%才补 */
+  restaurant_restock_threshold_percent?: number
 }
 
 export interface IntervalsConfig {

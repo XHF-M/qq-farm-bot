@@ -41,6 +41,7 @@ const STUDY_SWITCHES: Array<[string, string]> = [
 
 const CHECK_MIN_KEY = 'restaurant_check_minutes'
 const CHECK_MAX_KEY = 'restaurant_check_max_minutes'
+const RESTOCK_THRESHOLD_KEY = 'restaurant_restock_threshold_percent'
 
 /**
  * 任务开关：餐厅自己的一套任务（global_scene_id=3）。
@@ -104,6 +105,13 @@ function setMinutes(key: string, value: string | number | undefined) {
   if (!Number.isFinite(number) || number <= 0) return
   setValue(key, Math.min(60, Math.max(1, number)))
 }
+
+function setRestockThreshold(value: string | number | undefined) {
+  if (value === undefined || value === '') return
+  const number = Math.round(Number(value))
+  if (!Number.isFinite(number)) return
+  setValue(RESTOCK_THRESHOLD_KEY, Math.min(99, Math.max(0, number)))
+}
 </script>
 
 <template>
@@ -120,6 +128,29 @@ function setMinutes(key: string, value: string | number | undefined) {
           常驻玩法：结算订单、补货、清垃圾、领工资（巡查间隔 {{ checkSummary }}）
         </p>
       </div>
+    </div>
+
+    <div class="mb-3 rounded-xl border border-gray-200/70 p-3 dark:border-gray-700/60">
+      <div class="mb-2 flex flex-wrap items-center gap-2">
+        <span class="text-sm text-gray-800 font-semibold dark:text-gray-100">自动补货阈值</span>
+        <span class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/25 dark:text-amber-300">
+          0 = 不满就补
+        </span>
+      </div>
+      <BaseInput
+        :model-value="modelValue[RESTOCK_THRESHOLD_KEY] ?? 0"
+        class="w-full sm:max-w-xs"
+        label="补货阈值（库存占比 %）"
+        type="number"
+        min="0"
+        max="99"
+        step="1"
+        :disabled="disabled"
+        @update:model-value="(v: string | number | undefined) => setRestockThreshold(v)"
+      />
+      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        0（默认）沿用旧行为：槽位不满就补；填 1–99 则仅当「剩余 / 容量 × 100 ≤ 阈值」时才补（仍补满到容量）。例如填 30 表示库存降到 30% 及以下才补，避免每轮巡查都补一次。
+      </p>
     </div>
 
     <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
