@@ -473,7 +473,7 @@ setTimeout(() => {
       overflowX: document.documentElement.scrollWidth - window.innerWidth,
       // 偷学页：「别人在学我」「我在学」是否真并在同一行 + 历史段滚动容器是否限高
       studyCols: (() => {
-        const grid = document.querySelector('.rest-study') as HTMLElement | null
+        const grid = document.querySelector('.rest-study__grid') as HTMLElement | null
         if (!grid) return null
         const panels = Array.from(grid.querySelectorAll(':scope > .rest-panel')) as HTMLElement[]
         return {
@@ -486,6 +486,25 @@ setTimeout(() => {
         const el = document.querySelector('.rest-table-wrap--scroll') as HTMLElement | null
         if (!el) return null
         return { h: Math.round(el.getBoundingClientRect().height), sh: el.scrollHeight, cw: el.clientWidth, sw: el.scrollWidth }
+      })(),
+      // 两列里的表是否被挤出横向滚动条（要求 cw >= sw，即不出现横向滚动）
+      studyTables: (() => {
+        const panels = Array.from(document.querySelectorAll('.rest-study__grid > .rest-panel')) as HTMLElement[]
+        return panels
+          .filter(p => !p.classList.contains('rest-panel--quiet') && !p.classList.contains('rest-panel--history'))
+          .map((p) => {
+            const wrap = p.querySelector('.rest-table-wrap') as HTMLElement | null
+            const table = p.querySelector('.rest-table') as HTMLElement | null
+            return {
+              title: (p.querySelector('h2')?.textContent || '').trim().slice(0, 8),
+              cw: wrap?.clientWidth ?? 0,
+              sw: wrap?.scrollWidth ?? 0,
+              tableW: table ? Math.round(table.getBoundingClientRect().width) : 0,
+              cols: table
+                ? Array.from(table.querySelectorAll('thead th')).map(th => Math.round(th.getBoundingClientRect().width))
+                : [],
+            }
+          })
       })(),
       textBad: /undefined|NaN/.test(document.body.innerText || ''),
     })

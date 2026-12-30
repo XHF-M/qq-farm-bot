@@ -915,13 +915,6 @@ function recallRemainMs(record: StudyDispatch) {
 }
 
 /** 偷学剩多久：已到点 / 0 都显示「已到点」，否则 h 小时 m 分。 */
-function recallRemainText(record: StudyDispatch) {
-  const remain = recallRemainMs(record)
-  if (remain === null) return record.canRecall ? '已到点' : '--'
-  if (remain <= 0) return '已到点'
-  return durText(remain)
-}
-
 /** 偷学结束原因文案（StudyEndReason 枚举，0 表示没结束）。 */
 function studyEndReasonText(reason?: number) {
   switch (Number(reason || 0)) {
@@ -1458,6 +1451,28 @@ function durText(ms: number | string | null | undefined) {
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)
   return h ? `${h} 小时 ${m} 分` : `${m} 分`
+}
+
+/**
+ * 紧凑时长：两列并排时「3 小时 19 分」这类中文时长会把进度副文案挤到折行，
+ * 换成 3h19m / 42m 的写法（偷学页两列表专用，其它地方继续用 durText）。
+ */
+function durShortText(ms: number | string | null | undefined) {
+  const total = Math.floor(Number(ms || 0) / 1000)
+  if (!total) return '--'
+  const d = Math.floor(total / 86400)
+  const h = Math.floor((total % 86400) / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const parts = [d ? `${d}d` : '', h ? `${h}h` : '', m ? `${m}m` : '']
+  return parts.filter(Boolean).join('') || `${Math.floor(total)}s`
+}
+
+/** 我在学 · 剩余时间的紧凑写法（已到点保持中文，避免和时长混看）。 */
+function recallRemainShortText(record: StudyDispatch) {
+  const remain = recallRemainMs(record)
+  if (remain === null) return record.canRecall ? '已到点' : '--'
+  if (remain <= 0) return '已到点'
+  return durShortText(remain)
 }
 
 /** 短倒计时：mm:ss / hh:mm:ss。负值归零（已到点）。 */
@@ -3347,6 +3362,7 @@ onMounted(() => { void load() })
         </div>
         <template v-else>
           <div class="rest-study">
+            <div class="rest-study__grid">
             <div class="rest-head">
               <div>
                 <h1 class="rest-head__title">偷学</h1>
@@ -3480,7 +3496,6 @@ onMounted(() => { void load() })
                       <th>我的菜品</th>
                       <th>谁在学</th>
                       <th class="rest-table__bar-col">进度</th>
-                      <th class="is-num">曝光阈值</th>
                       <th>操作</th>
                     </tr>
                   </thead>
@@ -3511,10 +3526,9 @@ onMounted(() => { void load() })
                           <i :style="{ width: `${studyBarWidth(learner.learnedSec, learner.planStudySec)}%` }" />
                         </div>
                         <span class="rest-table__sub">
-                          {{ studyBarWidth(learner.learnedSec, learner.planStudySec) }}% · {{ durText(Number(learner.learnedSec || 0) * 1000) }} / {{ durText(Number(learner.planStudySec || 0) * 1000) }}
+                          {{ studyBarWidth(learner.learnedSec, learner.planStudySec) }}% · 阈值 {{ exposeThresholdText(learner) }}
                         </span>
                       </td>
-                      <td class="is-num">{{ exposeThresholdPercent(learner) !== null ? `${exposeThresholdPercent(learner)}%` : learner.exposeThreshold || '--' }}</td>
                       <td>
                         <button
                           type="button"
@@ -3550,8 +3564,6 @@ onMounted(() => { void load() })
                       <th>菜品</th>
                       <th>在哪学</th>
                       <th class="rest-table__bar-col">进度</th>
-                      <th class="is-num">结束时间</th>
-                      <th class="is-num">学费</th>
                       <th>操作</th>
                     </tr>
                   </thead>
@@ -3576,7 +3588,7 @@ onMounted(() => { void load() })
                             <strong>{{ record.dishName || record.dishId }}</strong>
                             <span class="rest-table__sub">
                               <template v-if="record.dishUnlockLevel">菜品 Lv.{{ record.dishUnlockLevel }} 解锁 · </template>
-                              <template v-if="Number(record.pendingProficiency) > 0">待结算 +{{ record.pendingProficiency }} · </template>
+                              <template v-if="Number(record.pendingProficiency) > 0">待结 +{{ record.pendingProficiency }} · </template>
                               <template v-else-if="Number(record.gainedProficiency) > 0">已得 +{{ record.gainedProficiency }} · </template>
                               预计 +{{ record.expectedProficiency || 0 }}
                             </span>
@@ -3588,10 +3600,8 @@ onMounted(() => { void load() })
                         <div class="rs-bar" :class="{ 'is-warn': record.canRecall }">
                           <i :style="{ width: `${studyBarWidth(record.learnedSec, record.planStudySec)}%` }" />
                         </div>
-                        <span class="rest-table__sub">{{ studyBarWidth(record.learnedSec, record.planStudySec) }}%</span>
+                        <span class="rest-table__sub" :class="{ 'is-hot': record.canRecall }">{{ studyBarWidth(record.learnedSec, record.planStudySec) }}% · {{ recallRemainShortText(record) }} · 学费 {{ record.tuition?.count ?? '—' }}</span>
                       </td>
-                      <td class="is-num" :class="{ 'is-hot': record.canRecall }">{{ recallRemainText(record) }}</td>
-                      <td class="is-num">{{ record.tuition?.count ?? '—' }}</td>
                       <td>
                         <div class="rest-todo__acts">
                           <button
@@ -3697,6 +3707,7 @@ onMounted(() => { void load() })
               <p v-else class="rest-empty">还没有学完的记录</p>
             </section>
 
+            </div>
           </div>
 
           <!-- 派学确认 -->
@@ -5082,46 +5093,75 @@ onMounted(() => { void load() })
 
 /* ---------- 偷学 · 行动带：全页唯一主指标位，无阴影无强调底色 ---------- */
 /* 偷学页段间统一 24：页头 / 行动带 / 四段顺序不变，只把节奏拉开。
-   段二「别人在学我」与段三「我在学」同排两列，页头、行动带、派学、历史段占满整行。
-   两列的阈值用 minmax 自己算，不写断点：.rest-table 在 <=1023 才有 620px 的 min-width，
-   所以每列至少要有 620px 才排得下两张表；容器不够宽就自动回落单列（1440 视口下内容区
-   约 1130，两列各 550 会把菜品名列挤成一字一行，实测见图）。 */
+   段二「别人在学我」与段三「我在学」并排两列，页头、行动带、派学、历史段占满整行。
+   用容器查询而不是视口断点：侧栏 248 + 内边距后，1440 视口的内容区约 1130，
+   两列各 ~550。>=1080 两列并排，<1080 自动落单列。
+   两列表各 4 列（曝光阈值并进进度副文案，结束时间/学费并进菜品与进度副文案）。 */
 .rest-study {
+  container-type: inline-size;
+}
+
+.rest-study__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(620px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
 
-.rest-study > .rest-head,
-.rest-study > .rest-rail,
-.rest-study > .rest-panel--quiet,
-.rest-study > .rest-panel--history {
+.rest-study__grid > .rest-head,
+.rest-study__grid > .rest-rail,
+.rest-study__grid > .rest-panel--quiet,
+.rest-study__grid > .rest-panel--history {
   grid-column: 1 / -1;
 }
 
-/* 两列里表格列数不同，列宽各按自身内容分配，别让一张表把另一张挤窄 */
-.rest-study > .rest-panel {
+.rest-study__grid > .rest-panel {
   min-width: 0;
 }
 
-/* auto 布局会把中文菜名压成一字一行：给首列一个下限，宁让进度条窄一点 */
-.rest-study > .rest-panel .rest-table th:first-child,
-.rest-study > .rest-panel .rest-table td:first-child {
+.rest-study__grid > .rest-panel .rest-table th:first-child,
+.rest-study__grid > .rest-panel .rest-table td:first-child {
   min-width: 132px;
 }
 
-.rest-study > .rest-panel .rest-table__name strong {
+.rest-study__grid > .rest-panel .rest-table__name strong {
   white-space: nowrap;
 }
 
-/* 进度列默认 180px，「92% · 1 小时 50 分 / 2 小时 0 分」会被折成两行；两列布局里给它 210 */
-.rest-study > .rest-panel .rest-table__bar-col {
-  width: 210px;
+.rest-study__grid > .rest-panel .rest-table__bar-col {
+  width: 180px;
 }
 
-.rest-study > .rest-panel .rest-table__sub {
+.rest-study__grid > .rest-panel .rest-table__sub {
   white-space: nowrap;
+}
+
+@container (min-width: 1080px) {
+  .rest-study__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 16px;
+  }
+
+  /* 两列各约 550：单元格左右内边距 12→8、进度列 180→128、首列下限 132→120 */
+  .rest-study__grid > .rest-panel:not(.rest-panel--quiet):not(.rest-panel--history) .rest-table th,
+  .rest-study__grid > .rest-panel:not(.rest-panel--quiet):not(.rest-panel--history) .rest-table td {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .rest-study__grid > .rest-panel .rest-table__bar-col {
+    width: 128px;
+  }
+
+  .rest-study__grid > .rest-panel .rest-table th:first-child,
+  .rest-study__grid > .rest-panel .rest-table td:first-child {
+    min-width: 120px;
+  }
+
+  /* 「我在学」操作列是两个按钮，两列布局下把按钮间距收紧 2px，正好让整表落回面板内 */
+  .rest-study__grid > .rest-panel .rest-todo__acts {
+    gap: 4px;
+  }
 }
 
 /* 派学最轻（只有描边）、历史段最弱（虚线 + 无底），把视觉重量让给「我在学」 */
