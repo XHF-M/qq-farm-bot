@@ -599,6 +599,8 @@ const HARVEST_EXPLICIT_KEY = /^(?:farm|steal)\.(?:auto|manual)\.harvest$/;
  * - `steal.auto.harvest` / `steal.manual.harvest` → `steal.harvest`
  * - `help.auto.harvest` / `help.manual.harvest` → `help.harvest`
  * - `farm.auto.buy_seed:20100` / `farm.manual.buy_seed:20100` → `farm.buy_seed:20100`
+ * - `farm.auto.buy_props:2129` / `farm.manual.buy_props:2129` → `farm.buy_props:2129`
+ * - 历史手工拼的 `farm.props.buy:2129`（改造前的道具商店）也折到 `farm.buy_props:2129`
  * 只改展示用的 reasonKey（及沿用已有 summaryLabel），不改原始条目、不合并别的域。
  */
 function normalizeReasonGroup(entry: LedgerEntry): LedgerEntry {
@@ -607,6 +609,8 @@ function normalizeReasonGroup(entry: LedgerEntry): LedgerEntry {
     if (/^steal\.(?:auto|manual)\.harvest$/.test(key)) folded = 'steal.harvest';
     else if (/^help\.(?:auto|manual)\.harvest$/.test(key)) folded = 'help.harvest';
     else if (/^farm\.(?:auto|manual)\.buy_seed:/.test(key)) folded = key.replace(/^farm\.(?:auto|manual)\./, 'farm.');
+    else if (/^farm\.(?:auto|manual)\.buy_props:/.test(key)) folded = key.replace(/^farm\.(?:auto|manual)\./, 'farm.');
+    else if (/^farm\.props\.buy:/.test(key)) folded = key.replace(/^farm\.props\.buy:/, 'farm.buy_props:');
     return folded === key ? entry : { ...entry, reasonKey: folded };
 }
 

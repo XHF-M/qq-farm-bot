@@ -657,6 +657,27 @@ test('新写入的显式归因与旧账同组：自动/手工来源收拢到同�
     assert.equal(onlySeed.entries[0].delta, -1760);
 });
 
+test('道具商店归因收口：farm.auto/manual.buy_props 与历史 farm.props.buy 折到同一业务键', () => {
+    reset();
+    const now = Date.now();
+    observeBalance(ACCOUNT, 'gold', 9000, null, now);
+    // 新写法（commerce 走 buildLedgerAttribution）：farm.manual.buy_props:<goodsId>
+    observeBalance(ACCOUNT, 'gold', 8980, { key: 'farm.manual.buy_props:2129', label: '道具商店 已购买「有机化肥(1小时)」×1（金币 20）', summary: '道具商店 购买「有机化肥(1小时)」', method: 'ShopService.BuyGoods', direction: 'out' }, now + 1);
+    observeBalance(ACCOUNT, 'gold', 8960, { key: 'farm.auto.buy_props:2129', label: '道具商店自动 已购买「有机化肥(1小时)」×1（金币 20）', summary: '道具商店自动 购买「有机化肥(1小时)」', method: 'ShopService.BuyGoods', direction: 'out' }, now + 2);
+    // 改造前写进磁盘的老键：farm.props.buy:<goodsId>
+    observeBalance(ACCOUNT, 'gold', 8940, { key: 'farm.props.buy:2129', label: '道具商店 已购买「有机化肥(1小时)」×1（金币 20）', summary: '道具商店 购买「有机化肥(1小时)」', method: 'ShopService.BuyGoods', direction: 'out' }, now + 3);
+
+    const { entries, summary } = readLedger(ACCOUNT, { days: 1, now: now + 10 });
+    assert.deepEqual(entries.map(e => e.reasonKey), ['farm.buy_props:2129', 'farm.buy_props:2129', 'farm.buy_props:2129'], '三种来源键合并到同一业务键');
+    const group = summary.gold.reasons.filter(r => r.reasonKey === 'farm.buy_props:2129');
+    assert.equal(group.length, 1, '汇总里不分裂成三组');
+    assert.equal(group[0].expense, 60);
+    assert.equal(group[0].count, 3);
+    // 业务前缀筛选照样能一次拿到全部
+    const byPrefix = readLedger(ACCOUNT, { days: 1, now: now + 10, reason: 'farm.buy_props:*' });
+    assert.equal(byPrefix.matched, 3);
+});
+
 // ============ 2026-12-28 下午：方向过滤 + 凌晨错账修复 ============
 
 test('方向过滤：刚完成的偷取扣款（out）不能解释随后的出售入账（+），回退到在途 Sell', () => {

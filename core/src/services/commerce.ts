@@ -313,14 +313,19 @@ async function purchaseProps(goodsIdInput: unknown, countInput: unknown, expecte
             if (goods.price.balance === null || available < amount) throw businessError('INSUFFICIENT_BALANCE', `${goods.price.name}可用余额不足`);
         }
         // 流水显式归因：带道具名、数量与实付金额；道具商店有折扣，金额按本次报价 goods.price.count。
+        // 走共享构造器（F-63 顺手收口）：键统一为 `域.来源模式.动作:商品`，manual/auto 由 runWithLedgerSource 决定；
+        // 老键 `farm.props.buy:<id>` 由 currency-ledger 读取时折到 `farm.buy_props:<id>`，历史流水不分裂。
         const propName = goods.rewards[0]?.name || `道具 #${goodsId}`;
-        const reply = await require('./farm/api').buyGoods(goodsId, count, goods.price.count, {
-            key: `farm.props.buy:${goodsId}`,
-            label: `道具商店 已购买「${propName}」×${rewardAmount}（${goods.price.name || '货币'} ${amount}）`,
-            summary: `道具商店 购买「${propName}」`,
+        const reply = await require('./farm/api').buyGoods(goodsId, count, goods.price.count, buildLedgerAttribution({
+            domain: 'farm',
+            defaultSource: '道具商店',
+            action: 'buy_props',
+            goodsId,
+            detail: `已购买「${propName}」×${rewardAmount}（${goods.price.name || '货币'} ${amount}）`,
+            summaryAction: `购买「${propName}」`,
             method: 'ShopService.BuyGoods',
             direction: 'out',
-        });
+        }));
         const rewards = (reply.get_items || []).map((item: any) => itemDto(item));
         const costs = (reply.cost_items || []).map((item: any) => itemDto(item)).filter((item: any) => item.count > 0);
         if (rewards.length !== 1 || rewards[0].id !== goods.rewards[0].id || rewards[0].count !== rewardAmount

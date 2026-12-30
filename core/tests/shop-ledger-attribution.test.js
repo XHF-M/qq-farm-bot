@@ -225,10 +225,13 @@ test('道具商店购买按报价金额归因（commerce -> farm/api.buyGoods）
         });
         assert.equal(result.purchase.goodsId, 2129);
         const buy = findSend('BuyGoods');
-        assert.equal(buy.options.ledgerAttribution.key, 'farm.props.buy:2129');
+        // F-63 收口：道具商店也走 buildLedgerAttribution，键统一为 `域.来源模式.动作:商品`；
+        // 老键 `farm.props.buy:2129` 在 currency-ledger 读取时折到 `farm.buy_props:2129`，历史流水不分裂。
+        assert.equal(buy.options.ledgerAttribution.key, 'farm.manual.buy_props:2129');
         assert.equal(buy.options.ledgerAttribution.method, 'ShopService.BuyGoods');
         assert.equal(buy.options.ledgerAttribution.direction, 'out');
         assert.match(buy.options.ledgerAttribution.label, /^道具商店 已购买「.+」×1（.+ 20）$/);
+        assert.match(buy.options.ledgerAttribution.summary, /^道具商店 购买「.+」$/);
     } finally {
         api.getShopInfo = originalGetShopInfo;
     }
