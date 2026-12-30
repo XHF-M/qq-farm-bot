@@ -11,6 +11,7 @@ export {};
  */
 
 const { createAuthRequired, getAccId, handleApiError, sendApiErrorCode } = require('./middleware');
+const { getRestaurantLevels } = require('./restaurant-levels');
 
 function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     const authRequired = createAuthRequired(ctx);
@@ -92,6 +93,18 @@ function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     mountGet('/api/restaurant/activities', 'getRestaurantActivities');
     // 餐厅商城：slot 8=礼包商店 / 9=限时商店（mallpb，global_scene_id=3）
     mountGet('/api/restaurant/mall', 'getRestaurantMall');
+
+    // 装修房间的展示几何（F-51）：zone 规则/房间矩形/栅格投影/家具占格，纯静态常量，
+    // 不经过 provider、不唤醒 worker、不占账号队列。数据一次给全，供 F-46 的装修房间可视化用。
+    app.get('/api/restaurant/levels', authRequired, (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return sendApiErrorCode(res, 400, 'MISSING_ACCOUNT_ID', 'Missing x-account-id');
+        try {
+            res.json({ ok: true, data: getRestaurantLevels() });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
 
     // 好友餐厅一览：?force=1 跳过 60 秒缓存强制重拉（好友页的「刷新」用它）。
     app.get('/api/restaurant/friends', authRequired, async (req: Request, res: Response) => {
