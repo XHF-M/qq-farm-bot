@@ -182,6 +182,9 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
             } else if (k === 'restaurant_check_minutes' || k === 'restaurant_check_max_minutes' || k === 'restaurant_restock_threshold_percent') {
                 // 数值档位不能落进布尔兜底，否则巡查间隔会被写成 true。
                 (next.automation as any)[k] = normalizeRestaurantSetting(k, v);
+            } else if (k === 'restaurant_decor_gift_gids') {
+                // 送花好友白名单是数组，落布尔兜底会被写成 true。
+                (next.automation as any)[k] = normalizeRestaurantSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
             } else if (k === 'close_friend_auto_interval_minutes') {

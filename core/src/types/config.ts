@@ -181,6 +181,10 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_research: boolean;
   /** 餐厅：自动上架新菜（研发学会后自动补空槽位，或替换更弱的同类型菜，默认关闭） */
   restaurant_auto_list_dish: boolean;
+  /** 餐厅：给指定好友送装饰花（每轮最多 3 束，亲密度满额跳过，默认关闭） */
+  restaurant_auto_gift_decor: boolean;
+  /** 餐厅：送花好友 gid 白名单（≤100；空数组 = 一个都不送，绝不退化成送全部好友） */
+  restaurant_decor_gift_gids: string[];
   /** 餐厅：偷学 — 到点自动召回结算学分（默认关闭） */
   restaurant_auto_study_recall: boolean;
   /** 餐厅：偷学 — 自动补交学费把 pending 学分落账（真实支出，默认关闭） */

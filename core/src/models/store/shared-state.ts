@@ -9,7 +9,7 @@ const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
-const { normalizeRestaurantSetting } = require('../../config/restaurant-automation');
+const { normalizeRestaurantSetting, restaurantDecorGiftGids } = require('../../config/restaurant-automation');
 const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
 const { normalizeTravelDogPriority } = require('../../config/travel-dog-priority');
 const { normalizeTravelFoodCount, normalizeTravelToyCount } = require('../../config/travel-carry');
@@ -182,6 +182,10 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_auto_research: false,
         /** 餐厅：自动上架新菜（研发学会后自动补空槽位，或替换更弱的同类型菜，默认关） */
         restaurant_auto_list_dish: false,
+        /** 餐厅：给指定好友送装饰花（每轮最多 3 束，亲密度满额跳过，默认关） */
+        restaurant_auto_gift_decor: false,
+        /** 餐厅：送花好友 gid 白名单（≤100；空数组 = 一个都不送，绝不退化成送全部好友） */
+        restaurant_decor_gift_gids: [] as string[],
         /** 餐厅：偷学 — 到点召回结算学分（默认关） */
         restaurant_auto_study_recall: false,
         /** 餐厅：偷学 — 补交学费把 pending 学分落账（真实支出，默认关） */
@@ -425,6 +429,11 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = [...(srcAutomation[key] ?? automation[key])];
             continue;
         }
+        // 送花好友白名单是数组，必须走专用归一化并复制，避免各账号共享同一个引用。
+        if (key === 'restaurant_decor_gift_gids') {
+            automation[key] = restaurantDecorGiftGids(srcAutomation[key]);
+            continue;
+        }
         // 宠物犬出行顺序是数组，必须走专用归一化并复制，避免各账号共享同一个引用。
         if (key === 'travel_auto_dog_priority') {
             automation[key] = normalizeTravelDogPriority((srcAutomation as any)[key]);
@@ -528,6 +537,9 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                 try {
                     (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
                 } catch { /* 回退默认值 */ }
+            } else if (k === 'restaurant_decor_gift_gids') {
+                // 送花好友白名单是数组，落布尔兜底会被写成 true。
+                (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
             } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
                 // 同游白名单是 uid 数组，不能被布尔归一化吃掉。
                 (cfg.automation as any)[k] = Array.isArray(v)
