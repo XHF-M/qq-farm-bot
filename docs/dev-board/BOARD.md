@@ -14,11 +14,12 @@
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
 | D-01 | 12 条历史失败用例定性：按 5 组给出真 bug / 用例过期 / 环境相关的结论（只读分析，先不改代码） | 质量医生 | C-05 | 产物 docs/dev-board/triage-12.md，每条给归属车道 |
-| F-04 | 概览页面布局优化：对齐 docs/overview-redesign/shots 的效果图 | 面板前端 | C-03 | Dashboard.vue 已有 920 行 WIP，先确认当前改动是否就是要的效果 |
-| F-03 | 餐厅面板 UI 对齐 docs/restaurant-redesign/shots-v8 效果图 | 面板前端 | C-03,C-01 | v2…v8 六版效果图，以 v8 为准 |
+| F-04 | 概览页面布局优化：对齐 docs/overview-redesign/shots 的效果图 | 面板前端 | C-03 | Dashboard.vue 已重写为 1110 行，新增 utils/dashboard-countdown.ts 单调时钟倒计时槽 + stores/status.ts 的 statusReceivedAtMono；先确认当前改动就是要的效果再对齐 shots。 |
+| F-03 | 餐厅面板 UI 对齐 docs/restaurant-redesign/shots-v8 效果图 | 面板前端 | C-03,C-01 | v2…v8 六版效果图以 v8 为准。前置硬要求：RestaurantPanel.vue 是 7745 行单文件（9 分区 overview|business|friends|study|recipes|staff|build|mall|auto + 营业内订单/任务子 tab），先按分区拆组件再对齐效果图，否则每版改动都滚在同一个文件里。MEMORY 记的「5 页签」与实际 9 分区不一致，定稿时统一 docs 口径。另有 activity-center.ts 的 tab 白名单重复两处（detailTarget / gameplayTargets），该抽常量。 |
 | F-01 | 餐厅玩法行为确认：5 个自动化开关默认关、12 个接口边界、额度与队列 | 玩法后端 | C-01 | 已有 9 个 restaurant 用例，先看覆盖缺口再补 |
-| F-02 | 穿书旅行收口：travel 协议字段与消费方一致性、顺风车/带物配置 | 玩法后端 | C-01,C-04 | protocol 侧由通信协议配合，协调走任务板 |
+| F-02 | 穿书旅行收口：travel 协议字段与消费方一致性、顺风车/带物配置 | 玩法后端 | C-01,C-04 | 通信协议已给出 5 条 proto↔消费方不一致：① interact.ts:95 normalizeInteractRecord 只解旧扁平 records(1)，新回包是 events(2)/visitors(3)，新逻辑在 interact-records.ts:3-13，两条并存需确认线上跑哪条；② activity-center/travel.ts:1191 兜底 companionTripNumber ?? companionFlag ?? 1，与「field 5 必须是邀请行程序号、固定 1 回 1049018」冲突；③ mallpb.GetMallProfiles 全仓无消费方（餐厅礼包/限时商店 slot 8/9 协议就位未接后端）；④ careerpb 字段13 platform→authorized_status、taskpb 字段14 extra_rewards→activity_rewards，旧抓包脚本会静默拿默认值；⑤ globalscenepb.RestaurantSceneExtData 的 experiments(1)/mall_msg(3) 是 bytes 占位，restaurant/transport.ts:108 只解 restaurant 字段，要用得补类型。 |
 | F-06 | 接口错误码统一：handleApiError 返回结构化 code，替代裸字符串 error | 面板后端 | F-05 | 影响全部接口返回体，需先出映射表再改，前端同步解析 |
+| B-01 | purchase-count 口径定性：余额不足一份时购买数量下限是 1 还是 0 | 质量医生 | - | web/tests/purchase-count.test.mjs:76 期望下限 1，web/src/utils/purchase-count.ts 实测返回 0；用例与实现都在 HEAD 未被改动，是既有失败。先定口径（业务上余额不足一份到底给不给买），再决定改用例还是改实现，改实现需面板前端配合。 |
 
 ## 阻塞
 

@@ -178,7 +178,7 @@
       "dependsOn": [
         "C-03"
       ],
-      "note": "Dashboard.vue 已有 920 行 WIP，先确认当前改动是否就是要的效果"
+      "note": "Dashboard.vue 已重写为 1110 行，新增 utils/dashboard-countdown.ts 单调时钟倒计时槽 + stores/status.ts 的 statusReceivedAtMono；先确认当前改动就是要的效果再对齐 shots。"
     },
     {
       "id": "F-03",
@@ -195,7 +195,7 @@
         "C-03",
         "C-01"
       ],
-      "note": "v2…v8 六版效果图，以 v8 为准"
+      "note": "v2…v8 六版效果图以 v8 为准。前置硬要求：RestaurantPanel.vue 是 7745 行单文件（9 分区 overview|business|friends|study|recipes|staff|build|mall|auto + 营业内订单/任务子 tab），先按分区拆组件再对齐效果图，否则每版改动都滚在同一个文件里。MEMORY 记的「5 页签」与实际 9 分区不一致，定稿时统一 docs 口径。另有 activity-center.ts 的 tab 白名单重复两处（detailTarget / gameplayTargets），该抽常量。"
     },
     {
       "id": "F-01",
@@ -229,7 +229,7 @@
         "C-01",
         "C-04"
       ],
-      "note": "protocol 侧由通信协议配合，协调走任务板"
+      "note": "通信协议已给出 5 条 proto↔消费方不一致：① interact.ts:95 normalizeInteractRecord 只解旧扁平 records(1)，新回包是 events(2)/visitors(3)，新逻辑在 interact-records.ts:3-13，两条并存需确认线上跑哪条；② activity-center/travel.ts:1191 兜底 companionTripNumber ?? companionFlag ?? 1，与「field 5 必须是邀请行程序号、固定 1 回 1049018」冲突；③ mallpb.GetMallProfiles 全仓无消费方（餐厅礼包/限时商店 slot 8/9 协议就位未接后端）；④ careerpb 字段13 platform→authorized_status、taskpb 字段14 extra_rewards→activity_rewards，旧抓包脚本会静默拿默认值；⑤ globalscenepb.RestaurantSceneExtData 的 experiments(1)/mall_msg(3) 是 bytes 占位，restaurant/transport.ts:108 只解 restaurant 字段，要用得补类型。"
     },
     {
       "id": "F-05",
@@ -261,6 +261,20 @@
         "F-05"
       ],
       "note": "影响全部接口返回体，需先出映射表再改，前端同步解析"
+    },
+    {
+      "id": "B-01",
+      "title": "purchase-count 口径定性：余额不足一份时购买数量下限是 1 还是 0",
+      "type": "bug",
+      "lane": "qa",
+      "scope": [
+        "core/tests/**",
+        "web/tests/**"
+      ],
+      "status": "todo",
+      "owner": "质量医生",
+      "dependsOn": [],
+      "note": "web/tests/purchase-count.test.mjs:76 期望下限 1，web/src/utils/purchase-count.ts 实测返回 0；用例与实现都在 HEAD 未被改动，是既有失败。先定口径（业务上余额不足一份到底给不给买），再决定改用例还是改实现，改实现需面板前端配合。"
     }
   ]
 }
