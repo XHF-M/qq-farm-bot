@@ -135,14 +135,16 @@ test('极速偷师：单轮扫描上限——普通 4 个好友、极速 8 个�
     assert.equal(fastResult.tried, 8);
 });
 
-test('极速偷师：命中自身等级上限的候选立刻派，不再扫后面的好友', async () => {
+test('极速偷师：命中自身等级上限的主餐候选立刻派，不再扫后面的好友', async () => {
+    // F-36 后「到上限就立刻派」只对主餐成立（满级配餐后面可能还有主餐，见下一条用例）。
+    // 主餐：1901001 酸辣土豆丝=1 级、1901003 麻辣萝卜干=5 级。
     const { service, calls } = await createStudyService({
-        candidates: host => (host === '9002' ? [candidate('1900403')] : [candidate('1900402')]),
+        candidates: host => (host === '9002' ? [candidate('1901003')] : [candidate('1901001')]),
     });
-    // 自身等级 6：第一位好友的冰水是 4 级（还没到上限，继续扫），第二位柠檬水正好 6 级 → 立刻派，不再问第三位。
-    const result = await service.autoDispatchRestaurantStudy(['9001', '9002', '9003'], { fast: true, myLevel: 6 });
+    // 自身等级 5：第一位好友的酸辣土豆丝是 1 级（还没到上限，继续扫），第二位麻辣萝卜干正好 5 级 → 立刻派，不再问第三位。
+    const result = await service.autoDispatchRestaurantStudy(['9001', '9002', '9003'], { fast: true, myLevel: 5 });
     assert.equal(result.dispatched, true);
-    assert.deepEqual(calls.candidates, ['9001', '9002'], '命中自身等级上限后不再扫后面的好友');
+    assert.deepEqual(calls.candidates, ['9001', '9002'], '命中自身等级上限的主餐后不再扫后面的好友');
     assert.deepEqual(calls.dispatched.map(row => row.hostGid), ['9002']);
 
     // 反向：自身等级远高于所有候选 → 不提前派，扫满后按等级择优（大麦茶 8 级胜冰水 4 级）。
@@ -153,6 +155,39 @@ test('极速偷师：命中自身等级上限的候选立刻派，不再扫后�
     assert.equal(capResult.dispatched, true);
     assert.equal(cap.calls.candidates.length, 3, '没到上限就扫满已知好友再比');
     assert.deepEqual(cap.calls.dispatched.map(row => row.hostGid), ['9003']);
+});
+
+test('极速偷师优先主餐：等级更高的配餐让位给主餐（F-36）', async () => {
+    // 9001 只有配餐 1900404 大麦茶（8 级），9002 有主餐 1901001 酸辣土豆丝（1 级）。
+    // 极速模式 preferMain：主餐优先，即使等级低也选它。
+    const fast = await createStudyService({
+        candidates: host => (host === '9001' ? [candidate('1900404')] : [candidate('1901001')]),
+    });
+    const fastResult = await fast.service.autoDispatchRestaurantStudy(['9001', '9002'], { fast: true });
+    assert.equal(fastResult.dispatched, true);
+    assert.deepEqual(fast.calls.dispatched.map(row => row.hostGid), ['9002'], '主餐优先于等级更高的配餐');
+    assert.equal(fast.calls.dispatched[0].dishId, '1901001');
+
+    // 普通模式不受影响：仍然是「第一位有可学菜的好友」直接派（这里派 9001 的配餐）。
+    const normal = await createStudyService({
+        candidates: host => (host === '9001' ? [candidate('1900404')] : [candidate('1901001')]),
+    });
+    const normalResult = await normal.service.autoDispatchRestaurantStudy(['9001', '9002'], { fast: false });
+    assert.equal(normalResult.dispatched, true);
+    assert.deepEqual(normal.calls.dispatched.map(row => row.hostGid), ['9001'], '优先主餐只作用于极速模式');
+    assert.equal(normal.calls.dispatched[0].dishId, '1900404');
+});
+
+test('极速偷师优先主餐：满级配餐不再提前落袋，继续扫后面的主餐（F-36）', async () => {
+    // 9001 的配餐 1900404 已达到自身等级上限 8，但它是配餐 → 不短路；继续扫到 9002 的主餐。
+    const { service, calls } = await createStudyService({
+        candidates: host => (host === '9001' ? [candidate('1900404')] : [candidate('1901003')]),
+    });
+    const result = await service.autoDispatchRestaurantStudy(['9001', '9002'], { fast: true, myLevel: 8 });
+    assert.equal(result.dispatched, true);
+    assert.deepEqual(calls.candidates, ['9001', '9002'], '满级配餐不算优先上限命中，要扫到主餐');
+    assert.deepEqual(calls.dispatched.map(row => row.hostGid), ['9002'], '主餐优先于满级配餐');
+    assert.equal(calls.dispatched[0].dishId, '1901003');
 });
 
 test('极速偷师：剩余单轮时长不足预留时提前落袋已比出的最优候选', async () => {

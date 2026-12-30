@@ -2214,11 +2214,15 @@ function createRestaurantService(deps: any) {
             hostType: num(hostType),
             candidates: (Array.isArray(reply?.candidates) ? reply.candidates : []).map((raw: any) => {
                 const dishId = str(raw.dish_id);
+                const dish = dishById.get(dishId);
                 return {
                     dishId,
-                    dishName: dishById.get(dishId)?.name || '',
-                    dishUnlockLevel: dishUnlockLevel(dishById.get(dishId)?.cond),
-                    icon: dishById.get(dishId)?.icon || '',
+                    dishName: dish?.name || '',
+                    // 主餐/配餐（F-36）：极速偷师优先学主餐，候选要带上类型给 compareStudyCandidate 用。
+                    dishType: dish?.dishType || '',
+                    isMainDish: dish?.dishType === '主餐',
+                    dishUnlockLevel: dishUnlockLevel(dish?.cond),
+                    icon: dish?.icon || '',
                     totalProficiency: str(raw.total_proficiency),
                     proficiencyCap: str(raw.proficiency_cap),
                     isMyCuisine: !!raw.is_my_cuisine,
@@ -2468,13 +2472,22 @@ function createRestaurantService(deps: any) {
     /**
      * 偷学候选排序（F-22 极速偷师）：等级高 → 总熟练度高 → 学费低。
      * 等级取菜品解锁等级（dishUnlockLevel），学费取 preview.max_tuition 的数量。
+     * F-36：preferMain（极速模式）时先比「是不是主餐」——配置里 dishType='主餐' 的菜先学，
+     * 主餐学完了才轮其它菜系/配餐，避免把学费花在配餐上。
      */
     function studyCandidateFee(candidate: any): number {
         const count = Number(candidate?.preview?.maxTuition?.count);
         return Number.isFinite(count) && count > 0 ? count : 0;
     }
-    function compareStudyCandidate(a: any, b: any): number {
-        return ((Number(b?.dishUnlockLevel) || 0) - (Number(a?.dishUnlockLevel) || 0))
+    function isMainDishCandidate(candidate: any): boolean {
+        return candidate?.isMainDish === true || candidate?.dishType === '主餐';
+    }
+    function compareStudyCandidate(a: any, b: any, preferMain = false): number {
+        const mainRank = preferMain
+            ? Number(isMainDishCandidate(b)) - Number(isMainDishCandidate(a))
+            : 0;
+        return mainRank
+            || ((Number(b?.dishUnlockLevel) || 0) - (Number(a?.dishUnlockLevel) || 0))
             || ((Number(b?.totalProficiency) || 0) - (Number(a?.totalProficiency) || 0))
             || (studyCandidateFee(a) - studyCandidateFee(b));
     }
@@ -2484,7 +2497,8 @@ function createRestaurantService(deps: any) {
      *
      * 普通模式：遇到第一位有可学菜的好友就派（单轮最多试 STUDY_SCAN_LIMIT 个好友）。
      * 极速模式（restaurant_auto_study_fast）：最多扫 STUDY_FAST_SCAN_LIMIT 个好友，
-     * 跨好友按 compareStudyCandidate 择优再派；扫到「等级已到自身上限」的候选、
+     * 跨好友按 compareStudyCandidate 择优再派（F-36：优先主餐）；
+     * 扫到「等级已到自身上限」的候选（优先主餐时还要求它是主餐）、
      * 或剩余单轮时长不足 STUDY_DISPATCH_RESERVE_MS 时提前落袋。
      */
     async function autoDispatchRestaurantStudy(
@@ -2492,6 +2506,8 @@ function createRestaurantService(deps: any) {
         options: { fast?: boolean, deadline?: number, myLevel?: number } = {},
     ) {
         const fast = options.fast === true;
+        /** F-36：极速偷师优先主餐（普通模式维持「第一位可学好友直接派」，不受影响）。 */
+        const preferMain = fast;
         const scanLimit = fast ? STUDY_FAST_SCAN_LIMIT : STUDY_SCAN_LIMIT;
         const myLevel = Number(options.myLevel) || 0;
         const deadline = Number(options.deadline) || 0;
@@ -2572,7 +2588,7 @@ function createRestaurantService(deps: any) {
             }
             // 优先同菜系（`is_my_cuisine`），其次熟练度离上限最远的（能学得多）。
             const ranked = candidates.slice().sort((a, b) => {
-                if (fast) return compareStudyCandidate(a, b);
+                if (fast) return compareStudyCandidate(a, b, preferMain);
                 if (a.isMyCuisine !== b.isMyCuisine) return a.isMyCuisine ? -1 : 1;
                 const roomA = (Number(a.proficiencyCap) || 0) - (Number(a.totalProficiency) || 0);
                 const roomB = (Number(b.proficiencyCap) || 0) - (Number(b.totalProficiency) || 0);
@@ -2585,9 +2601,13 @@ function createRestaurantService(deps: any) {
                 continue;
             }
             const current = { hostGid, hostType, candidate: target };
-            if (!best || compareStudyCandidate(current.candidate, best.candidate) < 0) best = current;
+            if (!best || compareStudyCandidate(current.candidate, best.candidate, preferMain) < 0) best = current;
             // 命中自身等级上限：不用再扫了，直接在当前好友这里派（趁在场）。
-            if (myLevel > 0 && (Number(target.dishUnlockLevel) || 0) >= myLevel) {
+            // 优先主餐时，只有「满级且是主餐」才算真的没得挑——满级配餐后面可能还有主餐。
+            const priorityCapReached = myLevel > 0
+                && (Number(target.dishUnlockLevel) || 0) >= myLevel
+                && (!preferMain || isMainDishCandidate(target));
+            if (priorityCapReached) {
                 const result = await tryDispatch(hostGid, hostType, target);
                 if (result) return result;
             }
