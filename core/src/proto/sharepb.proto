@@ -3,6 +3,7 @@ syntax = "proto3";
 package gamepb.sharepb;
 
 import "corepb.proto";
+import "userpb.proto";
 
 // ============ 分享服务 ============
 
@@ -13,14 +14,24 @@ message CheckCanShareReply {
     bool can_share = 1;
 }
 
-// --- 分享上报（每日礼包：field_1=1/field_4=42；青梅酿：field_1=11/field_4=215） ---
+// --- 分享上报 ---
+// 定义与 core/src/proto/ranchpb.proto 的同名消息逐字一致（以真机抓包为准，F-30）：
+//   请求 {share_id(1), params(2), channel(3), doc_id(4)}
+//   回包 {map<int64, ShareInfo> share_infos(1)}——回的是全量 share_infos 快照，
+//   不是单条 bytes。旧定义把回包写成 `bytes result = 1`，protobufjs 解析到重复的
+//   1 号字段只保留最后一条，其余静默丢弃；且 map 条目会被误读成裸字节。
+// 实测（tools/capture-20261230/）：每日礼包 share_id=1/doc_id=42、青梅酿 11/215、
+// 任务分享 201/3003、餐厅分享 204/3005、雪愿祈愿券 2002、以薯换福 28/2017；
+// 204 那发回包是 204/1/102/28 四条 share_infos。
 message ReportShareRequest {
-    int32 field_1 = 1;
-    int32 field_4 = 4;
+    int64 share_id = 1;
+    repeated int64 params = 2;
+    int32 channel = 3;
+    int64 doc_id = 4;
 }
 
 message ReportShareReply {
-    bytes result = 1;
+    map<int64, gamepb.userpb.ShareInfo> share_infos = 1;
 }
 
 // --- 分享奖励（抓包确认：field_1=true） ---

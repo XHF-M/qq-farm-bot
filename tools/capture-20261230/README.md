@@ -226,10 +226,12 @@ RESP 仅 9 字节：`{"learners":[],"daily_tuition_cap":{"id":"1034","count":"20
 
 抓包 4 对 `ReportShare`、4 对 `CheckCanShare`（RESP 恒 `{"can_share":true}`）、9 对 `GetInviteInfo`；**没有 `ClaimShareReward`**。
 
-### ⚠ 先说结论：sharepb 的 proto 是错的，ranchpb 那份才对
+### ⚠ 先说结论：sharepb 的 proto 原本是错的，ranchpb 那份才对（已按 F-30 修正）
 
-仓库 `core/src/proto/sharepb.proto` 把 `ReportShareRequest` 定成 `{int32 field_1=1; int32 field_4=4}`、
+仓库 `core/src/proto/sharepb.proto` 原先把 `ReportShareRequest` 定成 `{int32 field_1=1; int32 field_4=4}`、
 `ReportShareReply` 定成 `{bytes result=1}`。用真机回包验证：**这两份是猜测值，语义都错了**。
+已按 `core/src/proto/ranchpb.proto` 的同名定义改成 `{share_id(1), params(2), channel(3), doc_id(4)}`
++ `{map<int64, ShareInfo> share_infos = 1}`（F-30），下面的 hex 就是用改后的定义跑通的。
 
 回包按 `gamepb.ranchpb.ReportShareReply{map<int64, gamepb.userpb.ShareInfo> share_infos = 1}` 解，
 4 个字段全部命中且与 `PlayerLogin.basic.share_infos` 完全同形；按 sharepb 的 `bytes result=1` 解，
