@@ -1,0 +1,218 @@
+# 上游缺口盘点（muyuewang/qq-farm-bot-404 尾部 56 条）
+
+> 盘点人：通信协议（只读盘点，未改任何实现）
+> 盘点时间：2026-12-30
+> 上游基准：`refs/heads/muyuewang/main` = **7a15698c**（Merge pr167），共 377 提交
+> 本仓基准：`dce1d263`（fix(restaurant): 极速偷师立即唤醒不再叠 5s 缓冲）
+> 范围：`63359ed3`（餐厅接入）→ `7a15698c`，含 merge 提交
+
+## 一句话结论
+
+**看板已经覆盖了这批提交里绝大部分「有实机价值」的部分**（F-16~F-32 共 17 条任务就是从这里拆出来的），
+本轮盘点实际挖出的是 **14 条没有对应看板任务的真缺口**，其中：
+
+- **通信协议车道（我）2 条**：活动 122 逐字段降级容错（F-18 只修了 `gift_id` 字段类型，没搬容错骨架）、`utils.ts` 模块标签缺餐厅/活动/宠物。
+- **玩法后端 6 条**：1054111 待缴学费降级、极速偷师「优先主菜」、爆单计划空领判定、偷师好友建档+菜系筛选、通知领取调度统一、手动派遣偷师进出场景、1054101/1000020 跳过口径。
+- **面板后端 3 条**：每日分享重复领取告警与轮询刷屏静默、共享侧栏+scene-log-store、餐厅查询排队超时、流水归因。
+- **面板前端 3 条**：iOS Safari 视口适配、装修房间可视化比例/朝向、（爆单/图标）。
+
+另有 **4 条明确不搬**（上游把餐厅自动化拆成 `auto-budget/round/policy/budget` 模块的那三次重构）：
+本仓是单体 `core/src/services/restaurant/index.ts`（2695 行）+ `auto.ts`，整文件替换会把已有功能打回原形，
+口径与看板 F-20 备注一致：「一律按功能重写适配，禁止整文件替换」。
+
+---
+
+## 判定口径
+
+| 判定 | 含义 |
+| --- | --- |
+| **已搬** | 功能已在 `dce1d263` 落地，且行为等价（给出文件:行） |
+| **部分搬** | 主干已落地，上游还有明确子项没搬（逐项列出缺什么） |
+| **未搬** | 本仓零命中 |
+| **不搬** | 结构性冲突或纯测试/资源，已决定不跟 |
+| **折叠** | merge 提交，内容与其 PR head 完全一致，只在表里留一行指向 |
+
+> 注意：本次盘点以 **git 提交证据**为准，不以 `docs/dev-board/BOARD.md` 的「进行中/待办」栏为准——
+> 该文件是 `board.mjs` 生成的快照，实际 F-17~F-26、F-28~F-32 都已收工（提交见各条依据）。
+
+---
+
+## 一、逐条判定（新 → 旧）
+
+| # | 上游提交 | 主题 | 判定 | 车道 | 本仓依据 / 缺口 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `7a15698c` (pr167) | PayStudyTuition 结清待缴学费 1054111 | **部分搬** | 玩法后端 | 折叠→`bdd1a070` |
+| 2 | `bf77238c` (pr166) | 装修保存预览 / 可视化房间比例朝向 / 概览生涯仓库（61 文件 4032 行） | **部分搬** | 面板前端 | 折叠→`1d79f394` |
+| 3 | `bdd1a070` | 同上（pr167 head） | **部分搬** | 玩法后端 | `core/src/services/restaurant/index.ts:2268` `payStudyTuition` RPC 已有（F-17 `74583c00`）；**1054111 全仓零命中**，缺上游「RecallStudy 抛 1054111/『有待缴学费』→ 降级 settleByTuition」、学费钻石保护（`tuitionItem.id===1004`）、`clearStudyTuitionBlock` |
+| 4 | `1d79f394` | 装修/概览/生涯/仓库 | **部分搬** | 面板前端 | 本仓**无** `web/src/components/RestaurantDecorRoom.vue`（上游 1393 行），只有 `web/src/components/restaurant/partitions/BuildPartition.vue`（内含「朝向」列 :156）；无可视化房间比例/朝向渲染；`core/src/gameConfig/restaurant/RestaurantLevel.json`（上游 402 行）本仓缺失 |
+| 5 | `cf1dabc6` (pr164) | 偷师好友建档 + 菜系等级筛选 + 日志中文标签 | **未搬** | 玩法后端 + 通信协议 + 面板前端 | 折叠→`6eade882` |
+| 6 | `6eade882` | 同上 | **未搬** | 同上 | (a) `core/src/utils/utils.ts:126-148` `resolveModuleTag` 的 `moduleMap` 与 `inferModuleFromTag` 的 `tagMap` 缺 餐厅→restaurant / 活动→activity / 宠物→pet / 好友（上游 +8 行）；(b) `web/src/utils/runtime-log.ts` 不存在（上游新增 `RUNTIME_EVENT_LABELS` 约 80 条中文事件名）；(c) `core/src/services/restaurant/auto-social.ts` 上游 +635 行好友建档/菜系等级筛选未搬 |
+| 7 | `3f15e4f5` (pr163) | 策略面板文案 + `restaurant-automation.ts` | **不搬** | 面板前端 | 4 行文案，依附 `13b36246`（见 #8） |
+| 8 | `13b36246` | **极速偷师优先主菜** | **未搬** | 玩法后端 | `core/src/services/restaurant/index.ts:2476` `compareStudyCandidate(a,b)` 只比 `dishUnlockLevel → totalProficiency → fee`，**无** `dish.type==='main'` 权重；上游改成 `compareStudyCandidate(a,b,preferMain)` 且 `preferMain = fastStudy`，并把「命中上限即派」改成 `priorityCapReached = myLevel>0 && chosen.level>=myLevel && (!preferMain || chosen.dish?.type==='main')`。看板 **F-22 没覆盖这条**（F-22 只做跨好友择优+准点唤醒） |
+| 9 | `39406ccc` / `57b2780a` (pr162) | 面板 ui 测试 | **不搬** | 质量医生 | 纯 `web/tests/restaurant-ui.test.mjs` 断言 |
+| 10 | `a727ca01` | 偷师 banner 展示「已完成，待召回」 | **已搬** | 面板前端 | F-25 `00c207da`：`web/src/components/restaurant/RestaurantPanel.vue:578` `if (Number(record?.state||0)===2) return '已完成，待召回'`、:641「我在学：含已到点待召回的」；`StudyPartition.vue:242` |
+| 11 | `ab54ed98` (pr161) | 好友基础缓存落盘 + 预热 | **已搬** | 社交后端 | 折叠→`27bf522c` |
+| 12 | `ffe76c1c` | 偷师进行中展示累计熟练度 | **已搬** | 面板前端 | F-25 `00c207da`：`RestaurantPanel.vue:584-589` 用 `pendingProficiency`（注释写明 `gained` 要等召回才落），`StudyPartition.vue:385`「待结算 +」 |
+| 13 | `27bf522c` | 好友缓存落盘 + 策略面板预热，修数字 GID | **已搬** | 社交后端 | `core/src/services/friend/visit-strategy.ts:78` `getDataFile(\`friends-list-cache-${token}.json\`)`、`:548` `ensureFriendsCached()`；`core/src/services/restaurant/index.ts:2664-2668` 快照前 `await require('../friend').ensureFriendsCached()` |
+| 14 | `bb87c070` (pr159) | 独立极速偷师开关 + 指定好友送花 | **已搬** | 玩法后端 + 社交后端 | 折叠→`a3f268cc` |
+| 15 | `a3f268cc` | 同上 | **已搬** | 同上 | F-22 `68ed334c` + F-24：`core/src/types/config.ts:185,187` `restaurant_auto_gift_decor` / `restaurant_decor_gift_gids`；`core/src/services/restaurant/auto-social.ts:101` 送花只认显式配置；`auto.ts:32,267` 开关接线；快开关 `core/src/types/config.ts:207` |
+| 16 | `e20ff727` (pr158) | 自动雇佣特长品阶 + 岗位对口 | **已搬** | 玩法后端 | 折叠→`7563ff1e` |
+| 17 | `d8b88150` (pr157) | 自动研发 1054209 探测 | **已搬** | 玩法后端 | 折叠→`a0bc4ce5` |
+| 18 | `7563ff1e` | 自动雇佣智能排班 | **已搬** | 玩法后端 | F-23 `4ca7938f`：`core/src/services/restaurant/auto-staff.ts:4`「按『空岗位 + 候选特长品阶 + 岗位对口』挑单次最优雇佣」、`:11` `StaffQuota.max===0` 语义、`:299` 好友 `working_job` 允许 0；面板侧 `1248b1f1` |
+| 19 | `a0bc4ce5` | 自动研发适配 1054209 + 浅色弹窗透明背景 | **部分搬** | 玩法后端（前端未查） | F-20 `6498a71e`：`core/src/services/restaurant/trial-probe.ts:5-30` `RECIPE_TRIAL_COUNT_INVALID = 1054209` / `learnRequiredCount(submitted)` 退格探测；`index.ts:1616-1661` 双识别。**前端「浅色弹窗透明背景」在 `web/src/views/Restaurant.vue` 本仓无对应改动，需面板前端核** |
+| 20 | `b01cd7bf` (pr156) | `GrowthFundPendingGift.gift_id` 改 string | **已搬** | 通信协议 | 折叠→`d3dfc1c7` |
+| 21 | `40b9b3c6` (pr155) | 通知领取调度统一 + 牧场回执 | **部分搬** | 玩法后端 | 牧场回执已搬（F-19 `1e42c57a`，`core/src/services/ranch/feed-receipt.ts`）；通知领取调度统一未搬（见 `39a7a279`） |
+| 22 | `d3dfc1c7` | 活动 122 子字段 f12 降级告警 | **已搬** | 通信协议 | F-18 `d5dbd0de`：`core/src/proto/milk-tea.proto:485-489` `GrowthFundPendingGift.gift_id = 1` 已是 `string`，注释写明「依据：上游 muyuewang/qq-farm-bot-404 d3dfc1c7」；回归用例 F-28 已落 `core/tests/restaurant-protocol.test.js`。**但只修了字段类型，没搬上游 `c2e57985` 的逐字段降级骨架（见 #36）** |
+| 23 | `adb5ad16` | 牧场喂养回执余量复核 | **已搬** | 玩法后端 | F-19 `1e42c57a`：`core/src/services/ranch/feed-receipt.ts` `verifyFeedReceipt(plan,reply,before,after)` |
+| 24 | `39a7a279` | **统一通知领取调度 + 隔离账号消费保护** | **未搬** | 玩法后端 | 上游改 `restaurant-automation.ts`(195)/`actions.ts`(27)/`auto-budget.ts`(30)/`round.ts`(17)/`transport.ts`(26)。本仓无 `auto-budget.ts`/`round.ts`；`core/src/services/restaurant/auto-social.ts` 与 `auto-staff.ts` 各自领通知，无统一调度入口 |
+| 25 | `ba70bd9b` (pr154) | 手动派遣偷师补齐进出好友餐厅场景 | **部分搬** | 玩法后端 | 折叠→`c6699a2a` |
+| 26 | `0f9be92a` (pr153) | Dashboard 倒计时圆环回跳 | **已搬** | 面板后端 + 前端 | 折叠→`9f3c75bf` |
+| 27 | `da13cd3c` (pr152) | 偷师未开放/进场被拒按跳过 | **部分搬** | 玩法后端 | 折叠→`ceaabbcc` |
+| 28 | `70b90385` (pr151) | 每日分享重复领取 + 轮询刷屏 | **部分搬** | 面板后端 | 折叠→`b9dead2c` |
+| 29 | `4851d778` (pr150) | 餐厅任务面板 / 青梅活动 / 策略面板 | **未搬** | 面板前端 | 上游改 `web/src/components/RestaurantTaskPanel.vue`、`settings/RestaurantStrategyPanel.vue`(33 行)、`activity/QingmeiActivityPanel.vue`、`core/src/services/restaurant/state.ts`(4)；本仓无 `RestaurantTaskPanel.vue`/`RestaurantStrategyPanel.vue`（在 `web/src/views/Restaurant.vue` 内） |
+| 30 | `7b1b0b1a` (pr149) | avoid locked claims and defer under load | **未搬** | 玩法后端 | 折叠→`72e8c207` |
+| 31 | `48237bd9` (pr148) | 活动 122 逐字段降级容错 | **未搬** | 通信协议 | 折叠→`c2e57985` |
+| 32 | `9f3c75bf` | 修改巡查间隔后倒计时圆环回跳满圈 | **已搬** | 面板后端 + 前端 | `web/src/utils/dashboard-countdown.ts:81` 单调倒计时槽位；`core/src/runtime/runtime-state.ts:269-293` 按 `nextChecks` 实时重算 `farmRemainMs`/`friendRemainMs` 消陈旧偏移 |
+| 33 | `c6699a2a` | 手动派遣偷师补齐进出好友餐厅场景 + 允许自动偷师外菜系 | **部分搬** | 玩法后端 | `core/src/services/restaurant/index.ts:2237` `dispatchStudy` RPC 已有，`actions.ts:1003` 有 `1000020/1000019` 容错；但上游那套「@进入好友餐厅 → DispatchStudy → @离开」的完整场景包裹与「外菜系未收录新菜自动收录」未搬 |
+| 34 | `ceaabbcc` | 偷师未开放 1054101 / 进场被拒 1000020 按跳过 | **部分搬** | 玩法后端 | **1054101 已搬**：`index.ts:2457` `STUDY_NOT_OPEN_CODE = 1054101`、`:2548`「按跳过处理，不记失败也不触发退避」。**1000020 只当重试**：`auto-social.ts:53` `RETRY_USE_CODES = new Set([1000020, 1020001])`，未按上游「按跳过处理且**不误发离场**」口径收敛 |
+| 35 | `b9dead2c` | 每日分享重复领取告警 + 未解锁图鉴/商店/场景轮询刷屏 | **部分搬** | 面板后端 | `core/src/services/share.ts:95,138` 已有「分享礼包今日已领取」静默；缺上游 `core/src/utils/network.ts`(12 行) 的告警去重/未解锁静默，以及 `illustrated.ts`(10)/`rare-shop-auto.ts`(17)/`rare-shop.ts`(6) 的未解锁跳过 |
+| 36 | `c2e57985` | 活动 122 逐字段降级容错（`transport.ts` +399 行） | **未搬** | 通信协议 | `core/src/services/restaurant/transport.ts` 现 118 行，无任何「子字段解码失败→逐字段降级」骨架（`grep 122\|逐字段\|fallback` 零命中）。上游做法：整包 decode 抛错时按单字段 try-catch 重建，保住能解的字段 |
+| 37 | `72e8c207` | **avoid locked claims and defer under load** | **未搬** | 玩法后端 | 「爆单计划空领判定」：上游改 `core/src/services/restaurant/model.ts` 的 `mapGrowthTier` 加 `groupLocked`/`claimedAllAvailable` 再修正 `canClaim`；本仓 `core/src/services/restaurant/index.ts` 内 `canClaim\|claimable` **零命中**，无该判定。`defer under load` 亦无 |
+| 38 | `ab241253` | 合并餐厅单轮安全调度与预算保护 | **不搬** | 玩法后端 | 上游新建 `budget.ts`(121)/`policy.ts`(59)/`round.ts`(31)/`auto-budget.ts`(36)，把 `restaurant-automation.ts` 重写 155 行。本仓单体布局冲突，按看板口径「一律按功能重写适配，禁止整文件替换」不跟 |
+| 39 | `413f965a` | sync decor editor, automation policy and dark mode | **不搬** | 面板前端 + 玩法后端 | 依附 #38 的模块拆分（`restaurant-policy.ts`/`auto-budget.ts`/`auto-dishes.ts`/`auto-recipes.ts`/`auto-social.ts`）；decor 编辑器由 #4 单独跟踪 |
+| 40 | `ad017ee2` | add safe automation scheduling | **不搬** | 玩法后端 | 同上，#38 的早期版本（`budget.ts`/`policy.ts`/`round.ts` 首发） |
+| 41 | `21ab0907` (pr144) | 餐厅折叠进共享侧栏 + `scene-log-store` | **未搬** | 面板后端 | 上游新增 `core/src/runtime/scene-log-store.ts`(184 行) + `runtime-engine.ts`(5)/`data-provider.ts`(8)/`account-routes.ts`(2)；本仓 `scene-log-store.ts` **不存在** |
+| 42 | `40940a1f` | 餐厅折叠进共享侧栏 + 硬化自动化 | **部分搬** | 面板前端 | 本仓已有 `web/src/components/restaurant/`（`RestaurantPanel.vue` + `partitions/*`）分区面板，但实现与上游不是同一套；`39669d07` 之后本仓走的是「`web/src/views/Restaurant.vue` 内嵌 tab」路线。**布局差异属既定选择，不算缺口**；`scene-log-store` 见 #41 |
+| 43 | `ac57d488` (pr143) | 访客分表兼容 1.19 | **已搬** | 通信协议（社交） | 折叠→`acadd15e` |
+| 44 | `acadd15e` | 1.19 访客分表回包 + QQ 好友 GID 补充 | **已搬** | 通信协议（社交） | `core/src/services/interact-records.ts:8` 遍历 `reply.visitors`、`:14` 按 `String(event.visitor_gid)` 取 profile |
+| 45 | `adb12e79` (pr137) | 宠物旅行增强 + 结伴协议修复 | **部分搬** | 宠物 / 通信协议 | `core/src/config/travel-carry.ts`、`travel-auto.ts` 已在本仓；上游 `core/src/proto/travelpb.proto`(14 行) 与 `core/src/services/activity-center/travel.ts`(280 行)/`utils/proto.ts`(1) 的结伴协议修复需核 |
+| 46 | `28ed21e7` (pr139) | iOS Safari 视口适配 | **未搬** | 面板前端 | 折叠→`6adeeb3b` |
+| 47 | `81f41ee9` (pr138) | 餐厅查询排队超时 + 加载卡住 | **部分搬** | 面板后端 | 折叠→`f3619589` |
+| 48 | `f9b19837` | 合并上游主分支（餐厅账号重置/生涯/仓库） | **不搬** | — | 纯 merge 提交 |
+| 49 | `fb611edd` | 餐厅自动化 / 生涯 / 装修策略页面 | **部分搬** | 玩法后端 + 面板 | 餐厅主体已自研搬入（`core/src/services/restaurant/index.ts` 2695 行 + `auto.ts` 463 行）；**生涯（`core/src/services/career.ts` 上游 +63、`careerpb.proto` +60）与装修曲线未搬** |
+| 50 | `6adeeb3b` | iOS Safari 视口 + 下拉交互 | **未搬** | 面板前端 | `web/index.html` / `web/src/App.vue` 内 `safe-area`/`dvh`/`Safari` **零命中**；上游另有 `docs/ios-safari-mobile-fix.md` 82 行 |
+| 51 | `f3619589` | 餐厅查询排队超时 + 合并重复自动化任务 | **部分搬** | 面板后端 | `core/src/services/automation-lock.ts` 已在本仓（107 行上游改动）；缺 `core/tests/restaurant-queue.test.js`(135)、`web/src/stores/restaurant.ts`(31)、`transport.ts`(41) 的排队超时改造 |
+| 52 | `4611c260` | 牧场闪耀装扮一键最优光环 | **已搬** | 牧场 | `web/src/utils/decor-optimizer.ts`（215 行等价物）+ `web/src/components/ranch/RanchDecorPanel.vue` |
+| 53 | `a1446de5` | 自家农场互动道具与烟花独立自动清理 | **已搬** | 农场 | `core/src/services/farm/scheduler.ts:53-117`（`farm_auto_ignite_fireworks`，烟花桶 6001/6002 与普通互动道具分桶）、`land-analysis.ts:125-132` 分桶注释 |
+| 54 | `e40a050a` | 宠物旅行自动化增强 | **部分搬** | 宠物 | 折叠→`adb12e79` |
+| 55 | `a3d56a49` | 流水归因修正 / 经营-未归因拆分 / 筛选导出 | **未搬** | 面板后端 | 上游新增 `core/src/services/currency-ledger.ts`(+396)/`ledger-export.ts`(111)，改 `operation-ledger.ts`(77)/`commerce.ts`(26)/`mall.ts`(41)/`farm/api.ts`(59) 等 15 文件；本仓 `currency-ledger.ts` / `ledger-export.ts` **均不存在** |
+| 56 | `63359ed3` | 接入餐厅玩法与三场景入口 | **已搬** | 通信协议 | `core/src/proto/restaurantpb.proto`（上游 +819）/`activitypb.proto`(+52)/`mallpb.proto`/`milk-tea.proto`/`globalscenepb.proto` 均在本仓 |
+
+---
+
+## 二、看板已覆盖（无需新立项，仅刷新状态）
+
+| 看板任务 | 对应上游提交 | 看板状态 | 实际状态（git 证据） |
+| --- | --- | --- | --- |
+| F-16 餐厅每日分享自动开关 | 本仓 F-27 发现 | 待办 | **未做**（`restaurant_auto_share` 零命中） |
+| F-17 自动交学费取错数据源 | `bdd1a070` 部分 | 已完成 | 已完成 `74583c00` |
+| F-18 `gift_id` int64→string | `d3dfc1c7` | 已完成 | 已完成 `d5dbd0de` |
+| F-19 牧场喂养回执复核 | `adb5ad16` | 已完成 | 已完成 `1e42c57a` |
+| F-20 自动研发 1054209 探测 | `a0bc4ce5` 后端部分 | 进行中（未 claim） | **已完成** `6498a71e` |
+| F-21 好友缓存落盘 + 预热 | `27bf522c` | 待办 | **已完成** `visit-strategy.ts:78,548` |
+| F-22 极速偷师跨好友择优 + 准点唤醒 | `a3f268cc` 偷师部分 | 待办 | **已完成** `68ed334c`（**不含**「优先主菜」，见 #8） |
+| F-23 自动雇佣智能排班 | `7563ff1e` | 待办 | **已完成** `4ca7938f` + `1248b1f1` |
+| F-24 指定好友送花 | `a3f268cc` 送花部分 | 待办 | **已完成**（`config.ts:185,187` + `auto-social.ts:101`） |
+| F-25 偷师 banner 文案 | `a727ca01` + `ffe76c1c` | 已完成 | 已完成 `00c207da` |
+| F-26 上游搬运配套用例 | 多条 | 已完成 | 已完成 `f0e1386d` + `3c87fec6` + `194a66e5` |
+| F-27 真机抓包解析 | — | 已完成 | 已完成 |
+| F-28 protobuf 回归用例 | `d3dfc1c7` 测试 | 待办 | **已完成**（`core/tests/restaurant-protocol.test.js` 已含 `GrowthFundPendingGift`） |
+| F-29 成长任务分享翻倍 | — | 已完成 | 已完成 `1c59e0a5` |
+| F-30 sharepb ReportShare 修正 | — | 已完成 | 已完成 `e00f0138` |
+| F-31 老账号 seat_customers 迁移 | — | 已完成 | 已完成 `ea357a47` |
+| F-32 ReportShare 4 处消费点 | — | 已完成 | 已完成 `47ba63a6` |
+
+> **建议**：`BOARD.md` 是生成文件，上述 F-20~F-24/F-28 已完工但看板仍显示进行中/待办，需 Chief 重跑
+> `node tools/dev-board/board.mjs board`，或核对 `docs/dev-board/tasks.json` 里的 status。
+
+---
+
+## 三、真缺口清单（建议新立项）
+
+### 通信协议（本车道，2 条）
+
+| 建议 ID | 标题 | 依据 | 要点 |
+| --- | --- | --- | --- |
+| **F-33** | 活动 122 子字段逐字段降级容错 | `c2e57985`/`48237bd9`（`transport.ts` +399） | 现在整包 decode 一遇 `invalid wire type` 就把 `growth_fund` 整块丢掉。做法：整包 decode 抛错时按字段 try-catch 重建 message，单字段失败只丢该字段并记 warn；配套用例锁「f12 单字段坏掉时 level/pending_gifts 仍在」 |
+| **F-34** | `utils.ts` 补餐厅/活动/宠物模块标签 | `6eade882`（+8 行） | `core/src/utils/utils.ts:126-148` 的 `moduleMap` 与 `tagMap` 加 餐厅→restaurant / 活动→activity / 宠物→pet / 好友（close-friend→好友）；否则日志模块列全是 `unknown` |
+
+### 玩法后端（6 条）
+
+| 建议 ID | 标题 | 依据 | 要点 |
+| --- | --- | --- | --- |
+| **F-35** | 1054111 待缴学费自动降级结算 | `bdd1a070`/`7a15698c` | `RecallStudy` 抛 1054111 或文案「有待缴学费」时，改调 `payStudyTuition` 结算再继续；学费钻石扣费须走 `RESTAURANT_DIAMOND_PROTECTED` 保护（`tuitionItem.id===1004`）；阻塞态用 `clearStudyTuitionBlock` 清 |
+| **F-36** | 极速偷师「优先主菜」 | `13b36246` | `compareStudyCandidate(a,b,preferMain)`；`preferMain = fastStudy`；`priorityCapReached` 追加 `typeof chosen.dish?.type==='main'` 条件；策略面板文案同步「优先主菜」 |
+| **F-37** | 爆单计划空领判定 | `72e8c207`/`1b6d78b1` | 上游在 `mapGrowthTier` 里算 `groupLocked`/`claimedAllAvailable` 再修正 `canClaim`，避免对「已全领/组未解锁」的档位发起 claim 白跑；另含 `defer under load`（负载高时推迟本轮领奖） |
+| **F-38** | 偷师好友建档 + 菜系等级筛选 + 外菜系自动收录 | `6eade882`/`c6699a2a`（`auto-social.ts` +635） | 好友侧建档（gid→餐厅快照），按菜系等级筛目标；偷师到本仓未收录的新菜自动写进 catalog |
+| **F-39** | 通知领取调度统一 + 账号消费保护 | `39a7a279` | 把 `auto-social.ts`/`auto-staff.ts` 各自领通知收敛到单一调度入口；同账号内互斥，避免并发领 |
+| **F-40** | 1000020 进场被拒按跳过、不误发离场 | `ceaabbcc` | 现在 `auto-social.ts:53` 把 1000020 当 `RETRY_USE_CODES` 重试；上游口径是「跳过该好友且不发 `LeaveScene`」，否则会在未进场时发离场刷失败 |
+
+### 面板后端（4 条）
+
+| 建议 ID | 标题 | 依据 | 要点 |
+| --- | --- | --- | --- |
+| **F-41** | 每日分享重复领取告警 + 未解锁轮询静默 | `b9dead2c`/`70b90385` | `core/src/utils/network.ts` +12 行做告警去重；`illustrated.ts`/`rare-shop-auto.ts`/`rare-shop.ts` 遇未解锁直接跳过不刷日志 |
+| **F-42** | `scene-log-store` 场景日志存储 | `21ab0907` | 新建 `core/src/runtime/scene-log-store.ts`（184 行等价），接 `runtime-engine.ts`/`data-provider.ts`/`account-routes.ts` |
+| **F-43** | 餐厅查询排队超时与加载卡住 | `f3619589`/`81f41ee9` | `automation-lock.ts` 已有，缺「排队超时后前端不再转圈」的 `web/src/stores/restaurant.ts` + `transport.ts` 超时口径 |
+| **F-44** | 流水归因修正 + 经营/未归因拆分 + 筛选导出 | `a3d56a49` | 新建 `currency-ledger.ts` / `ledger-export.ts`，改 `operation-ledger.ts`/`commerce.ts`/`mall.ts`/`farm/api.ts` 等；15 文件级改造，工作量最大的一条 |
+
+### 面板前端（3 条）
+
+| 建议 ID | 标题 | 依据 | 要点 |
+| --- | --- | --- | --- |
+| **F-45** | iOS Safari 视口与下拉交互 | `6adeeb3b`/`28ed21e7` | `web/index.html` 加 `viewport-fit=cover`，`App.vue`/`Sidebar.vue`/`TopAccountMenu.vue`/`BaseSelect.vue` 补 `safe-area-inset-*` 与 `dvh`；上游 `docs/ios-safari-mobile-fix.md` 有完整清单 |
+| **F-46** | 装修房间可视化比例/朝向 | `1d79f394`/`bf77238c` | 本仓只有 `BuildPartition.vue` 的「朝向」列；缺可视化房间比例渲染 + `RestaurantLevel.json`（上游 402 行）楼层数据 |
+| **F-47** | `runtime-log.ts` 中文事件名 | `6eade882` | 新建 `web/src/utils/runtime-log.ts` 的 `RUNTIME_EVENT_LABELS`（约 80 条），别的地方只引用 |
+
+### 宠物 / 社交（1 条待核）
+
+| 建议 ID | 标题 | 依据 | 要点 |
+| --- | --- | --- | --- |
+| **F-48** | 宠物旅行结伴协议修复 | `adb12e79`/`e40a050a` | 上游 `core/src/proto/travelpb.proto`(14)/`activity-center/travel.ts`(280)/`utils/proto.ts`(1) 的结伴（`TravelGrowthFundOperateRequest`）修复需逐字段核；本仓 `travel-auto.ts` 已在但协议侧未对 |
+
+---
+
+## 四、明确不搬（附理由，避免下次重复讨论）
+
+| 上游提交 | 不搬理由 |
+| --- | --- |
+| `ab241253` / `ad017ee2` / `413f965a` | 上游把餐厅自动化拆成 `budget.ts`/`policy.ts`/`round.ts`/`auto-budget.ts`/`auto-dishes.ts`/`auto-recipes.ts` 六个模块并重写 `restaurant-automation.ts`。本仓是单体 `core/src/services/restaurant/index.ts`（2695 行）+ `auto.ts`（463 行），整文件替换会打回已完成的 F-17/F-22/F-23。**功能点按需在单体里重写**，已在 F-20 备注里定为口径 |
+| `39406ccc` / `57b2780a` | 纯 `web/tests/restaurant-ui.test.mjs` 断言，随功能搬 |
+| `f9b19837` | 纯 merge 提交 |
+| `3f15e4f5` | 4 行文案，依附 F-36（优先主菜）一起做才有意义 |
+| `40940a1f` 的侧栏布局部分 | 本仓已走 `web/src/views/Restaurant.vue` 内嵌 tab + `web/src/components/restaurant/partitions/*` 路线，与上游共享侧栏是两种既定布局选择，**只跟 `scene-log-store`（F-42）不跟布局** |
+
+---
+
+## 五、车道汇总（谁该动）
+
+| 车道 | 缺口数 | 任务 |
+| --- | --- | --- |
+| 通信协议 | 2 | F-33（122 逐字段降级）、F-34（模块标签） |
+| 玩法后端 | 6 | F-35（1054111）、F-36（优先主菜）、F-37（爆单空领）、F-38（偷师建档）、F-39（通知调度）、F-40（1000020 跳过） |
+| 面板后端 | 4 | F-41（分享告警）、F-42（scene-log-store）、F-43（排队超时）、F-44（流水归因） |
+| 面板前端 | 3 | F-45（iOS Safari）、F-46（装修可视化）、F-47（中文事件名） |
+| 宠物/社交 | 1 | F-48（结伴协议） |
+| 质量医生 | — | 各条落地后补用例（可并入 F-26 的模式） |
+
+**优先级建议（按「用户能立刻感知」排序）**：
+1. F-45 iOS Safari —— 手机用户直接用不了，收益最高、改动最独立。
+2. F-36 优先主菜 + F-40 1000020 跳过 —— 都是偷师链路上的白跑/失败日志，玩法后端小改动。
+3. F-33 活动 122 逐字段降级 —— 协议健壮性，下一次版本更新就会踩。
+4. F-35 1054111 —— 待缴学费卡住偷师，有真机路径可验。
+5. F-37/F-38/F-39/F-41~F-48 —— 按车道排期。
+
+---
+
+## 六、盘点方法与可复现步骤
+
+```bash
+# 上游是 https remote，fetch 走 ssh 更稳
+git fetch git@github.com:muyuewang/qq-farm-bot-404.git main:refs/heads/muyuewang/main
+git log --oneline refs/heads/muyuewang/main -60     # 上游 HEAD = 7a15698c
+git show <hash> --stat --format=""                    # 逐条看文件清单
+git show <hash> --format="" -U2 -- core/src/proto     # 协议类看具体正负行
+```
+
+判定时以本仓 `dce1d263` 的实际代码为准（`ops_grep` 命中即已搬，零命中再判未搬），
+**不以 `BOARD.md` 的进行中/待办栏为准**——该文件是生成快照，滞后于实际提交。
