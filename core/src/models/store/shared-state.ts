@@ -161,8 +161,13 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         snow_wish_auto_wish: false,
         /** 餐厅：领离线收益（真实入账，默认关） */
         restaurant_auto_claim_offline: false,
-        /** 餐厅：模拟顾客落座（往服务端上报 PlaceOrder，在座订单与收入的来源，默认关） */
-        restaurant_auto_seat_customers: true,
+        /**
+         * 餐厅：模拟顾客落座（往服务端上报 PlaceOrder，在座订单与收入的来源，默认关）。
+         * 旧值曾是 true，但 auto.ts 的 isRestaurantAutomationEnabled 是「任一开关为 true 即开」，
+         * 于是每个账号默认就在跑餐厅巡查并真的上报 PlaceOrder —— 与餐厅「真实经济玩法、全部开关
+         * 默认关、由用户自己开」的口径冲突（F-01 裁定改为 false）。
+         */
+        restaurant_auto_seat_customers: false,
         /** 餐厅：结算到点订单（真实落金币/经验，默认关） */
         restaurant_auto_process_orders: false,
         /** 餐厅：全部补货（消耗食材，默认关） */
