@@ -490,13 +490,19 @@
       "lane": "backend-gameplay",
       "scope": [
         "core/src/services/restaurant/auto.ts",
-        "core/src/services/restaurant/index.ts"
+        "core/src/services/restaurant/index.ts",
+        "core/tests/restaurant-display.test.js",
+        "core/tests/restaurant-study-loading.test.js"
       ],
-      "status": "doing",
+      "status": "done",
       "owner": "玩法后端",
       "dependsOn": [],
-      "note": "用户 13:37 报：偷学已经学完（已经学过表里 奶汤蒲菜 待结算 +4，行内有「交学费」按钮），但自动化不交。初查：面板的交学费按钮按 dispatch 的 pendingProficiency > 0 触发（web/src/components/restaurant/RestaurantPanel.vue:3697 与 :3626），调用 /api/restaurant/study/tuition 传 dispatchId；而 auto.ts:290-303 的 studyTuition 分支吃的是 snapshot.study.payable，index.ts:2165-2171 与 :2001 把 payable 建在 state.learners（HostLearner.payable_tuition，别人在我这儿学的「待收学费」）上，不是我在学的 dispatch.pendingProficiency。两处数据源对不上 → 已学完的 dispatch 不在 payable 里，自动交学费永不触发（payableCount 通常为 0，日志会记「没有待交学费」）。修时注意：① payable 应以 dispatches 里 pendingProficiency > 0 为准（含已结束的），learners 的 payable_tuition 是否另需保留/改名要核；② getRestaurantStudy 的 payableCount 口径同错，一并改；③ 别把「待收学费」当「待交学费」重复付钱；④ 加用例锁「已结束 + pendingProficiency>0 的 dispatch 会触发 payStudyTuition」。",
-      "startedAt": "2026-12-30"
+      "note": "修复完成，提交 74583c00。根因：snapshot.payable / getRestaurantStudy.payableCount 建在 GetHostLearners 的 learners[].payable_tuition（别人在我这儿学的「待收学费」）上，而 PayStudyTuition 只吃 dispatch_id，结算的是「我待交的学费」——数据源取错，已学完待结算的 dispatch 永不进清单。改法：新增 index.ts studyTuitionDue(dispatches)，取 pending_proficiency>0 且 canRecall 未命中、state≠SETTLED(3) 的记录，snapshot.payable 与 payableCount 全改用它，learners 的 payableTuition 仅保留展示；studyDispatchDto 里 SETTLED(3) 不再算 canRecall，避免对已结算历史记录发 RecallStudy 刷失败日志；auto.ts 文案改「没有待交学费的偷学记录」。用例 2 文件共 33 条全绿（新增 F-17 快照+自动化用例，并改掉 restaurant-display.test.js 里按 learners 计数 payableCount 的旧断言）。验证：typecheck 绿、eslint 无告警、core test 915/915/0。待真机确认一件事：按 F-27 §②，奶汤蒲菜那条（learned=plan、到召回点）真机是用 RecallStudy(end_reason=2) 结算的，PayStudyTuition 零样本；所以该条实际会被「偷学召回」开关结算，交学费分支只覆盖 pending>0 且召回不掉的记录，需实机各开一次验证。",
+      "startedAt": "2026-12-30",
+      "crossLane": [
+        "qa"
+      ],
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-18",
@@ -518,7 +524,7 @@
       "type": "bug",
       "lane": "backend-gameplay",
       "owner": "玩法后端",
-      "status": "todo",
+      "status": "doing",
       "title": "牧场喂养回执复核：罐头扣量与余量异常时判 unknown，不复用历史推断",
       "scope": [
         "core/src/services/ranch/actions.ts",
@@ -526,7 +532,8 @@
         "core/src/services/ranch/index.ts"
       ],
       "dependsOn": [],
-      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 adb5ad16。新增 core/src/services/ranch/feed-receipt.ts 的 `verifyFeedReceipt(plan, reply, before, after, balance)`：校验 deduct_secs 与 bucket_remain_secs 是否等于 before.total - used；不一致时用同场景即时回读（physical_items/virtual_items）兜底，扣量与桶类型、op_results 目标必须同时对上；空背包/缺桶不得当余额零；否定结论一律 unknown 不许当成功。actions.ts 里 feed 分支接入，并在无动物生效时返回 skipped +「罐头桶余量未变」。我们现有 ranch/actions.ts 只有 planAction 无回执核对，属新增。"
+      "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 adb5ad16。新增 core/src/services/ranch/feed-receipt.ts 的 `verifyFeedReceipt(plan, reply, before, after, balance)`：校验 deduct_secs 与 bucket_remain_secs 是否等于 before.total - used；不一致时用同场景即时回读（physical_items/virtual_items）兜底，扣量与桶类型、op_results 目标必须同时对上；空背包/缺桶不得当余额零；否定结论一律 unknown 不许当成功。actions.ts 里 feed 分支接入，并在无动物生效时返回 skipped +「罐头桶余量未变」。我们现有 ranch/actions.ts 只有 planAction 无回执核对，属新增。",
+      "startedAt": "2026-12-30"
     },
     {
       "id": "F-20",
@@ -718,7 +725,7 @@
       "type": "chore",
       "lane": "panel-api",
       "owner": "面板后端",
-      "status": "todo",
+      "status": "done",
       "title": "老账号 restaurant_auto_seat_customers:true 一次性迁移（仅刷其余餐厅开关全 false 的账号，先备份）",
       "scope": [
         "core/src/models/store/shared-state.ts",
@@ -726,8 +733,9 @@
         "core/src/runtime/"
       ],
       "dependsOn": [],
-      "note": "用户 15:16 拍板：迁移。背景：F-01 把 12 个 restaurant_auto_* 开关默认改成全关（提交 9969da2c 把 restaurant_auto_seat_customers 默认 true→false），但老账号已落盘的 core/data/account-configs/1.json:135 仍是 true。迁移口径（按 Chief 建议、用户同意）：只刷「其余 restaurant_auto_* 全为 false、即从没手动改过餐厅开关」的账号，把 restaurant_auto_seat_customers 改为 false；其它账号不动。要求：① 迁移前先备份 core/data/account-configs/（可打 zip 到 core/data/backup/ 或同目录 .bak-20261230）；② 一次性且幂等（写迁移版本标记，重跑不重复改）；③ 迁移放在启动/读取账号配置的既有加载路径里，不新增常驻任务；④ 写一段只读的干跑输出（会改哪些账号 id、改前值），先在真机数据上跑干跑看清单，再落盘；⑤ 不改 core/src/services/**（backend-gameplay 车道）。提交路径限定 `-- core/src/models/... core/src/runtime/...`，typecheck + core test 不低于基线 914/914/0，群里报干跑清单与结果。",
-      "startedAt": "2026-12-30"
+      "note": "提交 ea357a47（shared-state.ts 迁移实现）+ 494ffb81（5 条用例）。实现：planRestaurantSeatCustomersMigration 从落盘原始值判定（其余 restaurant_auto_* 全 false 才迁移）、applyAccountConfigMigrations 挂在既有 loadGlobalConfig 加载路径、标记 accountConfigMigrations['restaurant-seat-customers-default-off']=1 最后写、worker 进程不参与、describeAccountConfigMigrations 只读干跑、FARM_ACCOUNT_CONFIG_MIGRATION_DRY_RUN=1 可干跑。真机干跑：core/data/account-configs 仅 1.json，12 个餐厅开关全 true（用户手动开过），按口径不动 → 实际改动 0 个账号，只写标记，重跑幂等。备份 core/data/account-configs.bak-20261230。验证 typecheck 绿 + 全量 920/920/0（基线 914）。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     }
   ]
 }
