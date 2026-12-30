@@ -163,11 +163,21 @@ export interface RestaurantPanelContext {
   /** 岗位空缺：上限未知时返回「不限」。 */
   staffVacancyText: (limit: number | string | null | undefined, employed: number) => string
   hireTarget: Ref<RestaurantStaffDto['candidates'][number] | null>
+  /** 雇用确认弹窗里选的岗位（1=厨师 2=服务员 3=保安）；候选 job=0（未定）时由用户选，默认 2。 */
+  hireJob: Ref<number>
   openHire: (candidate: RestaurantStaffDto['candidates'][number]) => void
   confirmHire: () => void
   candidateJobLabel: (candidate: RestaurantStaffDto['candidates'][number]) => string
   candidateTierLabel: (candidate: RestaurantStaffDto['candidates'][number]) => string
   candidateRowKey: (candidate: RestaurantStaffDto['candidates'][number]) => string
+  /** 能否点「雇用」：NPC 要 cfgId，好友（source=2）要 gid，employerShop 一律不可雇。 */
+  canHireCandidate: (candidate: RestaurantStaffDto['candidates'][number]) => boolean
+  /** 雇用按钮禁用原因（可用时为空串）。 */
+  hireCandidateHint: (candidate: RestaurantStaffDto['candidates'][number]) => string
+  /** 候选来源文案：系统 / 好友 / 未知来源。 */
+  candidateSourceLabel: (candidate: RestaurantStaffDto['candidates'][number]) => string
+  /** 候选人特长名（顿号连接），没有返回空串。 */
+  candidateBuffsText: (candidate: RestaurantStaffDto['candidates'][number]) => string
   hireCostText: (cost: { itemId: string, count: string } | null | undefined) => string
   endAtText: (value: string | number | null | undefined) => string
   avatarOk: (url: string) => boolean
@@ -227,6 +237,18 @@ export interface RestaurantPanelContext {
   decorGiftSavedGids: ComputedRef<string[]>
   DECOR_GIFT_GIDS_KEY: string
   DECOR_GIFT_GIDS_MAX: number
+  /** 自动雇佣参数键（F-23）：岗位列表 / 时长 / 工资上限 / 是否允许雇好友。 */
+  HIRE_ROLES_KEY: string
+  HIRE_HOURS_KEY: string
+  HIRE_LIMIT_KEY: string
+  HIRE_FRIEND_KEY: string
+  /** 草稿里的岗位列表（归一化后）。 */
+  hireRoles: ComputedRef<number[]>
+  /** 已保存的工资上限文案（0 = 不限）。 */
+  savedHireLimitText: ComputedRef<string>
+  toggleHireRole: (role: number) => void
+  setHireHours: (hours: number) => void
+  updateHireLimit: (value: string | number | null | undefined) => void
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string

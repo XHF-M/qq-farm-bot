@@ -229,6 +229,18 @@ export interface RestaurantStaffDto {
     tierId?: number
     source?: number
     gid?: string
+    /** 候选特长（F-23 自动雇佣按品阶/岗位对口打分；面板显示特长名） */
+    buffs?: Array<{
+      name?: string
+      type?: number
+      grade?: number
+      effectValue?: number | string
+      scopeRole?: number
+      scopeKind?: number
+      desc?: string
+    }>
+    /** 是否已在别家店里上班（好友候选被别家雇佣时不能再雇） */
+    employerShop?: boolean
   }>
   limit: number
   overview: { employedCount: number, totalWage: string, unclaimedWage: string } | null

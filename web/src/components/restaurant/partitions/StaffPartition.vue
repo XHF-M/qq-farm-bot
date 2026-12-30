@@ -6,16 +6,22 @@
  */
 import { inject } from 'vue'
 import { RESTAURANT_PANEL_KEY } from '../panel-context'
+import { HIRE_ROLE_LABELS, HIRE_ROLE_OPTIONS } from '@/utils/restaurant-hire.mjs'
 
 const {
   avatarOk,
   busy,
+  canHireCandidate,
+  candidateBuffsText,
   candidateJobLabel,
   candidateRowKey,
+  candidateSourceLabel,
   candidateTierLabel,
   confirmHire,
   endAtText,
   hireCostText,
+  hireCandidateHint,
+  hireJob,
   hireTarget,
   initialOf,
   openHire,
@@ -144,7 +150,12 @@ const {
                     <template v-else>{{ initialOf(candidate.name, '聘') }}</template>
                   </span>
                   <strong>{{ candidate.name || candidate.staffId }}</strong>
+                  <span class="rs-pill" :class="Number(candidate.source) === 2 ? 'is-brand' : 'is-line'">
+                    {{ candidateSourceLabel(candidate) }}
+                  </span>
                 </div>
+                <span v-if="candidateBuffsText(candidate)" class="rest-setting__hint">特长：{{ candidateBuffsText(candidate) }}</span>
+                <span v-if="candidate.employerShop" class="rs-pill is-warn">已在别家店里上班</span>
               </td>
               <td>{{ candidateJobLabel(candidate) }}</td>
               <td><span class="rs-pill" :class="candidateTierLabel(candidate) === '未知档位' ? 'is-line' : 'is-brand'">{{ candidateTierLabel(candidate) }}</span></td>
@@ -153,8 +164,8 @@ const {
                 <button
                   type="button"
                   class="btn btn--sm btn--primary"
-                  :disabled="busy || !candidate.cfgId"
-                  :title="candidate.cfgId ? '' : '服务端没有返回可雇用的 cfgId'"
+                  :disabled="busy || !canHireCandidate(candidate)"
+                  :title="hireCandidateHint(candidate)"
                   @click="openHire(candidate)"
                 >
                   雇用
@@ -176,7 +187,27 @@ const {
             <button type="button" class="rest-modal__close" aria-label="关闭" @click="hireTarget = null">×</button>
           </div>
           <div class="rest-modal__body">
+            <div class="rest-modal__row"><span>来源</span><b>{{ candidateSourceLabel(hireTarget) }}</b></div>
             <div class="rest-modal__row"><span>岗位</span><b>{{ candidateJobLabel(hireTarget) }}</b></div>
+            <div v-if="!Number(hireTarget.job)" class="rest-modal__row">
+              <span>安排岗位</span>
+              <span class="rest-stepper">
+                <button
+                  v-for="role in HIRE_ROLE_OPTIONS"
+                  :key="role"
+                  type="button"
+                  class="btn btn--sm"
+                  :class="{ 'btn--primary': hireJob === role }"
+                  :aria-pressed="hireJob === role"
+                  @click="hireJob = role"
+                >
+                  {{ HIRE_ROLE_LABELS[role] }}
+                </button>
+              </span>
+            </div>
+            <div v-if="candidateBuffsText(hireTarget)" class="rest-modal__row">
+              <span>特长</span><b>{{ candidateBuffsText(hireTarget) }}</b>
+            </div>
             <div class="rest-modal__row"><span>档位</span><b>{{ candidateTierLabel(hireTarget) }}</b></div>
             <div class="rest-modal__row"><span>雇佣代价</span><b>{{ hireCostText(hireTarget.hireCost) }}</b></div>
             <div v-if="(hireTarget.hireCosts?.length || 0) > 1" class="rest-modal__row">
@@ -185,6 +216,7 @@ const {
             </div>
             <p class="rest-modal__note">
               雇用会按服务端结果扣费并占用在岗名额{{ (hireTarget.hireCosts?.length || 0) > 1 ? '；这里按最短档下单，要换长档请在游戏内雇' : '' }}。
+              <template v-if="Number(hireTarget.source) === 2">好友雇佣（source=2）按 gid 认人、无需员工编号。</template>
             </p>
           </div>
           <div class="rest-modal__foot">

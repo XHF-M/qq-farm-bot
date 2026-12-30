@@ -9,6 +9,7 @@ import { RESTAURANT_PANEL_KEY } from '../panel-context'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
+import { HIRE_HOURS_OPTIONS, HIRE_LIMIT_MAX, HIRE_ROLE_LABELS, HIRE_ROLE_OPTIONS } from '@/utils/restaurant-hire.mjs'
 
 const {
   AUTO_SWITCH_GROUPS,
@@ -40,6 +41,12 @@ const {
   decorGiftDraftGids,
   decorGiftSavedGids,
   DECOR_GIFT_GIDS_MAX,
+  HIRE_FRIEND_KEY,
+  hireRoles,
+  savedHireLimitText,
+  setHireHours,
+  toggleHireRole,
+  updateHireLimit,
 } = inject(RESTAURANT_PANEL_KEY)!
 </script>
 
@@ -136,6 +143,102 @@ const {
           aria-label="送花好友 GID 列表"
           @update:model-value="setDecorGiftText"
         />
+      </section>
+
+      <section class="rest-panel">
+        <div class="rest-panel__head">
+          <div>
+            <h2>自动雇佣参数</h2>
+            <p class="rest-panel__sub">
+              自动雇佣开启后按这些条件挑单次最优候选：特长增益 + 岗位对口优先，工资取所选时长档位；改完点保存生效
+            </p>
+          </div>
+          <div class="rs-pills">
+            <span class="rs-pill" :class="autoSettings.restaurant_auto_hire === true ? 'is-brand' : 'is-line'">
+              {{ autoSettings.restaurant_auto_hire === true ? '自动雇佣已开' : '自动雇佣未开' }}
+            </span>
+            <span class="rs-pill is-line">已保存上限 {{ savedHireLimitText }}</span>
+          </div>
+        </div>
+
+        <div class="rest-setting">
+          <div class="rest-setting__main">
+            <strong>招什么岗位</strong>
+            <span class="rest-setting__hint">多选，至少保留一个；默认厨师 / 服务员 / 保安全选</span>
+          </div>
+          <div class="rest-stepper">
+            <button
+              v-for="role in HIRE_ROLE_OPTIONS"
+              :key="role"
+              type="button"
+              class="btn btn--sm"
+              :class="{ 'btn--primary': hireRoles.includes(role) }"
+              :aria-pressed="hireRoles.includes(role)"
+              :disabled="autoSettingsSaving"
+              @click="toggleHireRole(role)"
+            >
+              {{ HIRE_ROLE_LABELS[role] }}
+            </button>
+          </div>
+        </div>
+
+        <div class="rest-setting">
+          <div class="rest-setting__main">
+            <strong>雇佣时长</strong>
+            <span class="rest-setting__hint">服务端档位就是时长档：6 / 12 / 24 小时，档位越长工资越高</span>
+          </div>
+          <div class="rest-stepper">
+            <button
+              v-for="hours in HIRE_HOURS_OPTIONS"
+              :key="hours"
+              type="button"
+              class="btn btn--sm"
+              :class="{ 'btn--primary': Number(autoSettings.restaurant_hire_hours) === hours }"
+              :aria-pressed="Number(autoSettings.restaurant_hire_hours) === hours"
+              :disabled="autoSettingsSaving"
+              @click="setHireHours(hours)"
+            >
+              {{ hours }} 小时
+            </button>
+          </div>
+        </div>
+
+        <div class="rest-setting">
+          <div class="rest-setting__main">
+            <strong>单次工资上限</strong>
+            <span class="rest-setting__hint">
+              美食金币，0 = 不限；超过上限的候选档位会被跳过（同时受当前可用金币限制）
+            </span>
+          </div>
+          <div class="rest-stepper">
+            <BaseInput
+              type="number"
+              :min="0"
+              :max="HIRE_LIMIT_MAX"
+              :precision="0"
+              :step="100"
+              :disabled="autoSettingsSaving"
+              aria-label="单次工资上限"
+              :model-value="autoSettings.restaurant_hire_limit ?? 0"
+              @update:model-value="updateHireLimit($event)"
+            />
+            <span class="rest-setting__hint">金币</span>
+          </div>
+        </div>
+
+        <div class="rest-setting">
+          <div class="rest-setting__main">
+            <strong>允许雇好友</strong>
+            <span class="rest-setting__hint">
+              好友雇佣（source=2）按 gid 认人、无需员工编号；好友候选岗位可未定，按空缺岗位安排
+            </span>
+          </div>
+          <BaseSwitch
+            :model-value="autoSettings[HIRE_FRIEND_KEY] === true"
+            :disabled="autoSettingsSaving"
+            @update:model-value="setAutoSwitch(HIRE_FRIEND_KEY, $event)"
+          />
+        </div>
       </section>
 
       <section class="rest-panel">

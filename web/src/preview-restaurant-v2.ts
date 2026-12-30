@@ -229,8 +229,21 @@ const RECIPES = {
   }),
 }
 
-/** 候选雇员：对齐后端 staffCandidateDto；tiers=0 表示服务端没下 hire_costs。 */
-function candidate(staffId: string, cfgId: string, gid: string, name: string, job: number, tiers: number, hireState: number) {
+/**
+ * 候选雇员：对齐后端 staffCandidateDto；tiers=0 表示服务端没下 hire_costs。
+ * extra 用来造 F-23 的两种特殊候选：好友（source=2、无 cfgId、只按 gid 认人、job 可未定）
+ * 与已在别家上班（employerShop=true，两个来源都不可雇）。
+ */
+function candidate(
+  staffId: string,
+  cfgId: string,
+  gid: string,
+  name: string,
+  job: number,
+  tiers: number,
+  hireState: number,
+  extra: { source?: number, buffs?: Array<Record<string, unknown>>, employerShop?: boolean } = {},
+) {
   const TIER_ROWS = [{ tierId: 1, tierName: '6小时', hireSec: 21600, wage: 5200 }, { tierId: 2, tierName: '12小时', hireSec: 43200, wage: 9600 }, { tierId: 3, tierName: '24小时', hireSec: 86400, wage: 18000 }]
   const costs = TIER_ROWS.slice(0, tiers).map(row => ({ tierId: row.tierId, tierName: row.tierName, hireSec: row.hireSec, itemId: '1034', count: String(row.wage) }))
   const primary = costs[0]
@@ -248,7 +261,9 @@ function candidate(staffId: string, cfgId: string, gid: string, name: string, jo
     hireSec: primary?.hireSec || 0,
     hireCost: primary ? { itemId: primary.itemId, count: primary.count } : null,
     hireCosts: costs,
-    source: 1,
+    source: extra.source ?? 1,
+    buffs: extra.buffs ?? [],
+    employerShop: extra.employerShop === true,
   }
 }
 
@@ -261,8 +276,17 @@ const STAFF = {
     // 字段对齐 F-10 之后的 staffCandidateDto（core/src/services/restaurant/index.ts:1180-1205）：
     // 一档都没有的候选留 tierId 0 / tierName '' / hireCost null，用来验前端的兜底文案
     candidate('2001', '1', '10001', '沈禾', 1, 3, 1),
-    candidate('2002', '2', '10002', '唐棠', 2, 3, 1),
+    candidate('2002', '2', '10002', '唐棠', 2, 3, 1, {
+      buffs: [{ name: '待客有方', type: 2, grade: 2, effectValue: '8%', desc: '服务员小费 +8%' }],
+    }),
     candidate('2003', '3', '', '郭盛', 3, 0, 0),
+    // 好友候选：没有 cfgId，只能按 gid 派；岗位未定（job=0）→ 弹窗里让用户选岗位
+    candidate('10088', '', '10088', '林小满', 0, 3, 1, {
+      source: 2,
+      buffs: [{ name: '刀工老练', type: 1, grade: 3, effectValue: '12%', desc: '厨师出餐速度 +12%' }],
+    }),
+    // 已在别家店里上班：雇用按钮必须禁用并给出原因
+    candidate('2004', '4', '10004', '陆双', 2, 3, 1, { employerShop: true }),
   ],
 }
 
@@ -441,6 +465,11 @@ const SETTINGS_AUTOMATION = {
   restaurant_auto_study_expose: false,
   restaurant_auto_study_dispatch: false,
   restaurant_auto_study_fast: false,
+  restaurant_auto_hire: false,
+  restaurant_hire_roles: [1, 2, 3],
+  restaurant_hire_hours: 6,
+  restaurant_hire_limit: 0,
+  restaurant_hire_friend: false,
   restaurant_auto_task_growth: true,
   restaurant_auto_task_daily: true,
   restaurant_check_minutes: 10,

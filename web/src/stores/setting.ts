@@ -194,6 +194,16 @@ export interface AutomationConfig {
   restaurant_auto_study_dispatch?: boolean
   /** 餐厅偷学：极速偷师（跨好友择优 + 学完准点唤醒；需同时打开自动派学） */
   restaurant_auto_study_fast?: boolean
+  /** 餐厅自动雇佣（F-23）：按空缺岗位 + 候选特长增益 + 岗位对口挑单次最优，默认关 */
+  restaurant_auto_hire?: boolean
+  /** 自动雇佣：招什么岗位（多选，1=厨师 2=服务员 3=保安，默认 [1,2,3]） */
+  restaurant_hire_roles?: number[]
+  /** 自动雇佣：雇佣时长档位（6/12/24 小时，默认 6） */
+  restaurant_hire_hours?: number
+  /** 自动雇佣：单次工资上限（美食金币，0=不限，默认 0） */
+  restaurant_hire_limit?: number
+  /** 自动雇佣：是否允许雇好友（source=2，按 gid 认人，默认关） */
+  restaurant_hire_friend?: boolean
   /** 餐厅：巡查间隔下限（分钟，1–60），与上限组成每轮随机区间 */
   restaurant_check_minutes?: number
   /** 餐厅：巡查间隔上限（分钟，1–60）；等于下限即固定间隔 */

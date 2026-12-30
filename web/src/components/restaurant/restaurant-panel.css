@@ -141,7 +141,7 @@
   background: var(--ui-surface);}.rest .rest-rail__primary {display: flex;
   align-items: center;
   gap: 12px;}.rest .rest-rail__metric {color: var(--rest-brand-text);
-  font-family: var(--rest-mono);
+  font-family: var(--rest-mono, ui-monospace);
   font-size: 28px;
   font-variant-numeric: tabular-nums;
   font-weight: var(--fw-600);
@@ -953,13 +953,13 @@
   font-weight: 600;
   color: var(--ui-primary);}
 
-/* ---------- 营业 · 补货确认弹窗 ---------- */.rest .rest-modal {position: fixed;
+/* ---------- 营业 · 补货确认弹窗 ---------- */.rest-modal {position: fixed;
   inset: 0;
   z-index: 60;
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(30, 42, 35, 0.36);}.rest .rest-modal__panel {display: flex;
+  background: rgba(30, 42, 35, 0.36);}.rest-modal__panel {display: flex;
   flex-direction: column;
   width: 440px;
   max-width: 100%;
@@ -969,14 +969,14 @@
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface-solid);
   box-shadow: var(--ui-shadow-md);
-  overflow-y: auto;}.rest .rest-modal__head {display: flex;
+  overflow-y: auto;}.rest-modal__head {display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;}.rest .rest-modal__head h3 {margin: 0;
+  gap: 16px;}.rest-modal__head h3 {margin: 0;
   color: var(--ui-ink);
   font-size: 16px;
   font-weight: var(--fw-700);
-  line-height: 1.4;}.rest .rest-modal__close {flex: none;
+  line-height: 1.4;}.rest-modal__close {flex: none;
   padding: 4px;
   border: 0;
   border-radius: 8px;
@@ -984,11 +984,11 @@
   background: none;
   font-size: 16px;
   line-height: 1;
-  cursor: pointer;}.rest .rest-modal__close:hover {color: var(--ui-ink);
-  background: var(--ui-surface-soft);}.rest .rest-modal__body {display: flex;
+  cursor: pointer;}.rest-modal__close:hover {color: var(--ui-ink);
+  background: var(--ui-surface-soft);}.rest-modal__body {display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 16px;}.rest .rest-modal__row {display: flex;
+  margin-top: 16px;}.rest-modal__row {display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
@@ -997,20 +997,53 @@
   background: var(--ui-surface-soft);
   color: var(--ui-muted);
   font-size: 12.5px;
-  line-height: 1.5;}.rest .rest-modal__row b {color: var(--ui-ink);
+  line-height: 1.5;}.rest-modal__row b {color: var(--ui-ink);
   font-family: var(--rest-mono);
   font-weight: var(--fw-600);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;}.rest .rest-modal__note {margin: 4px 0 0;
+  white-space: nowrap;}.rest-modal__note {margin: 4px 0 0;
   padding: 10px 12px;
   border-radius: 10px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
   font-size: 12px;
-  line-height: 1.55;}.rest .rest-modal__foot {display: flex;
+  line-height: 1.55;}.rest-modal__foot {display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 20px;}
+
+/* Teleport 到 body 的弹窗补样式：.rest-modal 躲开了面板滚动容器的裁剪，因此不在 .rest 作用域内，
+   既拿不到 --rest-* 变量，也匹配不到 `.rest .btn`。不补这一份，补货 / 替换 / 雇用三个弹窗的按钮
+   会退化成纯文字、赤陶主色也会掉成默认绿。 */
+.rest-modal {--rest-accent: #b34f22;
+  --rest-accent-fill: #b34f22;
+  --rest-warn-text: #8a5a16;
+  --rest-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;}.dark .rest-modal {--rest-accent: #e08a5c;
+  --rest-accent-fill: #b34f22;
+  --rest-warn-text: #e2ab5f;}.rest-modal .btn {display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-solid);
+  color: var(--ui-ink);
+  font-size: 13px;
+  font-weight: var(--fw-600);
+  cursor: pointer;}.rest-modal .btn--sm {height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;}.rest-modal .btn:hover:not(:disabled) {background: var(--ui-surface-soft);}.rest-modal .btn:disabled {opacity: 0.55;
+  cursor: not-allowed;}.rest-modal .btn--primary {border-color: transparent;
+  background: var(--rest-accent-fill);
+  color: #fff;}.rest-modal .btn--primary:hover:not(:disabled) {background: var(--rest-accent-fill);
+  filter: brightness(0.94);}
+/* 弹窗行标签不换行：右值（可选档位那种长串）再长也别把「可选档位」挤成竖排 */
+.rest-modal__row > span {flex: 0 0 auto;
+  white-space: nowrap;}.rest-modal__row > b {flex: 1 1 auto;
+  text-align: right;
+  white-space: normal;}
 
 /* ============================================================
    好友 / 偷学 / 菜谱 / 雇员 / 装修 / 任务 / 自动化（v2 台账式续）
@@ -1338,7 +1371,7 @@
     padding: 0 0 12px;
     border-bottom: 1px solid var(--ui-border);
     border-left: 0;}.rest .rest-stove__sub {white-space: normal;}.rest .rest-stove__stats > div {padding: 0 0 0 12px;}.rest .rest-stove__stats > div:nth-child(odd) {padding-left: 0;
-    border-left: 0;}.rest .rest-now {padding: 12px 16px;}.rest .rest-now__head {align-items: flex-start;}.rest .rest-now__acts {margin-left: auto;}.rest .rest-todo {grid-template-columns: minmax(0, 1fr);}.rest .rest-todo__acts {justify-content: flex-end;}.rest .rest-table {min-width: 520px;}.rest .rest-modal__panel {padding: 16px;}}@media (max-width: 640px) {.rest .rest-hero {flex-wrap: wrap;
+    border-left: 0;}.rest .rest-now {padding: 12px 16px;}.rest .rest-now__head {align-items: flex-start;}.rest .rest-now__acts {margin-left: auto;}.rest .rest-todo {grid-template-columns: minmax(0, 1fr);}.rest .rest-todo__acts {justify-content: flex-end;}.rest .rest-table {min-width: 520px;}.rest-modal__panel {padding: 16px;}}@media (max-width: 640px) {.rest .rest-hero {flex-wrap: wrap;
     padding: 16px;}.rest .rest-hero__side {width: 100%;
     justify-content: flex-end;}.rest .rest-panel {padding: 16px;}.rest .stat-grid {grid-template-columns: repeat(2, minmax(0, 1fr));}}
 

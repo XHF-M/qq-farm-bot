@@ -38,6 +38,12 @@ import FriendsPartition from './partitions/FriendsPartition.vue'
 import AutoPartition from './partitions/AutoPartition.vue'
 import { RESTAURANT_PANEL_KEY } from './panel-context'
 import { DECOR_GIFT_GIDS_MAX, decorGiftGidsText, isDecorGiftGidsEqual, normalizeDecorGiftGids } from '@/utils/restaurant-gift-gids.mjs'
+import {
+  isHireRolesEqual,
+  normalizeHireHours,
+  normalizeHireLimit,
+  normalizeHireRoles,
+} from '@/utils/restaurant-hire.mjs'
 // 面板样式已搬到 restaurant-panel.css（选择器统一 .rest 前缀，等效原 scoped），
 // 这样后续拆到 partitions/*.vue 的子组件内部 DOM 才能吃到样式。
 import './restaurant-panel.css'
@@ -808,6 +814,8 @@ const RESTAURANT_AUTOMATION_SWITCH_KEYS = [
   'restaurant_auto_study_dispatch',
   // 极速偷师：跨好友择优 + 学完准点唤醒，单靠它不发包（要同时开自动派学）
   'restaurant_auto_study_fast',
+  // 自动雇佣（F-23）：按空缺岗位 + 候选特长增益 + 岗位对口挑单次最优，默认关
+  'restaurant_auto_hire',
   // 任务（餐厅自己的场景 global_scene_id=3）：成长链 500001+ / 每日 600001+，默认开
   'restaurant_auto_task_growth',
   'restaurant_auto_task_daily',
@@ -824,6 +832,11 @@ const RESTAURANT_CHECK_NUMBER_KEYS = ['restaurant_check_minutes', 'restaurant_ch
 const RESTOCK_THRESHOLD_KEY = 'restaurant_restock_threshold_percent'
 const RESTOCK_THRESHOLD_MIN = 0
 const RESTOCK_THRESHOLD_MAX = 99
+/** 自动雇佣参数键（F-23）；开关 `restaurant_auto_hire` 在 RESTAURANT_AUTOMATION_SWITCH_KEYS 里。 */
+const HIRE_ROLES_KEY = 'restaurant_hire_roles'
+const HIRE_HOURS_KEY = 'restaurant_hire_hours'
+const HIRE_LIMIT_KEY = 'restaurant_hire_limit'
+const HIRE_FRIEND_KEY = 'restaurant_hire_friend'
 
 /**
  * 送花好友名单（restaurant_decor_gift_gids）的文本框草稿。
@@ -854,6 +867,10 @@ const autoDirty = computed(() => RESTAURANT_AUTOMATION_SWITCH_KEYS.some(
   key => Number(autoSettings.value[key]) !== Number(autoSettingsSaved.value[key]),
 )
   || Number(autoSettings.value[RESTOCK_THRESHOLD_KEY] ?? 0) !== Number(autoSettingsSaved.value[RESTOCK_THRESHOLD_KEY] ?? 0)
+  || !isHireRolesEqual(autoSettings.value[HIRE_ROLES_KEY], autoSettingsSaved.value[HIRE_ROLES_KEY])
+  || normalizeHireHours(autoSettings.value[HIRE_HOURS_KEY]) !== normalizeHireHours(autoSettingsSaved.value[HIRE_HOURS_KEY])
+  || normalizeHireLimit(autoSettings.value[HIRE_LIMIT_KEY]) !== normalizeHireLimit(autoSettingsSaved.value[HIRE_LIMIT_KEY])
+  || (autoSettings.value[HIRE_FRIEND_KEY] === true) !== (autoSettingsSaved.value[HIRE_FRIEND_KEY] === true)
   || decorGiftTextDirty.value,
 )
 
@@ -872,6 +889,10 @@ function pickRestaurantAutomation(source: Record<string, any> | null | undefined
     : Math.max(picked.restaurant_check_minutes, 20)
   picked[RESTOCK_THRESHOLD_KEY] = clampRestockThreshold(source?.[RESTOCK_THRESHOLD_KEY])
   picked[DECOR_GIFT_GIDS_KEY] = normalizeDecorGiftGids(source?.[DECOR_GIFT_GIDS_KEY])
+  picked[HIRE_ROLES_KEY] = normalizeHireRoles(source?.[HIRE_ROLES_KEY])
+  picked[HIRE_HOURS_KEY] = normalizeHireHours(source?.[HIRE_HOURS_KEY])
+  picked[HIRE_LIMIT_KEY] = normalizeHireLimit(source?.[HIRE_LIMIT_KEY])
+  picked[HIRE_FRIEND_KEY] = source?.[HIRE_FRIEND_KEY] === true
   return picked
 }
 
@@ -947,6 +968,15 @@ const AUTO_SWITCH_GROUPS: Array<{
     ],
   },
   {
+    key: 'hire',
+    title: '自动雇佣',
+    desc: '有空缺岗位时自动挑单次最优候选（特长增益 + 岗位对口优先），默认关闭',
+    note: '涉及金币支出',
+    items: [
+      { key: 'restaurant_auto_hire', label: '自动雇佣', hint: '有空缺岗位、候选人有匹配时长的档位、工资 ≤ 上限（0 = 不限）且 ≤ 当前可用美食金币' },
+    ],
+  },
+  {
     key: 'task',
     title: '任务',
     desc: '餐厅场景的成长任务与每日任务，默认开；进度与手动领取见「我的任务」',
@@ -978,6 +1008,14 @@ const autoChangedItems = computed(() => {
     labels.push('补货阈值')
   if (decorGiftTextDirty.value)
     labels.push('送花好友名单')
+  if (!isHireRolesEqual(autoSettings.value[HIRE_ROLES_KEY], autoSettingsSaved.value[HIRE_ROLES_KEY]))
+    labels.push('招什么岗位')
+  if (normalizeHireHours(autoSettings.value[HIRE_HOURS_KEY]) !== normalizeHireHours(autoSettingsSaved.value[HIRE_HOURS_KEY]))
+    labels.push('雇佣时长')
+  if (normalizeHireLimit(autoSettings.value[HIRE_LIMIT_KEY]) !== normalizeHireLimit(autoSettingsSaved.value[HIRE_LIMIT_KEY]))
+    labels.push('单次工资上限')
+  if ((autoSettings.value[HIRE_FRIEND_KEY] === true) !== (autoSettingsSaved.value[HIRE_FRIEND_KEY] === true))
+    labels.push('允许雇好友')
   return labels
 })
 
@@ -1012,6 +1050,40 @@ function updateRestockThreshold(value: string | number | null | undefined) {
     if (Number.isFinite(num)) next = clampRestockThreshold(num)
   }
   autoSettings.value = { ...autoSettings.value, [RESTOCK_THRESHOLD_KEY]: next }
+}
+
+// ---- 自动雇佣参数（F-23）：只改本地草稿，保存条出现后点「保存」才落盘 ----
+
+/** 草稿里的岗位列表（归一化后），界面按钮的选中态按它算。 */
+const hireRoles = computed(() => normalizeHireRoles(autoSettings.value[HIRE_ROLES_KEY]))
+
+/** 已保存的工资上限文案（0 = 不限）。 */
+const savedHireLimitText = computed(() => {
+  const limit = normalizeHireLimit(autoSettingsSaved.value[HIRE_LIMIT_KEY])
+  return limit > 0 ? `${limit.toLocaleString('zh-CN')} 金币` : '不限'
+})
+
+/** 招什么岗位：多选；至少保留一个，取消最后一个时不动（空会被后端回落成默认三岗，容易误解）。 */
+function toggleHireRole(role: number) {
+  const current = hireRoles.value
+  const next = current.includes(role) ? current.filter(item => item !== role) : [...current, role]
+  if (!next.length) return
+  autoSettings.value = { ...autoSettings.value, [HIRE_ROLES_KEY]: normalizeHireRoles(next) }
+}
+
+/** 雇佣时长：只认 6/12/24 小时（服务端档位就是时长档）。 */
+function setHireHours(hours: number) {
+  autoSettings.value = { ...autoSettings.value, [HIRE_HOURS_KEY]: normalizeHireHours(hours) }
+}
+
+/** 单次工资上限：非负整数，0 = 不限；清空时存空串，保存时由 pickRestaurantAutomation 兜回 0。 */
+function updateHireLimit(value: string | number | null | undefined) {
+  let next: number | '' = ''
+  if (value !== '' && value !== null && value !== undefined) {
+    const num = Number(value)
+    if (Number.isFinite(num)) next = normalizeHireLimit(num)
+  }
+  autoSettings.value = { ...autoSettings.value, [HIRE_LIMIT_KEY]: next }
 }
 
 /** 已保存的补货阈值（自动补货实际用的那个；草稿未保存时不参与判定预览）。 */
@@ -1997,6 +2069,8 @@ function clearRecipeRedDot() {
 
 // ---- 雇员：雇用 ----
 const hireTarget = ref<RestaurantStaffDto['candidates'][number] | null>(null)
+/** 雇用确认弹窗里选的岗位：候选自带 working_job（1..3）时沿用；好友候选 job=0（未定）时在这里选，默认服务员 2。 */
+const hireJob = ref(2)
 
 /** 美食金币的道具 id（后端 COIN_ITEM_ID，core/src/services/restaurant/index.ts:45）。 */
 const COIN_ITEM_ID = '1034'
@@ -2027,6 +2101,41 @@ function candidateJobLabel(candidate: RestaurantStaffDto['candidates'][number]) 
   if (candidate.job === 3)
     return '保安'
   return '未定'
+}
+
+/**
+ * 能不能点「雇用」（F-23）：NPC（source=1）按 cfgId 认人，好友（source=2）没有 cfgId、只按 gid 认人。
+ * 已在别家店里上班（employerShop）的候选两个来源都不能雇。
+ */
+function canHireCandidate(candidate: RestaurantStaffDto['candidates'][number]) {
+  if (candidate.employerShop) return false
+  if (Number(candidate.source) === 2) {
+    const gid = String(candidate.gid || '')
+    return !!gid && gid !== '0'
+  }
+  return !!candidate.cfgId
+}
+
+/** 雇用按钮禁用原因（可用时为空串，作为 title 不显示）。 */
+function hireCandidateHint(candidate: RestaurantStaffDto['candidates'][number]) {
+  if (candidate.employerShop) return '该候选已在别家店里上班，不能雇用'
+  if (canHireCandidate(candidate)) return ''
+  return Number(candidate.source) === 2 ? '服务端没有返回好友 gid' : '服务端没有返回可雇用的 cfgId'
+}
+
+/** 候选来源文案：source=1 系统 NPC / source=2 好友。 */
+function candidateSourceLabel(candidate: RestaurantStaffDto['candidates'][number]) {
+  if (Number(candidate.source) === 2) return '好友'
+  if (Number(candidate.source) === 1) return '系统'
+  return '未知来源'
+}
+
+/** 候选人特长名（后端 staffCandidateDto 的 buffs）；没有特长返回空串。 */
+function candidateBuffsText(candidate: RestaurantStaffDto['candidates'][number]) {
+  return (candidate.buffs || [])
+    .map(buff => String(buff?.name || ''))
+    .filter(Boolean)
+    .join('、')
 }
 
 /**
@@ -2070,21 +2179,24 @@ function hireCostText(cost: { itemId: string, count: string } | null | undefined
 }
 
 function openHire(candidate: RestaurantStaffDto['candidates'][number]) {
-  if (busy.value || !candidate?.cfgId) return
+  if (busy.value || !candidate || !canHireCandidate(candidate)) return
+  hireJob.value = [1, 2, 3].includes(Number(candidate.job)) ? Number(candidate.job) : 2
   hireTarget.value = candidate
 }
 function confirmHire() {
   const target = hireTarget.value
   hireTarget.value = null
-  if (!target?.cfgId) return
+  if (!target || !canHireCandidate(target)) return
   const payload: Record<string, any> = {
-    cfgId: Number(target.cfgId),
     tierId: Number(target.tierId || 1),
     // 后端 hireStaff 限 job ∈ 1..3（core/src/services/restaurant/actions.ts:223），
     // 服务端 working_job 给 0（未定）时按服务员发，与后端缺省一致。
-    job: Number(target.job || 2),
+    job: Number(hireJob.value || 2),
     source: Number(target.source || 1),
   }
+  // 好友（source=2）没有 cfg_id，只按 targetId(gid) 认人；cfgId 只在 >0 时传。
+  const cfgId = Number(target.cfgId || 0)
+  if (Number.isSafeInteger(cfgId) && cfgId > 0) payload.cfgId = cfgId
   const targetId = Number(target.gid || 0)
   if (Number.isSafeInteger(targetId) && targetId > 0) payload.targetId = targetId
   void operateAction('hire', payload, `已雇佣 ${target.name || target.staffId}`)
@@ -2360,11 +2472,16 @@ provide(RESTAURANT_PANEL_KEY, {
   staffLimitText,
   staffVacancyText,
   hireTarget,
+  hireJob,
   openHire,
   confirmHire,
   candidateJobLabel,
   candidateTierLabel,
   candidateRowKey,
+  canHireCandidate,
+  hireCandidateHint,
+  candidateSourceLabel,
+  candidateBuffsText,
   hireCostText,
   endAtText,
   avatarOk,
@@ -2423,6 +2540,15 @@ provide(RESTAURANT_PANEL_KEY, {
   decorGiftSavedGids,
   DECOR_GIFT_GIDS_KEY,
   DECOR_GIFT_GIDS_MAX,
+  HIRE_ROLES_KEY,
+  HIRE_HOURS_KEY,
+  HIRE_LIMIT_KEY,
+  HIRE_FRIEND_KEY,
+  hireRoles,
+  savedHireLimitText,
+  toggleHireRole,
+  setHireHours,
+  updateHireLimit,
 })
 
 </script>

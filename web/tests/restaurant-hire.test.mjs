@@ -1,0 +1,59 @@
+// 覆盖 web/src/utils/restaurant-hire.mjs：餐厅自动雇佣参数的归一化与「是否改动」判定。
+// 规则必须跟后端 core/src/config/restaurant-automation.ts 的
+// restaurantHireRoles() / restaurantHireHours() / restaurantHireLimit() 对齐：
+// 岗位只留 1/2/3 去重升序、空回落 [1,2,3]；时长只认 6/12/24 回落 6；工资上限非负整数、0=不限、上限 1000 万。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  HIRE_HOURS_OPTIONS,
+  HIRE_LIMIT_MAX,
+  HIRE_ROLE_OPTIONS,
+  isHireRolesEqual,
+  normalizeHireHours,
+  normalizeHireLimit,
+  normalizeHireRoles,
+} from '../src/utils/restaurant-hire.mjs'
+
+test('岗位：数组输入去重升序，丢掉 0/4/非法值；空回落默认三岗', () => {
+  assert.deepEqual(HIRE_ROLE_OPTIONS, [1, 2, 3])
+  assert.deepEqual(normalizeHireRoles([3, 1, 1, 2]), [1, 2, 3])
+  assert.deepEqual(normalizeHireRoles([2, 2]), [2])
+  assert.deepEqual(normalizeHireRoles(['3', '1']), [1, 3])
+  assert.deepEqual(normalizeHireRoles([0, 4, 'abc', null]), [1, 2, 3], '全非法回落默认三岗')
+  assert.deepEqual(normalizeHireRoles([]), [1, 2, 3])
+  assert.deepEqual(normalizeHireRoles(undefined), [1, 2, 3])
+  assert.deepEqual(normalizeHireRoles(null), [1, 2, 3])
+})
+
+test('岗位：字符串输入按逗号/空白切分，跟后端一致', () => {
+  assert.deepEqual(normalizeHireRoles('3,1 2'), [1, 2, 3])
+  assert.deepEqual(normalizeHireRoles('2，3'), [1, 2, 3], '中文逗号不当分隔，整段只认 Number("2，3")=NaN → 回落默认')
+})
+
+test('时长：只认 6/12/24，其他回落 6', () => {
+  assert.deepEqual(HIRE_HOURS_OPTIONS, [6, 12, 24])
+  assert.equal(normalizeHireHours(6), 6)
+  assert.equal(normalizeHireHours('12'), 12)
+  assert.equal(normalizeHireHours(24), 24)
+  assert.equal(normalizeHireHours(8), 6)
+  assert.equal(normalizeHireHours(undefined), 6)
+  assert.equal(normalizeHireHours(''), 6)
+})
+
+test('工资上限：非负整数、0=不限、上限 1000 万', () => {
+  assert.equal(HIRE_LIMIT_MAX, 10000000)
+  assert.equal(normalizeHireLimit(0), 0)
+  assert.equal(normalizeHireLimit(-5), 0)
+  assert.equal(normalizeHireLimit('abc'), 0)
+  assert.equal(normalizeHireLimit(undefined), 0)
+  assert.equal(normalizeHireLimit(5200.9), 5200, '小数向下取整')
+  assert.equal(normalizeHireLimit(999999999), HIRE_LIMIT_MAX, '超上限夹到 1000 万')
+})
+
+test('岗位等价判定：归一化后比较，顺序/重复不影响', () => {
+  assert.equal(isHireRolesEqual([3, 1, 2], [1, 2, 3]), true)
+  assert.equal(isHireRolesEqual('2,3', [2, 3]), true)
+  assert.equal(isHireRolesEqual([1, 2], [1, 2, 3]), false)
+  assert.equal(isHireRolesEqual([], [1, 2, 3]), true, '空归一化成默认三岗')
+  assert.equal(isHireRolesEqual(undefined, [1, 2, 3]), true)
+})

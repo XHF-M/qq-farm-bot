@@ -10,6 +10,15 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import { DECOR_GIFT_GIDS_MAX, decorGiftGidsText, normalizeDecorGiftGids } from '@/utils/restaurant-gift-gids.mjs'
+import {
+  HIRE_HOURS_OPTIONS,
+  HIRE_LIMIT_MAX,
+  HIRE_ROLE_LABELS,
+  HIRE_ROLE_OPTIONS,
+  normalizeHireHours,
+  normalizeHireLimit,
+  normalizeHireRoles,
+} from '@/utils/restaurant-hire.mjs'
 
 const props = withDefaults(defineProps<{
   modelValue: Record<string, any>
@@ -48,6 +57,35 @@ const CHECK_MIN_KEY = 'restaurant_check_minutes'
 const CHECK_MAX_KEY = 'restaurant_check_max_minutes'
 const RESTOCK_THRESHOLD_KEY = 'restaurant_restock_threshold_percent'
 const DECOR_GIFT_GIDS_KEY = 'restaurant_decor_gift_gids'
+const HIRE_SWITCH_KEY = 'restaurant_auto_hire'
+const HIRE_ROLES_KEY = 'restaurant_hire_roles'
+const HIRE_HOURS_KEY = 'restaurant_hire_hours'
+const HIRE_LIMIT_KEY = 'restaurant_hire_limit'
+const HIRE_FRIEND_KEY = 'restaurant_hire_friend'
+
+const hireRoles = computed(() => normalizeHireRoles(props.modelValue[HIRE_ROLES_KEY]))
+const hireHours = computed(() => normalizeHireHours(props.modelValue[HIRE_HOURS_KEY]))
+
+function toggleHireRole(role: number) {
+  const current = hireRoles.value
+  const next = current.includes(role) ? current.filter(item => item !== role) : [...current, role]
+  if (!next.length) return
+  setValue(HIRE_ROLES_KEY, normalizeHireRoles(next))
+}
+
+function setHireHours(hours: number) {
+  setValue(HIRE_HOURS_KEY, normalizeHireHours(hours))
+}
+
+function setHireLimit(value: string | number | undefined) {
+  if (value === undefined || value === '') {
+    setValue(HIRE_LIMIT_KEY, 0)
+    return
+  }
+  const number = Number(value)
+  if (!Number.isFinite(number)) return
+  setValue(HIRE_LIMIT_KEY, normalizeHireLimit(number))
+}
 
 /**
  * 送花好友名单的文本草稿：配置里存数组，界面上按逗号分隔编辑。
@@ -118,7 +156,7 @@ const checkSummary = computed(() => (
   checkMax.value <= checkMin.value ? `固定 ${checkMin.value} 分钟` : `${checkMin.value} ~ ${checkMax.value} 分钟随机`
 ))
 
-function setValue(key: string, value: boolean | number | string[]) {
+function setValue(key: string, value: boolean | number | string[] | number[]) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
 }
 
@@ -263,6 +301,88 @@ function setRestockThreshold(value: string | number | undefined) {
       </div>
       <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
         「自动派学」会拿已知好友逐个试 GetStudyCandidates，挑同菜系、熟练度空间最大的菜派出；每轮最多试 3 个好友，失败的好友 30 分钟内不再试。召回/交学费只对已在学的记录生效。
+      </p>
+    </div>
+
+    <div class="mt-3 rounded-xl border border-gray-200/70 p-3 dark:border-gray-700/60">
+      <div class="mb-2 flex flex-wrap items-center gap-2">
+        <span class="text-sm text-gray-800 font-semibold dark:text-gray-100">自动雇佣</span>
+        <span class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/25 dark:text-amber-300">
+          花美食金币，默认关
+        </span>
+      </div>
+      <BaseSwitch
+        :model-value="modelValue[HIRE_SWITCH_KEY] === true"
+        label="自动雇佣（每个周期补一次在岗空缺）"
+        :disabled="disabled"
+        @update:model-value="(v: boolean | undefined) => setValue(HIRE_SWITCH_KEY, v === true)"
+      />
+
+      <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div class="automation-setting-item">
+          <span class="text-xs text-gray-500 dark:text-gray-400">招什么岗位（至少一个）</span>
+          <div class="mt-1 flex flex-wrap gap-1">
+            <button
+              v-for="role in HIRE_ROLE_OPTIONS"
+              :key="role"
+              type="button"
+              class="btn btn--sm"
+              :class="{ 'btn--primary': hireRoles.includes(role) }"
+              :aria-pressed="hireRoles.includes(role)"
+              :disabled="disabled"
+              @click="toggleHireRole(role)"
+            >
+              {{ HIRE_ROLE_LABELS[role] }}
+            </button>
+          </div>
+        </div>
+        <div class="automation-setting-item">
+          <span class="text-xs text-gray-500 dark:text-gray-400">雇佣时长</span>
+          <div class="mt-1 flex flex-wrap gap-1">
+            <button
+              v-for="hours in HIRE_HOURS_OPTIONS"
+              :key="hours"
+              type="button"
+              class="btn btn--sm"
+              :class="{ 'btn--primary': hireHours === hours }"
+              :aria-pressed="hireHours === hours"
+              :disabled="disabled"
+              @click="setHireHours(hours)"
+            >
+              {{ hours }} 小时
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div class="automation-setting-item">
+          <span class="text-xs text-gray-500 dark:text-gray-400">单次工资上限（0 = 不限）</span>
+          <BaseInput
+            class="mt-1"
+            type="number"
+            :min="0"
+            :max="HIRE_LIMIT_MAX"
+            :precision="0"
+            :step="100"
+            :disabled="disabled"
+            aria-label="单次工资上限"
+            :model-value="modelValue[HIRE_LIMIT_KEY] ?? 0"
+            @update:model-value="setHireLimit"
+          />
+        </div>
+        <div class="automation-setting-item">
+          <BaseSwitch
+            :model-value="modelValue[HIRE_FRIEND_KEY] === true"
+            label="允许雇好友"
+            :disabled="disabled"
+            @update:model-value="(v: boolean | undefined) => setValue(HIRE_FRIEND_KEY, v === true)"
+          />
+        </div>
+      </div>
+
+      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        在岗名额有缺时才雇：按所选岗位挑候选，特长增益与岗位对口优先，工资取所选时长档位并受上限与当前金币双重限制，超限的候选直接跳过。好友雇佣（source=2）按 gid 认人、无需员工编号；好友候选岗位未定时按空缺岗位安排。
       </p>
     </div>
 
