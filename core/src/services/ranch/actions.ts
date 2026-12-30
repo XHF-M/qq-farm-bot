@@ -468,6 +468,7 @@ async function operate(action: string, input: any = {}, feedRule?: RanchFeedRule
         if (!direct && input.expected?.signature !== plan.signature) throw error('RANCH_OFFER_CHANGED', '牧场状态、商品或费用已变化，请重新确认');
         let after: any = null;
         let fedResults: any[] = [];
+        let feedReceipt: any = null;
         const target = before.recipient ? `ranch:addGrass:${before.recipient.gid}:${plan.payload.instance_id}`
             : `ranch:${action}:${input.goodsId || input.facilityId || input.uid || input.taskId || input.ranchId || 'all'}`;
         const result = await reservations.forCurrentAccount().spend({ target, label: plan.label, costs: plan.costs, balances: plan.balances }, async () => {
@@ -569,11 +570,23 @@ async function operate(action: string, input: any = {}, feedRule?: RanchFeedRule
                     }
                     completed = 1;
                 } else if (action === 'feed') {
-                    const used = BigInt(quantity(reply.deduct_secs));
-                    const cap = BigInt(plan.costItems[0].count);
-                    if (used <= 0n || used > cap || BigInt(quantity(reply.bucket_remain_secs)) !== BigInt(balance(before.bag, plan.bucketId).total) - used) unknown(action, '罐头消耗或余量不匹配');
-                    actualCosts = [itemDto({ id: plan.bucketId, count: used })];
-                    fedResults = reply.op_results;
+                    // 回执复核见 feed-receipt.ts：扣秒/余量/op_results 目标三件事一起验，
+                    // 余量与背包算术不一致时用同场景即时回读兜一次（回包可能少报字段）。
+                    const { verifyFeedReceipt } = require('./feed-receipt');
+                    let receipt = verifyFeedReceipt(plan, reply, before, null);
+                    if (!receipt.ok && receipt.needsLiveBag) {
+                        let liveBag: any = null;
+                        try { liveBag = await loadBag(); } catch { /* 回读失败就按回包判 unknown */ }
+                        if (liveBag) receipt = verifyFeedReceipt(plan, reply, before, { bag: liveBag });
+                    }
+                    if (!receipt.ok) unknown(action, receipt.reason);
+                    feedReceipt = receipt;
+                    actualCosts = [itemDto({ id: plan.bucketId, count: receipt.used })];
+                    fedResults = receipt.nothingFed ? [] : reply.op_results;
+                    if (receipt.nothingFed) {
+                        // 动物这轮已被别的腿喂过：服务端没扣罐头，返回 skipped 而不是失败。
+                        return { status: 'skipped', snapshot: snapshot(before), costs: [], rewards: [], notice: '罐头桶余量未变，本轮没有可喂养的动物' };
+                    }
                 } else if (action === 'activateShed') {
                     const shed = reply.facility;
                     if (quantity(shed?.instance_id) !== plan.payload.instance_id || shed.facility_id !== plan.marker
@@ -684,7 +697,7 @@ async function operate(action: string, input: any = {}, feedRule?: RanchFeedRule
             return { status: skipped ? 'skipped' : 'confirmed', snapshot: after && !before.recipient ? snapshot(after) : null,
                 refreshRequired: !after || !!before.recipient, costs: actualCosts, notice,
                 rewards: sumItems(rewards), completed,
-                bucketRemainingSeconds: action === 'feed' ? quantity(reply.bucket_remain_secs) : undefined,
+                bucketRemainingSeconds: action === 'feed' ? String(feedReceipt ? feedReceipt.remaining : quantity(reply.bucket_remain_secs)) : undefined,
                 harvestedAnimals: action === 'harvest' ? reply.op_results.filter((entry: any) => entry.kind === 1).length : 0,
                 harvestedGiant: action === 'harvest' && animalsInResults(before.cells.facilities.flatMap((f: any) => f.ranch ? [f.ranch] : []), reply.op_results)
                     .some(animal => animal.mutation?.mutation_type > 0) };

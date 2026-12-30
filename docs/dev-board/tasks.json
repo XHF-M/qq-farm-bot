@@ -527,11 +527,15 @@
       "scope": [
         "core/src/services/ranch/actions.ts",
         "core/src/services/ranch/feed-receipt.ts",
-        "core/src/services/ranch/index.ts"
+        "core/src/services/ranch/index.ts",
+        "core/tests/ranch-feed-receipt.test.js"
       ],
       "dependsOn": [],
       "note": "上游 muyuewang/qq-farm-bot-404 自 39a7a279 起的提交搬运（用户 13:56 指示：可以则全搬，按 Chief 建议顺序执行）。上游已把餐厅自动化拆成 auto-staff/auto-recipes/auto-social/auto-budget/round 等模块，我们是单体 core/src/services/restaurant/index.ts + auto.ts，一律按功能重写适配，禁止整文件替换。 上游 adb5ad16。新增 core/src/services/ranch/feed-receipt.ts 的 `verifyFeedReceipt(plan, reply, before, after, balance)`：校验 deduct_secs 与 bucket_remain_secs 是否等于 before.total - used；不一致时用同场景即时回读（physical_items/virtual_items）兜底，扣量与桶类型、op_results 目标必须同时对上；空背包/缺桶不得当余额零；否定结论一律 unknown 不许当成功。actions.ts 里 feed 分支接入，并在无动物生效时返回 skipped +「罐头桶余量未变」。我们现有 ranch/actions.ts 只有 planAction 无回执核对，属新增。",
-      "startedAt": "2026-12-30"
+      "startedAt": "2026-12-30",
+      "crossLane": [
+        "qa"
+      ]
     },
     {
       "id": "F-20",
@@ -693,14 +697,15 @@
       "type": "bug",
       "lane": "backend-gameplay",
       "owner": "玩法后端",
-      "status": "doing",
+      "status": "done",
       "title": "成长任务分享翻倍：ClaimTaskReward 前补 ReportShare(share_id=201, params:[taskId], doc_id=3003)",
       "scope": [
         "core/src/services/task.ts"
       ],
       "dependsOn": [],
-      "note": "F-27 真机包证据（tools/capture-20261230/README.md §①）：TaskInfo(global_scene_id=3) 里成长链任务 500074 的 share_multiple=2，同会话帧 #513 先发 ReportShare{share_id:201, params:['500074'], doc_id:3003}，帧 #521 才 ClaimTaskReward{id:500074, do_shared:true}，回包 80041:2 / 1034:25200 / 1036:40 / 1104:31740 恰好是 rewards 的 2 倍；500075/500076 用 do_shared:false 只有 1 倍。我们 core/src/services/task.ts:49-56 只置 do_shared、没发这条 share_id=201 上报（餐厅/任务分享 201 与每日分享 204 是两条不同分享，params 里的任务 ID 是服务端认定哪条任务分享的依据）。改法：授予 do_shared 之前先按 share_id=201、params=[String(taskId)]、doc_id=3003 发 ReportShare，失败要明确降级（不阻断领取，但要打日志/标失败原因），成功才 do_shared。F-09 原判定「不新增代码」作废，本条承接。验证：core typecheck、test 不低于基线，提交路径限定 `-- core/src/services/task.ts`。",
-      "startedAt": "2026-12-30"
+      "note": "1c59e0a5。claimTaskReward(taskId,true) 先发 ReportShare{share_id:201,params:[taskId],doc_id:3003} 再 claim，失败只 warn 不阻断（最差 1 倍）。F-29 代码按通信协议给的口径落地，端到端翻倍效果待用户实机复核。",
+      "startedAt": "2026-12-30",
+      "doneAt": "2026-12-30"
     },
     {
       "id": "F-30",
@@ -741,7 +746,7 @@
       "type": "fix",
       "lane": "backend-gameplay",
       "owner": "玩法后端",
-      "status": "doing",
+      "status": "done",
       "title": "sharepb 定义修正后 4 处 ReportShare 消费点必须同步改（field_1/field_4 现已编码 0 字节）",
       "scope": [
         "core/src/services/share.ts",
@@ -752,11 +757,12 @@
       "dependsOn": [
         "F-30"
       ],
-      "note": "F-30（e00f0138）把 core/src/proto/sharepb.proto 的 ReportShareRequest 改成 {share_id(1),params(2),channel(3),doc_id(4)}，回包改 map<int64,ShareInfo> share_infos=1。实测：现在 create({field_1, field_4}) 会 encode 出 0 字节，服务端当没传 share_id → 以下 4 处分享上报已静默失效，必须同步改字段名：① core/src/services/share.ts:55-56 reportShare() {field_1:1,field_4:42} → {share_id:1,doc_id:42}（每日分享礼包）；② core/src/services/share.ts:74-75 reportActivityShare(source,scene) → {share_id:source,doc_id:scene}；③ core/src/services/snow-wish.ts:175-176 reportShareOnce(shareId,scene) → {share_id:shareId,doc_id:scene}（雪愿 1065 商城 share_only 前置，最要紧）；④ core/src/services/activity-center/yishuhuanfu.ts:1272 → {share_id:28,doc_id:2017}。可选增强：core/src/services/share.ts:58-62 回包已带全量 share_infos，可顺带 network.applyShareInfos(reply.share_infos)（core/src/utils/network.ts:362 已按 longFromHash 处理 int64 键，不用改）。`ClaimShareRewardRequest{field_1:true}`（core/src/services/share.ts:64）是真机确认的，保持不动；core/src/services/restaurant/share.ts 走 ranchpb 的 RanchReportShareRequest/Reply，不受影响。顺带把 F-09/F-29 的 ReportShare{share_id:201, params:[taskId], doc_id:3003} 一次做掉（现在 params 字段可用了）。",
+      "note": "47ba63a6。share.ts reportShare→{share_id:1,doc_id:42}、reportActivityShare→{share_id:source,doc_id:scene}、snow-wish.ts reportShareOnce、yishuhuanfu 以薯换福→{28,2017}；reportShare 回包 share_infos 灌缓存。新增 core/tests/share-report-fields.test.js 3 条锁旧字段名 encode 0 字节+真机帧字节+回包多键。全量 923/923/0。",
       "startedAt": null,
       "crossLane": [
         "qa"
-      ]
+      ],
+      "doneAt": "2026-12-30"
     }
   ]
 }
