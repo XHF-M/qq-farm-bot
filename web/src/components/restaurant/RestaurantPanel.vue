@@ -44,6 +44,11 @@ import {
   normalizeHireLimit,
   normalizeHireRoles,
 } from '@/utils/restaurant-hire.mjs'
+import {
+  restaurantErrorText,
+  restaurantRequestTimeout,
+  shouldReloadAfterError,
+} from '@/utils/restaurant-queue.mjs'
 // 面板样式已搬到 restaurant-panel.css（选择器统一 .rest 前缀，等效原 scoped），
 // 这样后续拆到 partitions/*.vue 的子组件内部 DOM 才能吃到样式。
 import './restaurant-panel.css'
@@ -1291,8 +1296,13 @@ async function request<T>(path: string, options: { method?: 'get' | 'post', body
   const id = accountId.value
   const config = { headers: { 'x-account-id': id }, skipErrorToast: true } as any
   if (options.timeout) config.timeout = options.timeout
-  // 餐厅读要切场景 + 排队，axios 默认 10s 会先于后端超时；与后端 50s 预算对齐并留传输余量。
-  else if (options.method !== 'post' && path.startsWith('/api/restaurant')) config.timeout = 55000
+  // 餐厅读写都要切场景 + 排队（写操作同样进互斥队列），axios 默认 10s 会先于后端超时：
+  // 表现成网络错误/一直转圈，而动作其实还在后台队列里，用户重试就重复提交。
+  else {
+    const timeout = restaurantRequestTimeout(options.method, path)
+    if (timeout)
+      config.timeout = timeout
+  }
   const response = options.method === 'post'
     ? await api.post(path, options.body || {}, config)
     : await api.get(path, config)
@@ -1344,9 +1354,7 @@ async function load(force = false) {
   catch (cause: any) {
     if (current(id, version)) {
       overview.value = null
-      error.value = cause?.code === 'ECONNABORTED'
-        ? '餐厅数据读取超时，请稍后重试'
-        : cause?.message || '读取餐厅失败'
+      error.value = restaurantErrorText(cause, '读取餐厅失败')
     }
   }
   finally {
@@ -1379,7 +1387,7 @@ async function loadTab(version = loadSequence) {
   }
   catch (cause: any) {
     if (version === loadSequence)
-      toast.error(cause?.message || '读取子页失败')
+      toast.error(restaurantErrorText(cause, '读取子页失败'))
   }
   if (activeTab.value === 'auto' && !autoSettingsLoaded.value)
     void loadAutoSettings()
@@ -1610,10 +1618,16 @@ async function runAction(path: string, body: Record<string, any> = {}, successTe
     toast.success(notice)
   }
   catch (cause: any) {
-    const msg = String(cause?.message || '操作失败')
+    const msg = restaurantErrorText(cause, '操作失败')
     // 服务端终极裁决：1054321 = 无待领工资（未结算/已领取/辞职），转友好提示并刷新状态
     if (path.endsWith('/wage/claim') && /1054321|无待领工资/.test(msg)) {
       toast.info('当前没有待领工资')
+      await load(true)
+    }
+    // 排队超时不等于没执行：动作可能还在后台队列里跑完，重读一次状态再告诉用户，
+    // 免得他对着过期快照再点一次（那才是真正的重复提交）。
+    else if (shouldReloadAfterError(cause)) {
+      toast.warning(`${msg}，已重新读取餐厅状态`)
       await load(true)
     }
     else {
