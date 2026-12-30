@@ -961,7 +961,7 @@ function handleNotify(msg: any): void {
                 const notify = types.SkinChangeNotify.decode(eventBody);
                 networkEvents.emit('skinChanged', notify);
             } catch {}
-            
+            return;
         }
 
         // 餐厅：菜谱研发完成（服务端到 end_at_ms 结算后推送，带完成的 dish_ids）
