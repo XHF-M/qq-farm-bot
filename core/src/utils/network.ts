@@ -9,6 +9,7 @@ const { getClientVersion, getLoginDeviceInfo, isWechatPlatform } = require('./cl
 const { createScheduler } = require('../services/scheduler');
 const { updateStatusFromLogin, updateStatusGold, updateStatusLevel } = require('../services/status');
 const { recordOperation } = require('../services/stats');
+const currencyLedger = require('../services/currency-ledger');
 const { invalidateLandForecast } = require('../services/level-forecast');
 const { types } = require('./proto');
 const { toLong, toNum, syncServerTime, getServerTimeSec, formatDateKeyInTimeZone, log, logWarn, sleep } = require('./utils');
@@ -58,6 +59,16 @@ interface ConnectionContext {
     heartbeat?: { attempts: number; replies: number; failures: number };
 }
 
+/** 业务动作在发请求时声明的流水归因，见 currency-ledger.ts。 */
+interface LedgerAttributionHint {
+    key: string;
+    label: string;
+    summary?: string;
+    method?: string;
+    /** 该动作能产生的余额变化方向：`out` 只会扣款、`in` 只会入账；缺省表示两者可能。 */
+    direction?: 'in' | 'out';
+}
+
 interface SendMsgOptions {
     prepareSend?: () => Promise<void>;
     beforeSend?: () => Error | null;
@@ -70,6 +81,8 @@ interface SendMsgOptions {
     requestClass?: RequestClass;
     criticalLane?: CriticalLane;
     expectReply?: boolean;
+    /** 流水归因声明：余额变化按它记账，而不是靠方法名猜。 */
+    ledgerAttribution?: LedgerAttributionHint;
 }
 
 interface PendingRequest {
@@ -80,6 +93,7 @@ interface PendingRequest {
     startedMono?: number;
     requestClass: RequestClass;
     criticalLane?: CriticalLane;
+    ledgerAttribution?: LedgerAttributionHint;
 }
 
 interface QueuedRequest {
@@ -99,6 +113,7 @@ interface QueuedRequest {
     settled: boolean;
     requestClass: RequestClass;
     criticalLane?: CriticalLane;
+    ledgerAttribution?: LedgerAttributionHint;
     enqueuedAt: number;
     expectReply: boolean;
 }
@@ -148,6 +163,27 @@ let wsErrorState = { code: 0, at: 0, message: '' };
 let lastRequestPressureLogAt = 0;
 const networkScheduler = createScheduler('network');
 const gatewayTokens = new GatewayTokenProvider();
+/**
+ * 刚完成的请求保留 5 秒：余额推送常常比业务回包晚到，归因要靠「刚刚做完的那件事」，
+ * 只看在途请求会把这类变化记成「服务端推送」。
+ */
+const recentCompletedRequests: Array<{ serviceName: string, methodName: string, at: number, ledgerAttribution?: LedgerAttributionHint }> = [];
+const RECENT_COMPLETED_MS = 5000;
+const RECENT_COMPLETED_MAX = 40;
+
+function rememberCompletedRequest(request: QueuedRequest): void {
+    const now = performance.now();
+    recentCompletedRequests.push({
+        serviceName: request.serviceName,
+        methodName: request.methodName,
+        at: now,
+        ledgerAttribution: request.ledgerAttribution,
+    });
+    while (recentCompletedRequests.length > RECENT_COMPLETED_MAX) recentCompletedRequests.shift();
+    let drop = 0;
+    while (drop < recentCompletedRequests.length && now - recentCompletedRequests[drop]!.at > RECENT_COMPLETED_MS) drop += 1;
+    if (drop > 0) recentCompletedRequests.splice(0, drop);
+}
 let lastHeartbeatMono = performance.now();
 let lastInboundMono = performance.now();
 let heartbeatMissCount = 0;
@@ -157,6 +193,8 @@ function settleQueuedRequest(request: QueuedRequest, error?: Error, value?: { bo
     request.settled = true;
     networkScheduler.clear(request.timeoutKey);
     networkScheduler.clear(request.queueWaitKey);
+    // 只有真正拿到回包的请求才算「刚做完」，超时/发送失败不参与归因。
+    if (!error && value) rememberCompletedRequest(request);
     if (error) request.reject(error);
     else request.resolve(value!);
 }
@@ -265,6 +303,7 @@ function drainRequestQueue(): void {
             startedMono: performance.now(),
             requestClass: request.requestClass,
             criticalLane: request.criticalLane,
+            ledgerAttribution: request.ledgerAttribution,
             expectedErrorCodes: request.expectedErrorCodes,
             callback: (err, body, meta) => {
                 if (err) settleQueuedRequest(request, err);
@@ -543,6 +582,7 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
             settled: false,
             requestClass,
             criticalLane,
+            ledgerAttribution: options.ledgerAttribution,
             enqueuedAt: performance.now(),
             expectReply,
             prepareSend: options.prepareSend,
@@ -636,6 +676,42 @@ function handleMessage(data: Buffer): void {
 function invalidateForecastForReply(service: string, method: string) {
     if ((service === 'gamepb.plantpb.PlantService' && method !== 'AllLands')
         || (service === 'gamepb.itempb.ItemService' && method === 'Use')) invalidateLandForecast();
+}
+
+function currentLedgerAttribution(direction?: 'in' | 'out'): any {
+    const pending = Array.from(pendingCallbacks.values()).map(item => ({
+        serviceName: item.serviceName || '',
+        methodName: item.methodName || '',
+        at: item.startedMono ?? 0,
+        ledgerAttribution: item.ledgerAttribution,
+    }));
+    if (direction === 'in' || direction === 'out')
+        return currencyLedger.pickAttribution(pending, recentCompletedRequests, performance.now(), direction);
+    return currencyLedger.pickAttribution(pending, recentCompletedRequests, performance.now());
+}
+
+/** 推送里拿到的是权威余额（BasicNotify 金币、RechargeInfoNotify 钻石）。 */
+function recordLedgerBalance(currency: string, balance: number, direction?: 'in' | 'out'): void {
+    const accountId = process.env.FARM_ACCOUNT_ID || '';
+    if (!accountId) return;
+    currencyLedger.observeBalance(accountId, currency, balance, currentLedgerAttribution(direction));
+}
+
+/**
+ * ItemNotify：count > 0 时是变化后的总量，否则只有增量，交给账本按已知余额换算。
+ * `previousBalance` 是更新 userState 之前的旧显示值，仅用来判断 count 型推送的变化方向（入账/扣款），
+ * 让归因能排除「只会扣款」的显式归因去解释一笔入账（反之亦然）。
+ */
+function recordLedgerItemChange(currency: string, count: number, delta: number, previousBalance?: number): void {
+    const accountId = process.env.FARM_ACCOUNT_ID || '';
+    if (!accountId) return;
+    let direction: 'in' | 'out' | undefined = delta > 0 ? 'in' : delta < 0 ? 'out' : undefined;
+    if (!direction && count > 0 && typeof previousBalance === 'number' && Number.isFinite(previousBalance)) {
+        if (count > previousBalance) direction = 'in';
+        else if (count < previousBalance) direction = 'out';
+    }
+    if (count > 0) currencyLedger.observeBalance(accountId, currency, count, currentLedgerAttribution(direction));
+    else if (delta !== 0) currencyLedger.observeDelta(accountId, currency, delta, currentLedgerAttribution(direction));
 }
 
 function handleNotify(msg: any): void {
@@ -765,27 +841,33 @@ function handleNotify(msg: any): void {
                         else if (delta !== 0) userState.exp = Math.max(0, Number(userState.exp || 0) + delta);
                         updateStatusLevel(userState.level, userState.exp);
                     } else if (id === 1 || id === 1001) {
+                        const previousGold = Number(userState.gold || 0);
                         if (count > 0) {
                             userState.gold = count;
                         } else if (delta !== 0) {
                             userState.gold = Math.max(0, Number(userState.gold || 0) + delta);
                         }
                         updateStatusGold(userState.gold);
+                        recordLedgerItemChange('gold', count, delta, previousGold);
                     } else if (id === 1002) {
+                        const previousCoupon = Number(userState.coupon || 0);
                         if (count > 0) {
                             userState.coupon = count;
                         } else if (delta !== 0) {
                             userState.coupon = Math.max(0, Number(userState.coupon || 0) + delta);
                         }
+                        recordLedgerItemChange('coupon', count, delta, previousCoupon);
                     } else if ((id === 7002 || id === 1008) && delta > 0) {
                         // 集市货币到账后唤醒牧场例程，按最新余额和报价兑换。
                         networkEvents.emit('ranchMarketStockReady', { id, count, delta });
                     } else if (id === 1005) {
+                        const previousGoldBean = Number(userState.goldBean || 0);
                         if (count > 0) {
                             userState.goldBean = count;
                         } else if (delta !== 0) {
                             userState.goldBean = Math.max(0, Number(userState.goldBean || 0) + delta);
                         }
+                        recordLedgerItemChange('goldBean', count, delta, previousGoldBean);
                     }
                 }
             } catch {}
@@ -807,8 +889,11 @@ function handleNotify(msg: any): void {
                     if (hasOwn(notify.basic, 'gold')) {
                         const nextGold = toNum(notify.basic.gold);
                         if (Number.isFinite(nextGold) && nextGold >= 0) {
+                            const previousGold = Number(userState.gold || 0);
                             userState.gold = nextGold;
                             shouldUpdateGoldView = true;
+                            // BasicNotify 只给变动后总量：相对于更新前的金币判断方向，供归因按方向匹配
+                            recordLedgerBalance('gold', nextGold, nextGold > previousGold ? 'in' : nextGold < previousGold ? 'out' : undefined);
                         }
                     }
                     if (hasOwn(notify.basic, 'exp')) {
@@ -941,6 +1026,7 @@ function handleNotify(msg: any): void {
         if (type.includes('RechargeInfoNotify')) {
             try {
                 const notify = types.RechargeInfoNotify.decode(eventBody);
+                if (notify.info && hasOwn(notify.info, 'balance')) recordLedgerBalance('diamond', toNum(notify.info.balance));
                 networkEvents.emit('rechargeInfoChanged', notify);
             } catch {}
             return;
@@ -981,7 +1067,6 @@ function handleNotify(msg: any): void {
                 const notify = types.RestaurantRecipeRedDotNotify.decode(eventBody);
                 networkEvents.emit('restaurantRecipeRedDot', (notify?.dish_ids || []).map((id: any) => String(id)));
             } catch {}
-            return;
         }
     } catch (e: any) {
         logWarn('推送', `解码失败: ${e.message}`);
