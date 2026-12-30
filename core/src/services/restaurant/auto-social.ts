@@ -345,9 +345,465 @@ async function runGiftDecor(snapshot: any, automation: any = {}, deps: any = {})
     return { changed: true, detail: reason ? `${detail}（${reason}）` : detail };
 }
 
+// ==================== 偷师好友建档与菜系等级筛选（F-38，依据上游 6eade882 / c6699a2a） ====================
+//
+// 为什么要建档：本仓原来的 autoDispatchRestaurantStudy 只带一个内存里的冷却 Map，
+// 好友「已学完 / 未开放偷师 / 接待位满」这些结论每轮巡查都要重新问一遍服务端，
+// 而且不知道对方菜系，没法在「我这一级已经把某菜系学完」时直接跳过整片好友。
+// 这里把上游的 planStudyHosts / buildCuisineStudyProgress 抽成纯函数 + 一个小 JSON 档案，
+// index.ts 的派遣循环只需要换成「先 plan、再逐位尝试、把结果写回档案」。
+
+const CATALOG_FILE = require('../../activity-data/restaurant-2026122801.json');
+const { readJsonFileStrict, writeJsonFileAtomic } = require('../json-db');
+const { getDataFile } = require('../../config/runtime-paths');
+
+/** 已确认当前等级无可学菜的好友：自身升级前的周期复查间隔（毫秒）。 */
+const STUDY_EXHAUSTED_RECHECK_MS = 6 * 60 * 60_000;
+/** 已确认未开放偷师/餐厅未创建的好友复查间隔（毫秒）。 */
+const STUDY_LOCKED_RECHECK_MS = 24 * 60 * 60_000;
+/** 建档最多保留多少个好友，避免 JSON 越滚越大（按 checkedAt 保留最近的）。 */
+const STUDY_MARK_MAX_HOSTS = 500;
+/** 超过这个时间没被复查过的档案直接丢掉（天）。 */
+const STUDY_MARK_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
+
+interface StudyHostDishMark {
+    recipeId: number;
+    level: number;
+    isMain: boolean;
+}
+
+interface StudyHostMark {
+    status: 'learnable' | 'exhausted' | 'locked' | 'busy';
+    checkedAt: number;
+    myLevel: number;
+    cuisineId?: number;
+    hostRestaurantLevel?: number;
+    hostFarmLevel?: number;
+    learnableDishes?: StudyHostDishMark[];
+    nextUnlockLevel?: number;
+    maxDishLevel?: number;
+    hasLearnableSide?: boolean;
+    lastCode?: number;
+    busyUntil?: number;
+}
+
+interface DishMeta {
+    level: number;
+    cuisineId: number;
+    isMain: boolean;
+}
+
+/** 官方菜谱目录：菜系、解锁等级（配置写在 cond「餐厅等级:N」里）、主餐/配餐。 */
+const dishMetaById = new Map<number, DishMeta>();
+for (const raw of (CATALOG_FILE as any)?.dishes || []) {
+    const id = Number(raw?.dishId);
+    if (!(id > 0)) continue;
+    const matched = /餐厅等级[:：]\s*(\d+)/.exec(String(raw?.cond || ''));
+    dishMetaById.set(id, {
+        level: matched ? Number(matched[1]) || 1 : 1,
+        cuisineId: Number(raw?.cuisineId) || 0,
+        isMain: raw?.dishType === '主餐',
+    });
+}
+
+function dishMeta(recipeId: unknown): DishMeta | undefined {
+    return dishMetaById.get(Number(recipeId));
+}
+
+/**
+ * 自身未掌握的菜谱判定器：`recipes` 是面板/快照里的 recipeAll。
+ *
+ * 注意外菜系尚未收录的菜谱根本不会出现在自己的 recipeAll 里，
+ * 所以「查不到」必须视为可学（上游 c6699a2a 的 bug 就是这里把新菜筛掉了）。
+ */
+function studyableFromRecipes(recipes: any[], activeRecipeIds: number[] = []): (recipeId: number) => boolean {
+    const active = new Set(activeRecipeIds.map((id) => Number(id)));
+    const byId = new Map<number, any>((recipes || []).map((raw: any) => [Number(raw?.recipeId ?? raw?.dishId), raw]));
+    return (recipeId: number): boolean => {
+        const id = Number(recipeId);
+        if (!(id > 0) || active.has(id)) return false;
+        const existing = byId.get(id);
+        if (!existing) return true;
+        return existing.notMastered === true && existing.mastered !== true && existing.levelLocked !== true;
+    };
+}
+
+interface CuisineStudyStat {
+    doneAtMyLevel: boolean;
+    minUnmasteredLevel: number;
+    nextHigherLevel: number;
+}
+
+interface CuisineStudyProgress {
+    sideDoneAtMyLevel: boolean;
+    minUnmasteredSideLevel: number;
+    byCuisine: Map<number, CuisineStudyStat>;
+}
+
+/**
+ * 按官方菜谱全量目录 + 自身掌握情况，算出当前餐厅等级下：
+ * 1) 哪些菜系已经把这一级能学的主菜全部偷师完（整片好友可以跳过）；
+ * 2) 每个菜系尚未学完的最低主菜等级（好友餐厅等级低于它就不可能有新菜）。
+ */
+function buildCuisineStudyProgress(myLevel: number, isStudyable: (recipeId: number) => boolean): CuisineStudyProgress | null {
+    if (!(myLevel > 0)) return null;
+    if (!dishMetaById.size) return null;
+    let minUnmasteredSideLevel = Infinity;
+    const byCuisine = new Map<number, CuisineStudyStat>();
+    for (const [dishId, meta] of dishMetaById) {
+        const level = meta.level;
+        if (!(dishId > 0) || !(level > 0)) continue;
+        if (!meta.isMain) {
+            if (level <= myLevel && isStudyable(dishId) && level < minUnmasteredSideLevel) minUnmasteredSideLevel = level;
+            continue;
+        }
+        const cuisineId = meta.cuisineId;
+        if (!(cuisineId > 0)) continue;
+        let stat = byCuisine.get(cuisineId);
+        if (!stat) {
+            stat = { doneAtMyLevel: true, minUnmasteredLevel: Infinity, nextHigherLevel: 0 };
+            byCuisine.set(cuisineId, stat);
+        }
+        if (level <= myLevel) {
+            if (isStudyable(dishId)) {
+                stat.doneAtMyLevel = false;
+                if (level < stat.minUnmasteredLevel) stat.minUnmasteredLevel = level;
+            }
+        } else if (stat.nextHigherLevel === 0 || level < stat.nextHigherLevel) {
+            stat.nextHigherLevel = level;
+        }
+    }
+    return {
+        sideDoneAtMyLevel: !Number.isFinite(minUnmasteredSideLevel),
+        minUnmasteredSideLevel,
+        byCuisine,
+    };
+}
+
+type StudyHostTier = 'learnable' | 'unscanned' | 'busy_learnable' | 'busy_unknown' | 'last_host' | 'stale_recheck';
+
+interface PlannedStudyHost {
+    gid: string;
+    tier: StudyHostTier;
+    friendLevel: number;
+    hostRestaurantLevel: number;
+    maxDishLevel: number;
+    hasMain: boolean;
+    bestLevel: number;
+    isHigherLevel: boolean;
+    order: number;
+}
+
+interface PlanStudyHostsInput {
+    /** 本轮候选好友（已去重、已剔除自己/黑名单，顺序即轮转顺序）。 */
+    hosts: string[];
+    marks?: Record<string, StudyHostMark>;
+    myLevel?: number;
+    /** 自己的农场等级：好友农场等级更高的，餐厅大概率也更高级。 */
+    selfFarmLevel?: number;
+    /** gid → 好友农场等级（好友列表里的 level）。 */
+    friendLevels?: Record<string, number>;
+    lastHost?: string;
+    isStudyable?: (recipeId: number) => boolean;
+    now?: number;
+}
+
+interface PlanStudyHostsResult {
+    primary: PlannedStudyHost[];
+    fallback: PlannedStudyHost[];
+    totalWhitelist: number;
+    knownLearnableCount: number;
+    skippedExhausted: number;
+    skippedLocked: number;
+    skippedCuisineDone: number;
+    skippedHostLevelLow: number;
+}
+
+/**
+ * 排队：本地档案里已知还有可学菜的好友先跑（直奔目标），没扫过的次之，接待位满的垫后，
+ * 上一轮偷过的那位和「过期需要复查」的只作兜底。菜系已学完/对方等级不够的直接不排。
+ */
+function planStudyHosts(input: PlanStudyHostsInput): PlanStudyHostsResult {
+    const marks = input.marks || {};
+    const myLevel = Number(input.myLevel) || 0;
+    const selfFarmLevel = Number(input.selfFarmLevel) || 0;
+    const friendLevels = input.friendLevels || {};
+    const isStudyable = input.isStudyable || (() => true);
+    const now = Number(input.now) || Date.now();
+    const lastHost = String(input.lastHost || '');
+    const hosts = (input.hosts || []).map((gid) => String(gid)).filter(Boolean);
+    const cuisineProgress = buildCuisineStudyProgress(myLevel, isStudyable);
+
+    const knownLearnable: PlannedStudyHost[] = [];
+    const unscanned: PlannedStudyHost[] = [];
+    const busyLearnable: PlannedStudyHost[] = [];
+    const busyUnknown: PlannedStudyHost[] = [];
+    const lastHostFallback: PlannedStudyHost[] = [];
+    const staleRecheck: PlannedStudyHost[] = [];
+    let skippedExhausted = 0;
+    let skippedLocked = 0;
+    let skippedCuisineDone = 0;
+    let skippedHostLevelLow = 0;
+
+    hosts.forEach((gid, order) => {
+        const mark = marks[gid];
+        const friendLevel = Number(friendLevels[gid]) || 0;
+        const hostRestaurantLevel = Number(mark?.hostRestaurantLevel) || 0;
+        const maxDishLevel = Number(mark?.maxDishLevel) || 0;
+        const knownRestLevel = Math.max(hostRestaurantLevel, maxDishLevel);
+        const isHigherLevel = (myLevel > 0 && knownRestLevel > myLevel)
+            || (selfFarmLevel > 0 && friendLevel > selfFarmLevel);
+        const isLast = !!lastHost && gid === lastHost;
+        const isBusyNow = !!mark?.busyUntil && now < mark.busyUntil;
+        const hostFarmLevelGrew = Number(mark?.hostFarmLevel) > 0 && friendLevel > Number(mark?.hostFarmLevel);
+
+        const makeEntry = (tier: StudyHostTier, hasMain = false, bestLevel = 0): PlannedStudyHost => ({
+            gid,
+            tier,
+            friendLevel,
+            hostRestaurantLevel,
+            maxDishLevel,
+            hasMain,
+            bestLevel,
+            isHigherLevel,
+            order,
+        });
+
+        // 1) 档案里明确记着还有当前等级能学的菜：直奔目标，别被下面的剪枝误杀。
+        if (mark?.status === 'learnable') {
+            const stillLearnable = (mark.learnableDishes || []).filter((dish) =>
+                dish.recipeId > 0
+                && dish.level > 0
+                && (myLevel <= 0 || dish.level <= myLevel)
+                && isStudyable(dish.recipeId));
+            if (stillLearnable.length > 0) {
+                const hasMain = stillLearnable.some((dish) => dish.isMain);
+                const bestLevel = Math.max(...stillLearnable.map((dish) => dish.level));
+                if (isLast) lastHostFallback.push(makeEntry('last_host', hasMain, bestLevel));
+                else if (isBusyNow) busyLearnable.push(makeEntry('busy_learnable', hasMain, bestLevel));
+                else knownLearnable.push(makeEntry('learnable', hasMain, bestLevel));
+                return;
+            }
+        }
+
+        // 2) 菜系剪枝：该菜系这一级已学完，或对方等级低于我还没学的最低门槛 → 不排。
+        const hostCuisineId = Number(mark?.cuisineId) || 0;
+        const cuisineStat = cuisineProgress && hostCuisineId > 0 ? cuisineProgress.byCuisine.get(hostCuisineId) : undefined;
+        if (cuisineProgress && cuisineStat) {
+            const effectiveHostLevel = hostRestaurantLevel > 0
+                ? hostRestaurantLevel
+                : (mark?.status === 'exhausted' && maxDishLevel > 0 ? maxDishLevel : 0);
+            const sideCovered = cuisineProgress.sideDoneAtMyLevel
+                || mark?.hasLearnableSide === false
+                || (effectiveHostLevel > 0 && effectiveHostLevel < cuisineProgress.minUnmasteredSideLevel && !hostFarmLevelGrew);
+            if (cuisineStat.doneAtMyLevel && sideCovered) {
+                skippedCuisineDone += 1;
+                return;
+            }
+            if (!cuisineStat.doneAtMyLevel
+                && effectiveHostLevel > 0
+                && effectiveHostLevel < cuisineStat.minUnmasteredLevel
+                && sideCovered
+                && !hostFarmLevelGrew) {
+                skippedHostLevelLow += 1;
+                return;
+            }
+        }
+
+        if (mark?.status === 'learnable') {
+            // 记下的菜都学完了：复核一次这位还有没有别的可学菜。
+            if (isLast) lastHostFallback.push(makeEntry('last_host'));
+            else unscanned.push(makeEntry('unscanned'));
+            return;
+        }
+        if (mark?.status === 'exhausted') {
+            const nextUnlock = Number(mark.nextUnlockLevel) || 0;
+            const unlockedByMyLevel = myLevel > Number(mark.myLevel || 0) && (!(nextUnlock > 0) || myLevel >= nextUnlock);
+            if (unlockedByMyLevel || hostFarmLevelGrew) {
+                if (isLast) lastHostFallback.push(makeEntry('last_host'));
+                else unscanned.push(makeEntry('unscanned'));
+                return;
+            }
+            if (now - Number(mark.checkedAt || 0) >= STUDY_EXHAUSTED_RECHECK_MS) staleRecheck.push(makeEntry('stale_recheck'));
+            else skippedExhausted += 1;
+            return;
+        }
+        if (mark?.status === 'locked') {
+            // 1000020 这种硬拒（参数/角色问题）不会自己好，留到复查窗口再看。
+            if (hostFarmLevelGrew || now - Number(mark.checkedAt || 0) >= STUDY_LOCKED_RECHECK_MS) {
+                staleRecheck.push(makeEntry('stale_recheck'));
+            } else {
+                skippedLocked += 1;
+            }
+            return;
+        }
+
+        if (isLast) lastHostFallback.push(makeEntry('last_host'));
+        else if (isBusyNow) busyUnknown.push(makeEntry('busy_unknown'));
+        else unscanned.push(makeEntry('unscanned'));
+    });
+
+    const compareLearnable = (a: PlannedStudyHost, b: PlannedStudyHost) =>
+        (Number(b.hasMain) - Number(a.hasMain))
+        || (b.bestLevel - a.bestLevel)
+        || (Number(b.isHigherLevel) - Number(a.isHigherLevel))
+        || (b.hostRestaurantLevel - a.hostRestaurantLevel)
+        || (b.friendLevel - a.friendLevel)
+        || (a.order - b.order);
+    const compareExplore = (a: PlannedStudyHost, b: PlannedStudyHost) =>
+        (Number(b.isHigherLevel) - Number(a.isHigherLevel))
+        || (b.hostRestaurantLevel - a.hostRestaurantLevel)
+        || (b.friendLevel - a.friendLevel)
+        || (b.maxDishLevel - a.maxDishLevel)
+        || (a.order - b.order);
+
+    knownLearnable.sort(compareLearnable);
+    busyLearnable.sort(compareLearnable);
+    unscanned.sort(compareExplore);
+    busyUnknown.sort(compareExplore);
+    staleRecheck.sort(compareExplore);
+
+    return {
+        primary: [...knownLearnable, ...unscanned, ...busyLearnable, ...busyUnknown],
+        fallback: [...lastHostFallback, ...staleRecheck],
+        totalWhitelist: hosts.length,
+        knownLearnableCount: knownLearnable.length + busyLearnable.length,
+        skippedExhausted,
+        skippedLocked,
+        skippedCuisineDone,
+        skippedHostLevelLow,
+    };
+}
+
+/** 档案文件：每个账号一份，跟餐厅自动化的其它 JSON 放同一个 data 目录。 */
+function studyMarksPath(gid: string): string {
+    return getDataFile(`restaurant-study-${gid}.json`);
+}
+
+function loadStudyHostMarks(gid: unknown): Record<string, StudyHostMark> {
+    const id = str(gid);
+    if (!/^[1-9]\d*$/.test(id)) return {};
+    let raw: any = {};
+    try {
+        raw = readJsonFileStrict(studyMarksPath(id), () => ({}));
+    } catch {
+        // 档案坏了不能把巡查带崩：当空档案重建。
+        raw = {};
+    }
+    const hosts = raw && typeof raw === 'object' && raw.hosts && typeof raw.hosts === 'object' ? raw.hosts : {};
+    const out: Record<string, StudyHostMark> = {};
+    const now = Date.now();
+    for (const [hostGid, mark] of Object.entries<any>(hosts)) {
+        if (!/^[1-9]\d*$/.test(hostGid) || !mark || typeof mark !== 'object') continue;
+        if (now - (Number(mark.checkedAt) || 0) > STUDY_MARK_MAX_AGE_MS) continue;
+        out[hostGid] = mark as StudyHostMark;
+    }
+    return out;
+}
+
+/** 写档案：按 checkedAt 只留最近的 STUDY_MARK_MAX_HOSTS 位，避免文件无限长。 */
+function saveStudyHostMarks(gid: unknown, marks: Record<string, StudyHostMark>): void {
+    const id = str(gid);
+    if (!/^[1-9]\d*$/.test(id)) return;
+    const rows = Object.entries(marks || {})
+        .filter(([hostGid, mark]) => /^[1-9]\d*$/.test(hostGid) && mark && typeof mark === 'object')
+        .sort((a, b) => (Number(b[1].checkedAt) || 0) - (Number(a[1].checkedAt) || 0))
+        .slice(0, STUDY_MARK_MAX_HOSTS);
+    writeJsonFileAtomic(studyMarksPath(id), { version: 1, hosts: Object.fromEntries(rows) });
+}
+
+interface StudyAttemptInput {
+    myLevel?: number;
+    hostRestaurantLevel?: number;
+    friendLevel?: number;
+    code?: number;
+    now?: number;
+}
+
+/** 读到可学菜：记下具体哪几道能学（含外菜系未收录的新菜），下次直奔目标。 */
+function studyHostMarkLearnable(candidates: any[], input: StudyAttemptInput = {}): StudyHostMark {
+    const myLevel = Number(input.myLevel) || 0;
+    const now = Number(input.now) || Date.now();
+    const dishes: StudyHostDishMark[] = [];
+    let maxDishLevel = 0;
+    let nextUnlockLevel = 0;
+    for (const raw of candidates || []) {
+        const recipeId = Number(raw?.dishId ?? raw?.recipeId) || 0;
+        if (!(recipeId > 0)) continue;
+        const meta = dishMeta(recipeId);
+        const level = Number(raw?.dishUnlockLevel ?? raw?.level) || meta?.level || 0;
+        const isMain = raw?.isMainDish != null ? raw.isMainDish === true : !!meta?.isMain;
+        if (level > maxDishLevel) maxDishLevel = level;
+        if (myLevel > 0 && level > myLevel) {
+            if (!(nextUnlockLevel > 0) || level < nextUnlockLevel) nextUnlockLevel = level;
+            continue;
+        }
+        if (!(level > 0)) continue;
+        dishes.push({ recipeId, level, isMain });
+    }
+    if (!dishes.length) {
+        return {
+            status: 'exhausted',
+            checkedAt: now,
+            myLevel,
+            ...(input.hostRestaurantLevel ? { hostRestaurantLevel: Number(input.hostRestaurantLevel) } : {}),
+            ...(input.friendLevel ? { hostFarmLevel: Number(input.friendLevel) } : {}),
+            maxDishLevel,
+            ...(nextUnlockLevel > 0 ? { nextUnlockLevel } : {}),
+        };
+    }
+    const mainDish = dishes.find((dish) => dish.isMain) || dishes[0];
+    const cuisineId = dishMeta(mainDish.recipeId)?.cuisineId || 0;
+    return {
+        status: 'learnable',
+        checkedAt: now,
+        myLevel,
+        ...(cuisineId > 0 ? { cuisineId } : {}),
+        ...(input.hostRestaurantLevel ? { hostRestaurantLevel: Number(input.hostRestaurantLevel) } : {}),
+        ...(input.friendLevel ? { hostFarmLevel: Number(input.friendLevel) } : {}),
+        learnableDishes: dishes,
+        maxDishLevel,
+        hasLearnableSide: dishes.some((dish) => !dish.isMain),
+        ...(nextUnlockLevel > 0 ? { nextUnlockLevel } : {}),
+    };
+}
+
+/** 未开放偷师 / 餐厅未创建：记 locked，24 小时（或对方农场升级）后再看。 */
+function studyHostMarkLocked(input: StudyAttemptInput = {}): StudyHostMark {
+    return {
+        status: 'locked',
+        checkedAt: Number(input.now) || Date.now(),
+        myLevel: Number(input.myLevel) || 0,
+        ...(Number(input.code) ? { lastCode: Number(input.code) } : {}),
+        ...(input.friendLevel ? { hostFarmLevel: Number(input.friendLevel) } : {}),
+    };
+}
+
+/** 接待位满 / 刚被偷过：档案不动结论，只把这位压到 busyUntil 之后。 */
+function withStudyHostBusy(mark: StudyHostMark | undefined, busyUntil: number, now: number = Date.now()): StudyHostMark {
+    const base: StudyHostMark = mark && typeof mark === 'object'
+        ? { ...mark }
+        : { status: 'busy', checkedAt: now, myLevel: 0 };
+    base.busyUntil = Number(busyUntil) || 0;
+    base.checkedAt = Number(now) || Date.now();
+    return base;
+}
+
 module.exports = {
     runGiftDecor,
     // 供用例单测的纯函数
     giftTargets,
     giftStacks,
+    // F-38 偷师好友建档
+    buildCuisineStudyProgress,
+    planStudyHosts,
+    studyableFromRecipes,
+    loadStudyHostMarks,
+    saveStudyHostMarks,
+    studyHostMarkLearnable,
+    studyHostMarkLocked,
+    withStudyHostBusy,
+    STUDY_EXHAUSTED_RECHECK_MS,
+    STUDY_LOCKED_RECHECK_MS,
+    STUDY_MARK_MAX_HOSTS,
 };
