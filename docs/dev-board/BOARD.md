@@ -11,7 +11,6 @@
 【挂载派单 2026-12-30 21:22】纯函数层已交付 e55835cb（core/src/services/restaurant/auto-social.ts + core/tests/restaurant-study-profile.test.js 10 条，1048/1048/0）。挂载点三处（含档案写入与 save）在 core/src/services/restaurant/index.ts 的 autoDispatchRestaurantStudy，属玩法后端车道，由玩法后端挂。首席裁定：菜系剪枝的 readRecipeProgress() 允许每轮多一次 RPC，但只在偷师调度轮（不是每次巡查）且同轮复用结果，不许重复读。
 
 【2026-12-31 10:12 更新】玩法后端三处挂载已落地（5f53eeff），不再 blocked；等用户真机验证后标 done。 |
-| F-67 | 按 F-64 定论清掉面板残留旧口径：「每人每周亲密度满了自动跳过」（装饰花无周限额） | 面板前端 | F-64 | 两处文案还写着「每人每周亲密度满了自动跳过，每轮最多送 3 束」，与 2026-12-31 抓包定论冲突（装饰花 6021/6022/6023 没有周亲密度限额，日限 100 次三色共享）：web/src/components/settings/RestaurantAutomationCard.vue:281、web/src/components/restaurant/RestaurantPanel.vue:951。改成「同一好友每餐厅最多同时摆 3 束，每日 100 次三色共享」之类的准确说法即可，不动逻辑。 |
 
 ## 待办
 
@@ -25,11 +24,6 @@ _空_
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| F-58 | 自动化页「补货阈值」改完保存、切菜单回来又变回 0（设置项不回存） | 面板前端 | - | 用户实测（2026-12-30 22:42）：自动化页面补货节奏填完保存，切换菜单回来又变回 0。
-已核过的线索：字段 restaurant_restock_threshold_percent 在 core/src/types/config.ts:173、core/src/config/restaurant-automation.ts:34（RESTAURANT_RESTOCK_THRESHOLD_KEY）、core/src/models/store/shared-state.ts:218（默认 0）与 :561（数值键白名单）、core/src/models/store/account-config.ts:182 都有，持久化层看起来是通的。
-web 侧：web/src/stores/setting.ts:212 有类型；web/src/components/settings/RestaurantAutomationCard.vue:58 定义 RESTOCK_THRESHOLD_KEY、:174 setRestockThreshold 做了 0..99 夹取、:202 绑定 modelValue[RESTOCK_THRESHOLD_KEY] ?? 0；卡片在 :973 用 Object.assign(settings.automation, next) 合并草稿；保存按钮 :1163 emit save；父级两处用法 web/src/views/Settings.vue:2268、web/src/views/RanchStrategy.vue:159/175。
-优先怀疑：① 父级保存整个 settings.automation 时，后端 PUT 的 key 过滤或数值键白名单把它丢掉；② 保存后重新拉取又覆盖了本地值；③ 0 被当 falsy 丢弃（if (value) / || 默认）。
-要求：先写一条失败用例把「存进去 → 重读还是原值」锁住，再修，别只改前端表象。若根因在后端，把最小复现报给 Chief 转玩法后端，不要自己跨车道改生产代码。 |
 | F-62 | 动作类按钮点了只弹提示、页面状态不刷新（营业页清理为起点，全站排查同类） | 面板前端 | - | 用户实测（2026-12-30 22:44）：营业页面点清理按钮后页面状态没更新，只提示了而已；要求排查其他页面是否也这样，一起改。
 方向：这类「发完动作只 toast、不重取快照」的问题多半是 runAction 之后没有重新拉当前页的数据源（餐厅 snapshot / 牧场 / 农场）。做法：先找 RestaurantPanel 的清理入口与它对应的数据源，动作成功后按分区重取（注意餐厅首屏 RPC 已由 F-50 改成串行 + 跨调用闸门 activityReadTail，别并发打一堆）；再扫全站 runAction / 动作调用点，列出「只 toast 不刷新」的清单逐条修，并补一条前端用例（mock 一次动作后断言对应 store 重新拉取过）。
 同页的补货/雇佣/装修保存等动作一起看，别只修清理一个按钮。 |
@@ -61,6 +55,7 @@ web 侧：web/src/stores/setting.ts:212 有类型；web/src/components/settings/
 规矩：路径限定 git add；抓包原文件与 frames.jsonl 绝不入库。 |
 | F-65 | 致命：周亲密度「字段缺失」被当 0，装饰花送花永远走「已满跳过」 | 社交后端 | - | 修复：fetchWeeklyIntimacy 用 hasOwnProperty 判 remaining 是否真的下发（proto3 0 会被省略），缺字段→hasRemaining:false/remaining:null；auto-social.ts 三态 weeklyGate（limited/unlimited/unknown），缺字段照常送、<=0 才跳过、抛错照常试；close-friend-auto.ts 同步判定。core tests 1199/1199/0（+4），tsc/eslint 新增代码干净。 |
 | F-66 | auto-social.ts 文件头注释过时：expires_at 应 +24h、日限 100 且三色共享、装饰花无周亲密度限额 | 通信协议 | F-64 | 提交 a23bf3a6：auto-social.ts 文件头注释按 F-64 抓包定论改准（+24.01h / limit 100 三色共享 / 无周亲密度限额 / 回包无 social_reward），docs §9 与 capture README 同步。只改注释与文档，core tsc exit 0，restaurant-gift-decor 21/21。 |
+| F-67 | 按 F-64 定论清掉面板残留旧口径：「每人每周亲密度满了自动跳过」（装饰花无周限额） | 面板前端 | F-64 | 两处文案还写着「每人每周亲密度满了自动跳过，每轮最多送 3 束」，与 2026-12-31 抓包定论冲突（装饰花 6021/6022/6023 没有周亲密度限额，日限 100 次三色共享）：web/src/components/settings/RestaurantAutomationCard.vue:281、web/src/components/restaurant/RestaurantPanel.vue:951。改成「同一好友每餐厅最多同时摆 3 束，每日 100 次三色共享」之类的准确说法即可，不动逻辑。 |
 | F-68 | core/tests/restaurant-gift-decor.test.js:251 用例标题还写「每餐厅每 placer 3 条」，按 F-64 定论改正 | 通信协议 | F-64 | 提交 6ab5a627：core/tests/restaurant-gift-decor.test.js:251 用例标题改为「回包带 social_items（同批未过期花快照）不影响扣花计数」，断言与测试体零改动；该文件 21/21 绿。 |
 
 ## 车道分工

@@ -1420,9 +1420,9 @@
       "type": "docs",
       "lane": "web-panel",
       "owner": "面板前端",
-      "status": "doing",
+      "status": "done",
       "startedAt": "2026-12-31",
-      "doneAt": null,
+      "doneAt": "2026-12-31",
       "title": "按 F-64 定论清掉面板残留旧口径：「每人每周亲密度满了自动跳过」（装饰花无周限额）",
       "scope": [
         "web/src/"
