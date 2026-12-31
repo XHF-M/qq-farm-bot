@@ -948,7 +948,7 @@ const AUTO_SWITCH_GROUPS: Array<{
     desc: '只送名单里列出的好友；道具是店里现有的大麦 / 满堂红 / 彩蝶迎宾',
     note: '花材来自店内库存',
     items: [
-      { key: 'restaurant_auto_gift_decor', label: '自动给指定好友送餐厅鲜花', hint: '名单里有好友且店里有可送的鲜花；每人每周亲密度满了自动跳过，每轮最多送 3 束' },
+      { key: 'restaurant_auto_gift_decor', label: '自动给指定好友送餐厅鲜花', hint: '名单里有好友且店里有可送的鲜花；每日 100 次（三种花共享），同一好友同时最多摆 3 束；装饰花不吃周亲密度额度，没有每周上限' },
     ],
   },
   {

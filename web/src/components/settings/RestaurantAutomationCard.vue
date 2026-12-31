@@ -278,7 +278,7 @@ function setRestockThreshold(value: string | number | undefined) {
         @update:model-value="setDecorGiftText"
       />
       <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-        只给这里列出的好友送花，花材是店里现有的大麦 / 满堂红 / 彩蝶迎宾；每人每周亲密度满了自动跳过，每轮最多送 3 束。非法值、重复与超过 {{ DECOR_GIFT_GIDS_MAX }} 个的部分后端会丢掉。上面开关不开时填了也不送。
+        只给这里列出的好友送花，花材是店里现有的大麦 / 满堂红 / 彩蝶迎宾；每日 100 次（三种花共享），同一好友同时最多摆 3 束，装饰花不吃周亲密度额度、没有每周上限。非法值、重复与超过 {{ DECOR_GIFT_GIDS_MAX }} 个的部分后端会丢掉。上面开关不开时填了也不送。
       </p>
     </div>
 
