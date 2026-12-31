@@ -1455,9 +1455,9 @@
       "type": "docs",
       "lane": "proto-net",
       "owner": "通信协议",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null,
+      "status": "done",
+      "startedAt": "2026-12-31",
+      "doneAt": "2026-12-31",
       "title": "归档 2026-12-31 10:16 第二批抓包：偷师 dispatch 记录语义 + RecallStudy 回包（缺 DispatchStudy 请求）",
       "scope": [
         "tools/capture-20261231b/",
@@ -1467,7 +1467,7 @@
         "F-64"
       ],
       "crossLane": true,
-      "note": "用户 10:17 报「真机里有偷师操作」。已解 C:/Users/Administrator/AppData/Roaming/Reqable/capture → tools/capture-20261231b（21 websocket / 2386 帧）。\n结论：**全库四批抓包里没有任何 DispatchStudy / GetStudyCandidates / PayStudyTuition 请求**，只有 GetStudyDispatches / GetHostLearners / RecallStudy；dispatch 47 的 start_at=10:06:53 落在抓包时间窗内却没有请求帧，说明发起偷师是在没被抓的那个客户端（手机）点的。\n可归档的实证：\n- state：1=进行中、3=已结算；dispatch 47(state1) learned_sec 560/plan 720、expected_proficiency 2 / pending_proficiency 1、recall_ready_at=start+30s、protection_end_at=start+600s（10 分钟保护期）、host_type 1。\n- end_reason：2=学满（learned==plan、gained==expected）、3=已召回（dispatch 45 learned 1384/1800 gained 3<5），与 web/src/components/restaurant/RestaurantPanel.vue:623-635 的文案映射一致。\n- RecallStudy：REQ {dispatch_id:\"37\"} → RESP {end_reason:2, learned_sec:\"1440\", gain_result:{gained_proficiency:\"4\", total_proficiency:\"4\", proficiency_full:true}}。\n交付：tools/capture-20261231b/README.md（打码，frames.jsonl 已 .gitignore）+ docs 补一节，并明确「DispatchStudy 请求样本仍缺、需要在被抓的客户端上点一次」。"
+      "note": "归档 tools/capture-20261231b（README+30 帧 evidence，frames 不入库）+ docs/restaurant-20261228.md §10；提交 0e400046。定论：四批抓包无 DispatchStudy/GetStudyCandidates/PayStudyTuition；31 条 dispatch：plan=360×expected、recall_ready=start+30s、pending=floor(learned/360)、protection_end_at 差值 300/360/600s 非常量；end_reason 2/3/5 实测（5=清退但学满仍全量落账）；GetHostLearners 首现 payable_tuition(1034:1000/600)，修正 12-30「无实例」"
     }
   ]
 }
