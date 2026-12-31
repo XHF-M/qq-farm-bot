@@ -227,3 +227,50 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
   `gift_id='gift_6f1234567890abcdef1234567890'`（typeof string）、`confirm_deadline_at=1798650000`、`state=1`；
   同一字节用 `int64 gift_id` 的临时 schema 解码则抛 `invalid wire type ... at offset 3`（反向对照）。
 - 待补用例（交质量医生 qa 车道）：把上面的最小构造体固化成仓库用例，锁 `gift_id` 为 string 且 `pending_gifts` 不降级。
+
+## 9. 好友餐厅装饰花（送花）真机定论（F-64，抓包 2026-12-31 09:09）
+
+抓包归档：`tools/capture-20261231/README.md`（14 个 websocket 文件 / 2024 帧；证据帧 54 条在
+`tools/capture-20261231/evidence.jsonl`，打码规则同 2026-12-30 那份）。
+下面「`214:192`」= 文件 `1798679383562604-214-1-websocket.reqable` 的第 192 帧。
+
+### 9.1 链路（三帧，与代码里的 `auto-social.ts runGiftDecor` 一致）
+
+```
+214:161 REQ  VisitService.EnterScene  {host_gid, global_scene_id:3, reason:2}
+214:173 REQ  CloseFriendService.CheckIntimacyWeeklyLimit {gid, item_id:6021}
+214:174 RESP   → {uid, period_start:"1798387200", period_end:"1798992000", flag:"1"}   ← 无 remaining
+214:190/191    客户端摆之前又查了一次，同样无 remaining
+214:192 REQ  ItemService.Use {item:{id:"6021",count:"1"}, target:{host_gid, use_config_id:"602106"}}
+214:196 RESP → used_items 6021×1 + items 1104×30 + restaurant.social_items[{instance_id:"41",
+               item_id:"6021", placer_gid, expires_at:"1798765810", use_config_id:"602106", x:"18", y:"18",
+               placer_avatar_url}]
+214:216 REQ  VisitService.LeaveScene {host_gid, global_scene_id:3}
+```
+
+- `use_config_id` 与 `core/src/config/restaurant-automation.ts:62-66` 的映射一致（6021→602106、6022→602206、6023→602306）；
+  农场互动道具 6011 则是 `use_config_id:"0"`，且**不需要进场景**（`196:130` 的 Use 目标 host 与同文件 `196:101` 的
+  `VisitService.Enter` host 不是同一个人）。
+- 回包分流：装饰花奖励走 `items`（`1104` 餐厅经验 ×30），互动道具走 `social_reward`（`1101` 种植经验 ×30）。
+- 有效期不是同一个数：装饰花 `expires_at` = 摆放时刻 **+24.01h**（`214:196`）；小兔子看
+  `FarmSocialEventsNotify.expire_time − timestamp` = **72h**（`196:136`）。`auto-social.ts:24` 注释里的「≈ +6.7 小时」
+  只对 2026-12-30 那批样本成立，别当常量用。
+
+### 9.2 定论：装饰花 6021/6022/6023 没有周亲密度限额，只有日限
+
+| 证据 | 帧 |
+| --- | --- |
+| 全抓包 2024 帧里 `CloseFriendIntimacyChangeNotify` 只有 2 条，`item_id` **全是 6011**；摆花前后（`214:192→216`）没有任何亲密度推送 | `196:132`、`214:75` |
+| `CheckIntimacyWeeklyLimit(item_id=6021)` 回包**没有 `remaining` 字段**；同一时刻 `item_id=6011` 的回包有 `remaining:"18"` | `214:174`、`214:191` vs `196:129` |
+| 装饰花的限额在 `ItemUseDailyNotify` 的 `type=602106` 分组：`{item_ids:["602106","602206","602306"], limit:"100"}`，摆放前无 `current`（=0）、摆完 `current:"1"` | `214:13`/`214:74` → `214:193` |
+
+周额度本身按**自然周（周一起）**：`period_start=1798387200`（2026-12-28 00:00）→ `period_end=1798992000`（2027-01-04 00:00）。
+6011 的余量语义链：`196:129` `remaining=18` → 用一发 `196:132` `weekly_remaining=8`（`weekly_gained=10`）
+→ 再用一发 `214:75` `weekly_gained=8` 且 **`weekly_remaining` 整条缺省**（8−8=0，proto3 不序列化零值）。
+
+**推论（对 `auto-social.ts` / `close-friend.ts` 的口径）**：
+1. 送花流程**不该**用 `CheckIntimacyWeeklyLimit` 判「本周已满」——装饰花没有这个维度，回包本来就不填 `remaining`；
+   把它读成 0 会让送花永远走「已满跳过」（已开 F-65 由社交后端修）。
+2. `remaining` 缺失在 proto3 下有**两种**含义：装饰花=没有该维度；6011 这类互动道具=已归零。只能按 `item_id` 分类解释。
+3. 日限口径以本抓包为准是 `limit:"100"`（4 个连接里 `type=602106` 全是 100）；`auto-social.ts:26` 注释写的 `1000`
+   疑为笔误，已报玩法后端复核。
