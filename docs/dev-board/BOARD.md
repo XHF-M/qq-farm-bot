@@ -10,18 +10,14 @@
 
 【挂载派单 2026-12-30 21:22】纯函数层已交付 e55835cb（core/src/services/restaurant/auto-social.ts + core/tests/restaurant-study-profile.test.js 10 条，1048/1048/0）。挂载点三处（含档案写入与 save）在 core/src/services/restaurant/index.ts 的 autoDispatchRestaurantStudy，属玩法后端车道，由玩法后端挂。首席裁定：菜系剪枝的 readRecipeProgress() 允许每轮多一次 RPC，但只在偷师调度轮（不是每次巡查）且同轮复用结果，不许重复读。
 
-【2026-12-31 09:30 暂置 blocked】等玩法后端把三处挂载挂进 index.ts 的 autoDispatchRestaurantStudy 后再上真机；期间车道让给插队任务 F-65（同 scope，board 的并行冲突检查挡 claim）。 |
+【2026-12-31 10:12 更新】玩法后端三处挂载已落地（5f53eeff），不再 blocked；等用户真机验证后标 done。 |
 
 ## 待办
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| F-66 | auto-social.ts 文件头注释过时：expires_at 应 +24h、日限 100 且三色共享、装饰花无周亲密度限额 | 通信协议 | F-64 | F-64 抓包定论已有，但 core/src/services/restaurant/auto-social.ts 文件头 20-32 行还是旧口径：
-- expires_at 写 ≈+6.7h → 实为 +24h（2026-12-31 抓包 6021 落位）；
-- ItemUseDailyNotify limit 写 "1000" → 实为 "100"（4 个连接一致），且三种颜色共享每日 100 次；
-- 应写明装饰花 6021/6022/6023 没有周亲密度限额（CheckIntimacyWeeklyLimit(item_id=6021) 回包就没有 remaining 字段，不是 0），周额度只有 6011 这类农场互动道具才有（自然周，周一起）；
-- 回包形态补 used_items + items 1104×30 + restaurant.social_items，且无 social_reward/亲密度推送。
-只改注释与文档，不动逻辑；依据 docs/restaurant-20261228.md §9 与 tools/capture-20261231/。 |
+| F-67 | 按 F-64 定论清掉面板残留旧口径：「每人每周亲密度满了自动跳过」（装饰花无周限额） | 面板前端 | F-64 | 两处文案还写着「每人每周亲密度满了自动跳过，每轮最多送 3 束」，与 2026-12-31 抓包定论冲突（装饰花 6021/6022/6023 没有周亲密度限额，日限 100 次三色共享）：web/src/components/settings/RestaurantAutomationCard.vue:281、web/src/components/restaurant/RestaurantPanel.vue:951。改成「同一好友每餐厅最多同时摆 3 束，每日 100 次三色共享」之类的准确说法即可，不动逻辑。 |
+| F-68 | core/tests/restaurant-gift-decor.test.js:251 用例标题还写「每餐厅每 placer 3 条」，按 F-64 定论改正 | 通信协议 | F-64 | 用例标题「送花：回包带 social_items（每餐厅每 placer 3 条）不影响扣花计数」里的「3 条硬上限」是旧说法——用户 12-30 已纠正（三条 expires_at 相同只是同批未过期花快照，到期会消失），F-66 已把 auto-social.ts 文件头改准。只改标题措辞，断言不动。 |
 
 ## 阻塞
 
@@ -31,7 +27,6 @@ _空_
 
 | ID | 任务 | 负责人 | 依赖 | 备注 |
 | --- | --- | --- | --- | --- |
-| F-56 | web 面板流水展示 + 筛选 + 导出按钮（接 F-44 的四条 /api/*-ledger 路由） | 面板前端 | F-44 | 2790db35 流水页 Ledger.vue + ledger-view.mjs 纯函数 + 18 条用例；typecheck 0 / web test 208 / build 绿 |
 | F-57 | 账本与归因的回归用例：四条 /api/*-ledger 路由 + 归因折叠 + 未归因拆分 | 质量医生 | - | cac66cba：+2 文件/11 条用例（查询夹取、游标失效、买种子最近匹配、HARVEST 键锚定、经营/未归因恒等、direction:none、导出 100 页 5 万行封顶、CSV 转义）；core 全量 1176/1176/0 |
 | F-58 | 自动化页「补货阈值」改完保存、切菜单回来又变回 0（设置项不回存） | 面板前端 | - | 用户实测（2026-12-30 22:42）：自动化页面补货节奏填完保存，切换菜单回来又变回 0。
 已核过的线索：字段 restaurant_restock_threshold_percent 在 core/src/types/config.ts:173、core/src/config/restaurant-automation.ts:34（RESTAURANT_RESTOCK_THRESHOLD_KEY）、core/src/models/store/shared-state.ts:218（默认 0）与 :561（数值键白名单）、core/src/models/store/account-config.ts:182 都有，持久化层看起来是通的。
@@ -68,6 +63,7 @@ web 侧：web/src/stores/setting.ts:212 有类型；web/src/components/settings/
 在既有协议文档补一节，写清「餐厅装饰花没有周亲密度限额」这条结论及其证据帧。
 规矩：路径限定 git add；抓包原文件与 frames.jsonl 绝不入库。 |
 | F-65 | 致命：周亲密度「字段缺失」被当 0，装饰花送花永远走「已满跳过」 | 社交后端 | - | 修复：fetchWeeklyIntimacy 用 hasOwnProperty 判 remaining 是否真的下发（proto3 0 会被省略），缺字段→hasRemaining:false/remaining:null；auto-social.ts 三态 weeklyGate（limited/unlimited/unknown），缺字段照常送、<=0 才跳过、抛错照常试；close-friend-auto.ts 同步判定。core tests 1199/1199/0（+4），tsc/eslint 新增代码干净。 |
+| F-66 | auto-social.ts 文件头注释过时：expires_at 应 +24h、日限 100 且三色共享、装饰花无周亲密度限额 | 通信协议 | F-64 | 提交 a23bf3a6：auto-social.ts 文件头注释按 F-64 抓包定论改准（+24.01h / limit 100 三色共享 / 无周亲密度限额 / 回包无 social_reward），docs §9 与 capture README 同步。只改注释与文档，core tsc exit 0，restaurant-gift-decor 21/21。 |
 
 ## 车道分工
 

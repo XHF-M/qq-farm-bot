@@ -918,7 +918,7 @@
         "core/src/services/friend/"
       ],
       "dependsOn": [],
-      "note": "依据上游 6eade882 / c6699a2a（auto-social.ts +635）。要点：好友侧建档（gid→餐厅快照）、按菜系等级筛偷师目标、偷师到本仓未收录的新菜自动写进 catalog。这是 F-36 的上下文依赖，建议先做 F-36。\n\n【挂载派单 2026-12-30 21:22】纯函数层已交付 e55835cb（core/src/services/restaurant/auto-social.ts + core/tests/restaurant-study-profile.test.js 10 条，1048/1048/0）。挂载点三处（含档案写入与 save）在 core/src/services/restaurant/index.ts 的 autoDispatchRestaurantStudy，属玩法后端车道，由玩法后端挂。首席裁定：菜系剪枝的 readRecipeProgress() 允许每轮多一次 RPC，但只在偷师调度轮（不是每次巡查）且同轮复用结果，不许重复读。\n\n【2026-12-31 09:30 暂置 blocked】等玩法后端把三处挂载挂进 index.ts 的 autoDispatchRestaurantStudy 后再上真机；期间车道让给插队任务 F-65（同 scope，board 的并行冲突检查挡 claim）。",
+      "note": "依据上游 6eade882 / c6699a2a（auto-social.ts +635）。要点：好友侧建档（gid→餐厅快照）、按菜系等级筛偷师目标、偷师到本仓未收录的新菜自动写进 catalog。这是 F-36 的上下文依赖，建议先做 F-36。\n\n【挂载派单 2026-12-30 21:22】纯函数层已交付 e55835cb（core/src/services/restaurant/auto-social.ts + core/tests/restaurant-study-profile.test.js 10 条，1048/1048/0）。挂载点三处（含档案写入与 save）在 core/src/services/restaurant/index.ts 的 autoDispatchRestaurantStudy，属玩法后端车道，由玩法后端挂。首席裁定：菜系剪枝的 readRecipeProgress() 允许每轮多一次 RPC，但只在偷师调度轮（不是每次巡查）且同轮复用结果，不许重复读。\n\n【2026-12-31 10:12 更新】玩法后端三处挂载已落地（5f53eeff），不再 blocked；等用户真机验证后标 done。",
       "status": "doing",
       "startedAt": "2026-12-30",
       "doneAt": null
@@ -1401,9 +1401,9 @@
       "type": "docs",
       "lane": "proto-net",
       "owner": "通信协议",
-      "status": "todo",
+      "status": "done",
       "startedAt": null,
-      "doneAt": null,
+      "doneAt": "2026-12-31",
       "title": "auto-social.ts 文件头注释过时：expires_at 应 +24h、日限 100 且三色共享、装饰花无周亲密度限额",
       "scope": [
         "core/src/services/restaurant/auto-social.ts",
@@ -1413,7 +1413,42 @@
         "F-64"
       ],
       "crossLane": true,
-      "note": "F-64 抓包定论已有，但 core/src/services/restaurant/auto-social.ts 文件头 20-32 行还是旧口径：\n- expires_at 写 ≈+6.7h → 实为 +24h（2026-12-31 抓包 6021 落位）；\n- ItemUseDailyNotify limit 写 \"1000\" → 实为 \"100\"（4 个连接一致），且三种颜色共享每日 100 次；\n- 应写明装饰花 6021/6022/6023 没有周亲密度限额（CheckIntimacyWeeklyLimit(item_id=6021) 回包就没有 remaining 字段，不是 0），周额度只有 6011 这类农场互动道具才有（自然周，周一起）；\n- 回包形态补 used_items + items 1104×30 + restaurant.social_items，且无 social_reward/亲密度推送。\n只改注释与文档，不动逻辑；依据 docs/restaurant-20261228.md §9 与 tools/capture-20261231/。"
+      "note": "提交 a23bf3a6：auto-social.ts 文件头注释按 F-64 抓包定论改准（+24.01h / limit 100 三色共享 / 无周亲密度限额 / 回包无 social_reward），docs §9 与 capture README 同步。只改注释与文档，core tsc exit 0，restaurant-gift-decor 21/21。"
+    },
+    {
+      "id": "F-67",
+      "type": "docs",
+      "lane": "web-panel",
+      "owner": "面板前端",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "title": "按 F-64 定论清掉面板残留旧口径：「每人每周亲密度满了自动跳过」（装饰花无周限额）",
+      "scope": [
+        "web/src/"
+      ],
+      "dependsOn": [
+        "F-64"
+      ],
+      "note": "两处文案还写着「每人每周亲密度满了自动跳过，每轮最多送 3 束」，与 2026-12-31 抓包定论冲突（装饰花 6021/6022/6023 没有周亲密度限额，日限 100 次三色共享）：web/src/components/settings/RestaurantAutomationCard.vue:281、web/src/components/restaurant/RestaurantPanel.vue:951。改成「同一好友每餐厅最多同时摆 3 束，每日 100 次三色共享」之类的准确说法即可，不动逻辑。"
+    },
+    {
+      "id": "F-68",
+      "type": "test",
+      "lane": "proto-net",
+      "owner": "通信协议",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "title": "core/tests/restaurant-gift-decor.test.js:251 用例标题还写「每餐厅每 placer 3 条」，按 F-64 定论改正",
+      "scope": [
+        "core/tests/restaurant-gift-decor.test.js"
+      ],
+      "dependsOn": [
+        "F-64"
+      ],
+      "crossLane": true,
+      "note": "用例标题「送花：回包带 social_items（每餐厅每 placer 3 条）不影响扣花计数」里的「3 条硬上限」是旧说法——用户 12-30 已纠正（三条 expires_at 相同只是同批未过期花快照，到期会消失），F-66 已把 auto-social.ts 文件头改准。只改标题措辞，断言不动。"
     }
   ]
 }
