@@ -89,3 +89,6 @@ __pycache__/
 
 # 本地预览产物（.miora 画布导出的 png/jpg/upstream 缓存，不入库）
 /.preview/
+
+# 临时草稿目录
+.tmp/
