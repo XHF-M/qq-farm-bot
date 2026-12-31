@@ -1420,8 +1420,8 @@
       "type": "docs",
       "lane": "web-panel",
       "owner": "面板前端",
-      "status": "todo",
-      "startedAt": null,
+      "status": "doing",
+      "startedAt": "2026-12-31",
       "doneAt": null,
       "title": "按 F-64 定论清掉面板残留旧口径：「每人每周亲密度满了自动跳过」（装饰花无周限额）",
       "scope": [
@@ -1437,9 +1437,9 @@
       "type": "test",
       "lane": "proto-net",
       "owner": "通信协议",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null,
+      "status": "done",
+      "startedAt": "2026-12-31",
+      "doneAt": "2026-12-31",
       "title": "core/tests/restaurant-gift-decor.test.js:251 用例标题还写「每餐厅每 placer 3 条」，按 F-64 定论改正",
       "scope": [
         "core/tests/restaurant-gift-decor.test.js"
@@ -1448,7 +1448,7 @@
         "F-64"
       ],
       "crossLane": true,
-      "note": "用例标题「送花：回包带 social_items（每餐厅每 placer 3 条）不影响扣花计数」里的「3 条硬上限」是旧说法——用户 12-30 已纠正（三条 expires_at 相同只是同批未过期花快照，到期会消失），F-66 已把 auto-social.ts 文件头改准。只改标题措辞，断言不动。"
+      "note": "提交 6ab5a627：core/tests/restaurant-gift-decor.test.js:251 用例标题改为「回包带 social_items（同批未过期花快照）不影响扣花计数」，断言与测试体零改动；该文件 21/21 绿。"
     }
   ]
 }
