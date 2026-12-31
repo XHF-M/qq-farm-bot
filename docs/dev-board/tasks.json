@@ -1309,7 +1309,7 @@
       "dependsOn": [
         "F-58"
       ],
-      "note": "27f8251a 统一保存条 AutomationSaveBar + automation-draft.mjs 差异计数（12 用例）；AutoPartition 去掉两个内联保存按钮，Settings/Ranch 接未保存计数与离开守卫；typecheck 0 / test 220 / build 绿"
+      "note": "范围收窄（用户确认）：只保留餐厅玩法自动化（AutoPartition 去两处内联保存按钮只留底部保存条 + RestaurantPanel 离开守卫），回退设置页/牧场策略并删除 AutomationSaveBar/automation-draft 工具与用例；a724e398，typecheck 0 / test 208 / build 绿"
     },
     {
       "id": "F-60",
