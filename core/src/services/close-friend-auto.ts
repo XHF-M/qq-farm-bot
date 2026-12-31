@@ -230,7 +230,13 @@ async function checkCloseFriendTick(automation: any = {}, overrides: any = {}): 
 
                     try {
                         const weekly = await deps.fetchWeeklyIntimacy(gid, itemId);
-                        if (Number(weekly?.remaining) <= 0) {
+                        // 只有「服务端确实下发了剩余额度」且 <= 0 才算已满；
+                        // remaining 缺字段 = 该道具没有周限额（F-65，2026-12-31 抓包），不能当 0 跳过。
+                        const weeklyRemaining = Number(weekly?.remaining);
+                        const hasRemaining = weekly?.hasRemaining === undefined
+                            ? Number.isFinite(weeklyRemaining)
+                            : weekly.hasRemaining === true;
+                        if (hasRemaining && weeklyRemaining <= 0) {
                             summary.skippedPlacements++;
                             skipOnce(`weekly-${gid}-${itemId}`, `GID ${gid} 的「${itemName}」本周亲密度额度已用完，跳过`);
                             continue;

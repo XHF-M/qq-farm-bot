@@ -41,6 +41,13 @@ const INTERACTIONS = '0a86010a7c08f9d6ffc5041206e6b290e69c881a4e68747470733a2f2f
 /** 每周额度：490（已获 10）、480（已获 20） */
 const WEEKLY_490 = '08d3a381d70410ea03188098b1d80620808dd6d8063001';
 const WEEKLY_480 = '08d3a381d70410e003188098b1d80620808dd6d8063001';
+/**
+ * 装饰花 6021 的每周额度回包（2026-12-31 真机抓包）：只有 uid/period_start/period_end/flag，
+ * **没有 f2(remaining)**。同一批抓包里 6011（农场互动道具）的回包有 remaining。
+ */
+const WEEKLY_NO_REMAINING = '08d3a381d704188098b1d80620808dd6d8063001';
+/** f2 显式编码为 0（wire 上有 `1000`）：与「字段缺失」必须区分开。 */
+const WEEKLY_EXPLICIT_ZERO = '08d3a381d7041000' + '188098b1d80620808dd6d8063001';
 /** 亲密度推送 */
 const INTIMACY_NOTIFY = '08d3a381d7041014180a20f12e280130e003';
 
@@ -412,6 +419,38 @@ test('每周额度请求体：抓包 {1: 密友gid, 2: 道具id} = 08f5effbc7041
     assert.equal(sent.body.toString('hex'), '08f5effbc70410fb2e');
     assert.equal(result.remaining, 490);
     assert.equal(result.gained, 10);
+});
+
+/**
+ * F-65：装饰花 6021 的回包没有 remaining 字段（2026-12-31 真机抓包）。
+ * 缺字段 = 该道具不受周亲密度限额约束，必须回 null + hasRemaining:false，
+ * 不能经 num()/toNum() 变成 0（那会让下游「余量 <= 0」判定把送花全部跳过）。
+ */
+test('每周额度：装饰花 6021 回包没有 remaining 字段时不能当成 0', async () => {
+    captured.length = 0;
+    replies.set('CheckIntimacyWeeklyLimit', WEEKLY_NO_REMAINING);
+    const result = await closeFriend.fetchWeeklyIntimacy('1224669173', 6021);
+    assert.equal(result.hasRemaining, false);
+    assert.equal(result.remaining, null);
+    // 展示字段不能因 null 崩成 NaN
+    assert.equal(result.uid, '1256214995');
+    assert.equal(Number.isFinite(result.limit), true);
+    assert.equal(Number.isFinite(result.gained), true);
+    assert.equal(result.periodStart, 1795968000);
+    assert.equal(result.periodEnd, 1796572800);
+    assert.equal(result.flag, 1);
+});
+
+test('每周额度：wire 上真有 f2 时 hasRemaining 为真，显式 0 也算已满', async () => {
+    replies.set('CheckIntimacyWeeklyLimit', WEEKLY_490);
+    const full = await closeFriend.fetchWeeklyIntimacy('1224669173', 6011);
+    assert.equal(full.hasRemaining, true);
+    assert.equal(full.remaining, 490);
+    replies.set('CheckIntimacyWeeklyLimit', WEEKLY_EXPLICIT_ZERO);
+    const empty = await closeFriend.fetchWeeklyIntimacy('1224669173', 6011);
+    assert.equal(empty.hasRemaining, true, 'wire 上出现 f2=0 就是明确「余量为 0」');
+    assert.equal(empty.remaining, 0);
+    replies.set('CheckIntimacyWeeklyLimit', WEEKLY_490);
 });
 
 test('每周额度：没有密友时不发请求，也不再产出「非法的密友目标」', async () => {

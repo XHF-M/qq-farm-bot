@@ -447,13 +447,26 @@ async function fetchWeeklyIntimacy(targetGid: unknown = 0, itemId: unknown = 0):
     const { body: replyBody } = await sendMsgAsync(SERVICE_NAME, 'CheckIntimacyWeeklyLimit', body);
     const reply = requireType('CheckIntimacyWeeklyLimitReply').decode(replyBody);
     const hex = Buffer.from(replyBody).toString('hex');
-    const remaining = num(reply.remaining);
+    /**
+     * 回包里到底有没有 `remaining`。
+     *
+     * proto3 的 int64 在值为 0 时会被省略，所以 `num(reply.remaining)` 分不清两种完全不同的情况：
+     * 服务端**没下发这个字段**（该道具不受周亲密度限额约束，例如餐厅装饰花 6021/6022/6023，
+     * 2026-12-31 真机抓包只有 uid/period_start/period_end/flag），以及**明确下发 0**（本周已满）。
+     * protobufjs 的 decode 只给 wire 上真实出现的字段设置属性，因此用 hasOwnProperty 判 presence 是可
+     * 靠的。之前这里把「缺字段」算成 0，下游 `remaining <= 0` 就判成「已满」，装饰花一束都送不出去。
+     */
+    const hasRemaining: boolean = Object.prototype.hasOwnProperty.call(reply, 'remaining');
+    const remaining: number | null = hasRemaining ? num(reply.remaining) : null;
     const limit = num(reply.limit) > 0 ? num(reply.limit) : WEEKLY_INTIMACY_LIMIT;
     return {
         uid: String(num(reply.uid) || ''),
         remaining,
+        /** 服务端是否下发了本周期剩余额度；false 表示该道具没有周限额（不是「余量 0」）。 */
+        hasRemaining,
         limit,
-        gained: Math.max(0, limit - remaining),
+        // 没有限额度时「已获」无从谈起，给 0 而不是 NaN，展示层不会因为 null 崩。
+        gained: remaining === null ? 0 : Math.max(0, limit - remaining),
         periodStart: num(reply.period_start),
         periodEnd: num(reply.period_end),
         flag: num(reply.flag),

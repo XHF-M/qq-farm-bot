@@ -157,6 +157,31 @@ test('送花：本周亲密度已满就不进好友餐厅、不消耗道具', as
     assert.ok(logs.some(row => row.message.includes('本周大麦亲密度已满')));
 });
 
+/**
+ * F-65：装饰花（6021/6022/6023）的 CheckIntimacyWeeklyLimit 回包**没有 remaining 字段**
+ * （2026-12-31 真机抓包：只有 uid/period_start/period_end/flag；只有 6011 这类农场互动道具才有
+ * remaining）。缺字段 = 这个道具没有周限额，绝不能当成 0，否则送花永远走「已满跳过」。
+ */
+test('送花：回包没有 remaining 字段（该道具无周限额）必须照常送，不能当成 0', async () => {
+    reset();
+    const { deps: d, logs } = deps(bagOf([[6021, 3, 11]]), async () => ({ uid: '1256214995', remaining: null, hasRemaining: false }));
+    const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, d);
+    assert.deepEqual(result, { changed: true, detail: '送出 1 束' });
+    assert.deepEqual(rpcCalls.map(call => call.method), ['EnterScene', 'Use', 'LeaveScene']);
+    // 没有限额不是「查不到」：不能打「查不到余量」的 warn 去误导排查
+    assert.equal(logs.some(row => row.message.includes('查不到')), false);
+});
+
+test('送花：只有 remaining 真正 <= 0 才算已满（hasRemaining 明确为真）', async () => {
+    reset();
+    const { deps: d, logs } = deps(bagOf([[6021, 3, 11]]), async () => ({ uid: '1256214995', remaining: 0, hasRemaining: true }));
+    const result = await runGiftDecor({}, { restaurant_decor_gift_gids: ['1220537209'] }, d);
+    assert.equal(result.changed, false);
+    assert.match(result.detail, /亲密度已满/);
+    assert.equal(rpcCalls.filter(call => call.method === 'Use').length, 0);
+    assert.ok(logs.some(row => row.message.includes('本周大麦亲密度已满')));
+});
+
 test('送花：查不到余量仍照送，由 Use 回包判定（普通好友不在密友服务里）', async () => {
     reset();
     const { deps: d } = deps(bagOf([[6021, 3, 11]]), async () => { throw new Error('boom'); });

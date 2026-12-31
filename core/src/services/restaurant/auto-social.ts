@@ -224,23 +224,39 @@ function resolveWeeklyFetcher(deps: any): ((gid: string, itemId: number) => Prom
 }
 
 /**
- * 本周还能不能给这个好友送：余量 > 0 才能送。
- * 查不到（没有查询函数 / RPC 抛错）一律返回 null，调用方按「未知 → 跳过」处理，
- * 因为我们没法证明还有余量，送出去就是白扔花。
+ * 周亲密度门槛的三种结论，**不能**压成一个数字：
+ *   - `limited`：服务端给了剩余额度，`remaining <= 0` 才是本周已满 → 跳过该好友；
+ *   - `unlimited`：服务端没下发 `remaining`（该道具不受周限额约束，如餐厅装饰花 6021/6022/6023，
+ *     2026-12-31 真机抓包只有 uid/period_start/period_end/flag）→ 直接送；
+ *   - `unknown`：没有查询函数 / RPC 抛错，证明不了也不否定 → 记 warn 后照常送，由 Use 回包裁决
+ *     （真满了服务端会回 1005030，走 SKIP_USE_CODES）。
+ *
+ * 之前这里把「缺字段」当 0 用，等于把 unlimited 当成「已满」，装饰花一束都送不出去。
  */
-async function weeklyRemaining(
+type WeeklyIntimacyGate =
+    | { kind: 'limited', remaining: number }
+    | { kind: 'unlimited' }
+    | { kind: 'unknown', error: string };
+
+async function weeklyGate(
     fetchWeekly: ((gid: string, itemId: number) => Promise<any>) | null,
     hostGid: string,
     itemId: number,
-): Promise<number | null> {
-    if (typeof fetchWeekly !== 'function') return null;
+): Promise<WeeklyIntimacyGate> {
+    if (typeof fetchWeekly !== 'function') return { kind: 'unknown', error: '没有可用的周亲密度查询函数' };
     try {
         const weekly: any = await fetchWeekly(hostGid, itemId);
+        // hasRemaining 是判断依据；老实现/测试桩没这个字段时退回「数字有限即受限」的旧口径。
+        const hasRemaining: boolean = weekly?.hasRemaining === undefined
+            ? Number.isFinite(Number(weekly?.remaining))
+            : weekly.hasRemaining === true;
+        if (!hasRemaining) return { kind: 'unlimited' };
         const remaining = Number(weekly?.remaining);
-        return Number.isFinite(remaining) ? remaining : null;
+        if (!Number.isFinite(remaining)) return { kind: 'unknown', error: '回包没有可用的 remaining' };
+        return { kind: 'limited', remaining };
     } catch (error: any) {
         logWarn(LOG_TAG, `查周亲密度余量失败（gid=${hostGid}）：${error?.message || error}`);
-        return null;
+        return { kind: 'unknown', error: String(error?.message || error) };
     }
 }
 
@@ -297,15 +313,16 @@ async function runGiftDecor(snapshot: any, automation: any = {}, deps: any = {})
             break;
         }
         const itemName = (RESTAURANT_DECOR_GIFT_ITEMS as any)[stack.itemId].name;
-        const remaining = await weeklyRemaining(fetchWeekly, hostGid, stack.itemId);
-        if (remaining === null) {
-            // CheckIntimacyWeeklyLimit 属于密友服务，普通好友可能查不到额度。
-            // 查不到不等于不能送：照常进好友餐厅发 Use，由服务端回包裁决（满额会回 1005030，走 SKIP_USE_CODES）。
-            writeLog(LOG_TAG, `查不到好友 ${hostGid} 的${itemName}周亲密度余量，仍尝试送花，由服务端判定`);
-        } else if (remaining <= 0) {
+        const gate = await weeklyGate(fetchWeekly, hostGid, stack.itemId);
+        if (gate.kind === 'limited' && gate.remaining <= 0) {
             writeLog(LOG_TAG, `好友 ${hostGid} 本周${itemName}亲密度已满，跳过`);
             reason = '部分好友本周亲密度已满';
             continue;
+        }
+        if (gate.kind === 'unknown') {
+            // CheckIntimacyWeeklyLimit 属于密友服务，普通好友可能查不到额度。
+            // 查不到不等于能送：照常进好友餐厅发 Use，由服务端回包裁决（满额会回 1005030，走 SKIP_USE_CODES）。
+            writeLog(LOG_TAG, `查不到好友 ${hostGid} 的${itemName}周亲密度余量，仍尝试送花，由服务端判定`);
         }
         try {
             await inScene(async () => {
