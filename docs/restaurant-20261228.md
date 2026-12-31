@@ -275,3 +275,57 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
 2. `remaining` 缺失在 proto3 下有**两种**含义：装饰花=没有该维度；6011 这类互动道具=已归零。只能按 `item_id` 分类解释。
 3. 日限口径以本抓包为准是 `limit:"100"`（4 个连接里 `type=602106` 全是 100）；旧注释写的 `1000` 是笔误，
    已按本节改准（F-66，`core/src/services/restaurant/auto-social.ts:37`），并写明三色共享每日 100 次。
+
+## 10. 偷师（RestaurantStudyService）第二批抓包定论（F-69，抓包 2026-12-31 10:15）
+
+抓包归档：`tools/capture-20261231b/README.md`（21 个 websocket 文件 / 2386 帧；证据帧 30 条在
+`tools/capture-20261231b/evidence.jsonl`，打码规则同前两份）。下面「`214:178`」= 文件
+`1798679351073922-214-1-websocket.reqable` 的第 178 帧。
+
+### 10.1 先写缺口：发起偷师 / 交学费 在四批抓包里都没有帧
+
+- 2386 帧里 `RestaurantStudyService` 只有 `GetStudyDispatches`(8 对)、`GetHostLearners`(6 对)、`RecallStudy`(1 对，37)。
+- **`DispatchStudy` / `GetStudyCandidates` / `PayStudyTuition` 在四批抓包里一帧都没有**（12-30、12-31、本批全 0）。
+- dispatch 47 的 `start_at` = 2026-12-31 10:06:53 落在抓包窗口内，但抓包是断档的（12-31 09:09 那段之后直接跳到 10:15:06），
+  没有对应请求帧；45 的召回（≈09:26:18）和 46 的发起（09:26:43）同样落在断档里。
+  → **「发起偷师」是在没被抓包的客户端（手机）上点的**，`DispatchStudy` 等协议字段仍只能按 proto 保留，不能说已实测。
+
+### 10.2 `GetStudyDispatches` 字段语义（8 快照合并 31 条，dispatch 17..47）
+
+- `state`：`1`×1（47）、`3`×30；`2`(DONE) 只在 12-30 13:59 快照的 37 上出现。`has_red_dot` 只在有 state=2 时为 `true`。
+- `end_reason`：`2`×27、`3`×1（45）、`5`×2（18、36）、缺省×1（47）。`host_type`：`1`×19（5 位 NPC gid 27770/21393）、缺省×12（掩码好友 gid）。
+- `tuition` 字段 31 条全缺省；每次回包最多 21 条，窗口随新记录滑动。
+- **量化关系（31 条实测）**：
+  - `plan_study_sec == 360 × expected_proficiency`（31/31）
+  - `recall_ready_at == start_at + 30000`（30 秒，31/31）
+  - `pending_proficiency == floor(learned_sec / 360)`：47（560→1）、45@09:09（376→1）、37（1440→4）
+  - `protection_end_at − start_at` **不是常量**：300s×11、360s×4、600s×16；12-29 多为 300s，12-30 起多为 600s，12-31 全 600s。
+    成因无证据（与 expected/host_type 无关），**别把「10 分钟保护期」当常量**，直接用字段值。
+  - `learned_sec` ≈ 墙钟经过秒数：47 在 `287:32`/`287:107`/`287:153` 三次快照 523→537→560。
+- **`end_reason` 三种实测**：`2`=学满（learned==plan 且 gained==expected，27 条）；`3`=主动召回（45：1384/1800、gained 3<5，
+  `floor(1384/360)=3`）；`5`=被清退（18、36：都 learned==plan 且 gained==expected，**学满后被清退仍全量落账**）。
+- **state 2→3 链路（37）**：`28:213` state=2、pending=4、无 gained → `28:285` REQ `{dispatch_id:"37"}` →
+  `28:286` RESP `{end_reason:2, learned_sec:"1440", gain_result:{gained_proficiency:"4", total_proficiency:"4", proficiency_full:true}}`
+  → 之后 `116:130` state=3、gained=4、end_reason=2、pending 消失。结算走 `RecallStudy`，不是 `PayStudyTuition`。
+
+### 10.3 `GetHostLearners`：`payable_tuition` 首次有实例
+
+- `28:218` 空 `learners`（12-30 README §② 的样本）。
+- `116:131`/`127:175`：1 个 learner `gid:"101****10"`、dish 1903004、learned 1200/1200、pending 3、`payable_tuition {id:"1034", count:"1000"}`。
+- `196:179`/`214:118`/`214:229`：1 个 learner `gid:"128****17"`、dish 1903003、learned 720/720、pending 2、`payable_tuition {id:"1034", count:"600"}`。
+- `daily_tuition_cap` 恒 `{id:"1034", count:"20000"}`；`daily_tuition_earned` 6 个回包全缺省（零值省略）。
+- `HostLearner.dispatch_id` 恒 `"1"`，与自己的 dispatch 编号不是同一套，不能 join。
+- 与 `core/src/services/restaurant/index.ts:2200-2227`（`hostLearnerDto.payableTuition`）对得上。
+
+### 10.4 对既有口径的修正
+
+| 旧口径 | 新口径（以本节为准） |
+| --- | --- |
+| 12-30 README §②「`payable_tuition` 无实例」 | 本批有 2 个实例（1034:1000、1034:600） |
+| 口头/简报「`protection_end_at` = start+600s（10 分钟保护期）」 | 非常量：300/360/600s 三种，12-29 多为 300s，12-30 起多为 600s |
+| 12-30 README §② 只写 `end_reason=2` | 补 `3`（召回，部分到账 `floor(learned/360)`）与 `5`（清退，学满后仍全量落账） |
+| 12-30 README §② 未量化时间字段 | `recall_ready_at = start+30s` 恒成立；`plan = 360×expected` 恒成立 |
+
+与 `web/src/components/restaurant/RestaurantPanel.vue:623-635` 的 `studyEndReasonText` 映射一致；
+`core/src/services/restaurant/index.ts:2090-2121` 的 `isStudyDispatchFinished`（`end_reason>0` 即结束）与本批 18/36/45 一致；
+`studyTuitionDue`（`pendingProficiency>0` 且 `!canRecall`）与 47「进行中 pending=1 但 recall_ready 已过」不会误判一致。

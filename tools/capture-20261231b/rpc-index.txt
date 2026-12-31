@@ -1,0 +1,245 @@
+21 个 websocket 文件 / 2386 帧
+
+  78  REQ gamepb.acepb.AceService.AntiData
+  77  RESP gamepb.acepb.AceService.AntiData
+  55  REQ gamepb.avatarframepb.AvatarFrameService.AvatarFramesOwned
+  54  NOTIFY gamepb.activitypb.ActiviesChangeNotify
+  54  RESP gamepb.avatarframepb.AvatarFrameService.AvatarFramesOwned
+  48  NOTIFY gamepb.plantpb.LandsNotify
+  46  REQ gamepb.userpb.UserService.BatchClientReportFlow
+  46  RESP gamepb.userpb.UserService.BatchClientReportFlow
+  41  NOTIFY gamepb.avatarframepb.AvatarFrameRedDotNotify
+  40  NOTIFY gamepb.itempb.ItemNotify
+  35  REQ gamepb.restaurantpb.RestaurantOrderService.ProcessOrders
+  35  RESP gamepb.restaurantpb.RestaurantOrderService.ProcessOrders
+  34  REQ gamepb.emailpb.EmailService.GetEmailList
+  34  RESP gamepb.emailpb.EmailService.GetEmailList
+  34  REQ gamepb.itempb.ItemService.GetBagTab
+  34  RESP gamepb.itempb.ItemService.GetBagTab
+  27  REQ gamepb.taskpb.TaskService.TaskInfo
+  26  REQ gamepb.friendpb.FriendService.GetGameFriends
+  26  RESP gamepb.friendpb.FriendService.GetGameFriends
+  25  RESP gamepb.taskpb.TaskService.TaskInfo
+  22  REQ gamepb.dogpb.DogService.GetDogInfo
+  22  RESP gamepb.dogpb.DogService.GetDogInfo
+  22  REQ gamepb.sharepb.ShareService.GetInviteInfo
+  22  RESP gamepb.sharepb.ShareService.GetInviteInfo
+  22  REQ gamepb.userpb.UserService.Heartbeat
+  22  RESP gamepb.userpb.UserService.Heartbeat
+  21  REQ gamepb.restaurantpb.RestaurantStaffService.GetEmployOverview
+  21  RESP gamepb.restaurantpb.RestaurantStaffService.GetEmployOverview
+  20  REQ gamepb.paypb.PayService.GetRechargeInfo
+  20  RESP gamepb.paypb.PayService.GetRechargeInfo
+  20  NOTIFY gamepb.paypb.RechargeInfoNotify
+  18  REQ gamepb.restaurantpb.RestaurantStaffService.GetStaffCandidates
+  18  RESP gamepb.restaurantpb.RestaurantStaffService.GetStaffCandidates
+  17  REQ gamepb.globalscenepb.GlobalSceneService.PlayerSceneLogin
+  16  RESP gamepb.globalscenepb.GlobalSceneService.PlayerSceneLogin
+  16  REQ gamepb.friendpb.FriendService.GetBriefInfo  (16 帧无已知类型)
+  16  RESP gamepb.friendpb.FriendService.GetBriefInfo  (16 帧无已知类型)
+  16  REQ msgboardpb.MsgBoardService.GetMsgBoardProfile  (16 帧无已知类型)
+  16  RESP msgboardpb.MsgBoardService.GetMsgBoardProfile  (16 帧无已知类型)
+  15  NOTIFY gamepb.itempb.ItemUseDailyNotify
+  14  REQ gamepb.userpb.UserService.PlayerLogin
+  14  NOTIFY gamepb.homesteadpb.FacilitiesNotify
+  14  REQ gamepb.restaurantpb.RestaurantStaffService.GetEmploymentRecords
+  13  RESP gamepb.userpb.UserService.PlayerLogin
+  13  NOTIFY gamepb.illustratedpb.IllustratedRewardRedDotNotifyV2
+  13  NOTIFY gamepb.achievepb.AchieveRedDotNotify
+  13  REQ gamepb.userpb.UserService.GetUserSettings
+  13  REQ gamepb.miscpb.MiscService.GetGenericSettings  (13 帧无已知类型)
+  13  REQ gamepb.activitypb.ActivityService.List
+  13  REQ gamepb.bulletinboardpb.BulletinBoardService.GetBulletinList
+  13  RESP gamepb.activitypb.ActivityService.List
+  13  RESP gamepb.bulletinboardpb.BulletinBoardService.GetBulletinList
+  13  RESP gamepb.restaurantpb.RestaurantStaffService.GetEmploymentRecords
+  12  REQ gamepb.friendpb.FriendService.GetShareKey
+  12  REQ gamepb.subscribewxmsg.OpenPlatformSettingService.GetSubscribeMessageStatus  (12 帧无已知类型)
+  12  RESP gamepb.userpb.UserService.GetUserSettings
+  12  RESP gamepb.miscpb.MiscService.GetGenericSettings  (12 帧无已知类型)
+  12  REQ gamepb.interactpb.InteractService.GetInteractInfo
+  12  RESP gamepb.interactpb.InteractService.GetInteractInfo
+  12  REQ gamepb.friendpb.FriendService.GetAll
+  12  RESP gamepb.friendpb.FriendService.GetAll
+  12  REQ gamepb.mallpb.MallService.GetMallListBySlotType
+  12  RESP gamepb.mallpb.MallService.GetMallListBySlotType
+  12  NOTIFY gamepb.restaurantpb.RestaurantMoochStatusNotify
+  11  RESP gamepb.friendpb.FriendService.GetShareKey
+  11  RESP gamepb.subscribewxmsg.OpenPlatformSettingService.GetSubscribeMessageStatus  (11 帧无已知类型)
+  11  REQ gamepb.uicproxypb.UicprotoxyService.BatchModerateText
+  11  RESP gamepb.uicproxypb.UicprotoxyService.BatchModerateText
+  10  REQ gamepb.userpb.UserService.DecryptOpenData  (10 帧无已知类型)
+  10  RESP gamepb.userpb.UserService.DecryptOpenData  (10 帧无已知类型)
+  10  NOTIFY gamepb.restaurantpb.RecipeRedDotNotify
+  10  REQ gamepb.globalscenepb.GlobalSceneService.GetPlayerSceneInfo
+  10  REQ gamepb.restaurantpb.RestaurantRecipeService.GetAllRecipeProgress
+  10  REQ gamepb.restaurantpb.RestaurantBuildService.GetBuildInventory
+  10  RESP gamepb.restaurantpb.RestaurantBuildService.GetBuildInventory
+   9  REQ gamepb.skinpb.SkinService.SkinsOwned
+   9  REQ gamepb.skinpb.SkinService.SkinsEquipped
+   9  REQ gamepb.skinpb.SkinService.GetSkinEffectTypeParams
+   9  REQ gamepb.plantpb.PlantService.AllLands
+   9  REQ gamepb.miscpb.MiscService.GetFollowGiftStatus
+   9  RESP gamepb.skinpb.SkinService.SkinsOwned
+   9  RESP gamepb.skinpb.SkinService.SkinsEquipped
+   9  RESP gamepb.skinpb.SkinService.GetSkinEffectTypeParams
+   9  RESP gamepb.plantpb.PlantService.AllLands
+   9  RESP gamepb.miscpb.MiscService.GetFollowGiftStatus
+   9  REQ gamepb.plantpb.PlantService.Farming
+   9  RESP gamepb.plantpb.PlantService.Farming
+   9  RESP gamepb.globalscenepb.GlobalSceneService.GetPlayerSceneInfo
+   9  RESP gamepb.restaurantpb.RestaurantRecipeService.GetAllRecipeProgress
+   9  REQ gamepb.itempb.ItemService.GetBag
+   9  NOTIFY gamepb.restaurantpb.BusinessForecastNotify
+   9  REQ gamepb.restaurantpb.RestaurantService.GetRestaurant
+   9  RESP gamepb.restaurantpb.RestaurantService.GetRestaurant
+   9  REQ gamepb.restaurantpb.RestaurantService.GetRestaurantVisitorView
+   9  RESP gamepb.restaurantpb.RestaurantService.GetRestaurantVisitorView
+   8  REQ gamepb.mysteryshoppb.MysteryShopService.GetActiveNPC
+   8  RESP gamepb.mysteryshoppb.MysteryShopService.GetActiveNPC
+   8  REQ gamepb.travelpb.TravelService.GetTravelInfo  (8 帧无已知类型)
+   8  REQ gamepb.cardbookpb.CardBookService.GetCardBook
+   8  RESP gamepb.travelpb.TravelService.GetTravelInfo
+   8  RESP gamepb.cardbookpb.CardBookService.GetCardBook
+   8  RESP gamepb.itempb.ItemService.GetBag
+   8  REQ gamepb.restaurantpb.RestaurantStudyService.GetStudyDispatches
+   8  RESP gamepb.restaurantpb.RestaurantStudyService.GetStudyDispatches
+   8  REQ gamepb.restaurantpb.RestaurantRecipeService.MarkRecipeViewed
+   8  RESP gamepb.restaurantpb.RestaurantRecipeService.MarkRecipeViewed
+   8  REQ gamepb.visitpb.VisitService.EnterScene
+   8  RESP gamepb.visitpb.VisitService.EnterScene
+   7  REQ gamepb.collectionpb.CollectionService.GetCollections
+   7  REQ gamepb.seasonpb.SeasonService.GetSeasonInfo
+   7  REQ gamepb.solartermspb.SolarTermsService.GetSolarTermsRedDot
+   7  REQ gamepb.solartermspb.SolarTermsV2Service.GetSolarTermsV2RedDot  (7 帧无已知类型)
+   7  REQ gamepb.cardbookpb.CardBookService.GetCardBookRedDot  (7 帧无已知类型)
+   7  REQ gamepb.closefriendpb.CloseFriendService.GetCloseFriends
+   7  REQ gamepb.closefriendpb.CloseFriendService.GetCloseFriendApplications
+   7  REQ gamepb.closefriendpb.CloseFriendService.GetCloseFriendInteractions
+   7  RESP gamepb.collectionpb.CollectionService.GetCollections
+   7  RESP gamepb.seasonpb.SeasonService.GetSeasonInfo
+   7  RESP gamepb.solartermspb.SolarTermsService.GetSolarTermsRedDot
+   7  RESP gamepb.solartermspb.SolarTermsV2Service.GetSolarTermsV2RedDot  (7 帧无已知类型)
+   7  RESP gamepb.cardbookpb.CardBookService.GetCardBookRedDot  (7 帧无已知类型)
+   7  RESP gamepb.closefriendpb.CloseFriendService.GetCloseFriends
+   7  RESP gamepb.closefriendpb.CloseFriendService.GetCloseFriendApplications
+   7  RESP gamepb.closefriendpb.CloseFriendService.GetCloseFriendInteractions
+   7  REQ gamepb.restaurantpb.RestaurantRecipeService.MarkResearchPopupViewed
+   7  RESP gamepb.restaurantpb.RestaurantRecipeService.MarkResearchPopupViewed
+   6  REQ gamepb.activitypb.ActivityService.Operate  (6 帧无已知类型)
+   6  RESP gamepb.activitypb.ActivityService.Operate
+   6  REQ gamepb.friendpb.FriendService.GetPlaymates  (6 帧无已知类型)
+   6  REQ gamepb.restaurantpb.RestaurantStudyService.GetHostLearners
+   6  RESP gamepb.restaurantpb.RestaurantStudyService.GetHostLearners
+   6  REQ gamepb.restaurantpb.RestaurantSocialService.CleanTrash
+   6  RESP gamepb.restaurantpb.RestaurantSocialService.CleanTrash
+   5  REQ gamepb.redpacketpb.RedPacketService.GetTodayClaimStatus
+   5  REQ gamepb.marqueepb.MarqueeService.GetMarquee
+   5  REQ gamepb.rechargebonuspb.RechargeBonusService.GetConfig
+   5  RESP gamepb.redpacketpb.RedPacketService.GetTodayClaimStatus
+   5  RESP gamepb.marqueepb.MarqueeService.GetMarquee
+   5  RESP gamepb.rechargebonuspb.RechargeBonusService.GetConfig
+   5  REQ gamepb.itempb.ItemService.Bag
+   5  RESP gamepb.itempb.ItemService.Bag
+   5  REQ gamepb.illustratedpb.IllustratedService.GetIllustratedListV2
+   5  RESP gamepb.illustratedpb.IllustratedService.GetIllustratedListV2
+   5  RESP gamepb.friendpb.FriendService.GetPlaymates  (5 帧无已知类型)
+   5  NOTIFY gamepb.restaurantpb.RestaurantStaffRefreshNotify
+   5  NOTIFY gamepb.interactpb.InteractNewRecordNotify  (5 帧无已知类型)
+   4  NOTIFY gamepb.mallpb.NeedNotify
+   4  REQ gamepb.shoppb.ShopService.ShopInfo
+   4  REQ gamepb.shoppb.ShopService.ShopProfiles
+   4  REQ gamepb.travelpb.TravelService.GetTravelRedDot  (4 帧无已知类型)
+   4  RESP gamepb.shoppb.ShopService.ShopInfo
+   4  RESP gamepb.shoppb.ShopService.ShopProfiles
+   4  RESP gamepb.travelpb.TravelService.GetTravelRedDot
+   4  REQ gamepb.activitypb.ActivityService.GetGroup
+   4  RESP gamepb.activitypb.ActivityService.GetGroup
+   4  REQ gamepb.sharepb.ShareService.CheckCanShare
+   4  RESP gamepb.sharepb.ShareService.CheckCanShare
+   4  REQ gamepb.sharepb.ShareService.ReportShare
+   4  RESP gamepb.sharepb.ShareService.ReportShare
+   4  REQ gamepb.userpb.UserService.ReportForeground  (4 帧无已知类型)
+   4  REQ gamepb.userpb.UserService.ReportArkClick
+   4  RESP gamepb.userpb.UserService.ReportForeground  (4 帧无已知类型)
+   4  RESP gamepb.userpb.UserService.ReportArkClick
+   4  REQ gamepb.visitpb.VisitService.Enter
+   4  RESP gamepb.visitpb.VisitService.Enter
+   4  REQ gamepb.plantpb.PlantService.CheckCanHelp  (4 帧无已知类型)
+   4  RESP gamepb.plantpb.PlantService.CheckCanHelp  (4 帧无已知类型)
+   4  REQ gamepb.visitpb.VisitService.Leave
+   4  RESP gamepb.visitpb.VisitService.Leave
+   4  REQ gamepb.friendpb.FriendService.ReportPlaymates  (4 帧无已知类型)
+   4  RESP gamepb.friendpb.FriendService.ReportPlaymates  (4 帧无已知类型)
+   4  NOTIFY gamepb.restaurantpb.RestaurantStaffMemberNotify
+   4  REQ gamepb.taskpb.TaskService.ClaimTaskReward
+   4  RESP gamepb.taskpb.TaskService.ClaimTaskReward
+   4  NOTIFY gamepb.plantpb.FarmSocialEventsNotify
+   3  NOTIFY gamepb.bulletinboardpb.BulletinListChangedNTF
+   3  REQ gamepb.restaurantpb.RestaurantBuildService.GetFurnitureLimits
+   3  RESP gamepb.restaurantpb.RestaurantBuildService.GetFurnitureLimits
+   3  REQ gamepb.restaurantpb.RestaurantSocialService.MoochDish
+   3  RESP gamepb.restaurantpb.RestaurantSocialService.MoochDish
+   3  REQ gamepb.visitpb.VisitService.LeaveScene
+   3  RESP gamepb.visitpb.VisitService.LeaveScene
+   3  REQ gamepb.closefriendpb.CloseFriendService.CheckIntimacyWeeklyLimit
+   3  RESP gamepb.closefriendpb.CloseFriendService.CheckIntimacyWeeklyLimit
+   2  REQ gamepb.iaapb.IaaService.GetAdUnits  (2 帧无已知类型)
+   2  RESP gamepb.iaapb.IaaService.GetAdUnits  (2 帧无已知类型)
+   2  REQ gamepb.travelpb.TravelService.MarkRedDot  (2 帧无已知类型)
+   2  RESP gamepb.travelpb.TravelService.MarkRedDot  (2 帧无已知类型)
+   2  NOTIFY gamepb.restaurantpb.RestaurantTrashNotify
+   2  REQ gamepb.emailpb.EmailService.BatchClaimEmail
+   2  RESP gamepb.emailpb.EmailService.BatchClaimEmail
+   2  REQ gamepb.restaurantpb.RestaurantRecipeService.ReplaceDish
+   2  RESP gamepb.restaurantpb.RestaurantRecipeService.ReplaceDish
+   2  REQ gamepb.restaurantpb.RestaurantStaffService.HireStaff
+   2  RESP gamepb.restaurantpb.RestaurantStaffService.HireStaff
+   2  REQ gamepb.restaurantpb.RestaurantBuildService.GetDecorLevelRewards
+   2  RESP gamepb.restaurantpb.RestaurantBuildService.GetDecorLevelRewards
+   2  NOTIFY gamepb.taskpb.TaskInfoNotify
+   2  REQ gamepb.itempb.ItemService.Use
+   2  NOTIFY gamepb.tipspb.TipsNotify  (2 帧无已知类型)
+   2  NOTIFY gamepb.closefriendpb.CloseFriendIntimacyChangeNotify
+   2  RESP gamepb.itempb.ItemService.Use
+   1  NOTIFY gamepb.mallpb.ProductsHasChangedNotify
+   1  REQ gamepb.mutantpb.MutantService.ReadMutantBook
+   1  RESP gamepb.mutantpb.MutantService.ReadMutantBook
+   1  REQ gamepb.mallpb.MallService.GetMonthCardInfos
+   1  RESP gamepb.mallpb.MallService.GetMonthCardInfos
+   1  NOTIFY gamepb.travelpb.TravelRedDotNotify  (1 帧无已知类型)
+   1  NOTIFY gamepb.travelpb.TravelSummaryNotify  (1 帧无已知类型)
+   1  REQ gamepb.plantpb.PlantService.RefreshLands  (1 帧无已知类型)
+   1  RESP gamepb.plantpb.PlantService.RefreshLands  (1 帧无已知类型)
+   1  REQ gamepb.mallpb.MallService.Purchase
+   1  RESP gamepb.mallpb.MallService.Purchase
+   1  NOTIFY gamepb.mallpb.ShareFreeCountNotify  (1 帧无已知类型)
+   1  REQ gamepb.itempb.ItemService.GetRandomPackInfo  (1 帧无已知类型)
+   1  RESP gamepb.itempb.ItemService.GetRandomPackInfo  (1 帧无已知类型)
+   1  REQ gamepb.travelpb.TravelService.GetMap
+   1  REQ gamepb.cardbookpb.CardBookService.GetCardInbox
+   1  RESP gamepb.travelpb.TravelService.GetMap
+   1  RESP gamepb.cardbookpb.CardBookService.GetCardInbox
+   1  REQ gamepb.travelpb.TravelService.ClaimLetter
+   1  RESP gamepb.travelpb.TravelService.ClaimLetter
+   1  NOTIFY gamepb.emailpb.NewEmailNotify  (1 帧无已知类型)
+   1  NOTIFY gamepb.userpb.BasicNotify
+   1  REQ gamepb.restaurantpb.RestaurantStudyService.RecallStudy
+   1  RESP gamepb.restaurantpb.RestaurantStudyService.RecallStudy
+   1  NOTIFY gamepb.restaurantpb.RecipeResearchCompletedNotify
+   1  REQ gamepb.restaurantpb.RestaurantRecipeService.RestockDish
+   1  RESP gamepb.restaurantpb.RestaurantRecipeService.RestockDish
+   1  REQ gamepb.restaurantpb.RestaurantStaffService.ClaimWage
+   1  RESP gamepb.restaurantpb.RestaurantStaffService.ClaimWage
+   1  REQ gamepb.restaurantpb.RestaurantBuildService.PreviewSaveLayout
+   1  RESP gamepb.restaurantpb.RestaurantBuildService.PreviewSaveLayout
+   1  REQ gamepb.restaurantpb.RestaurantBuildService.SaveLayout
+   1  RESP gamepb.restaurantpb.RestaurantBuildService.SaveLayout
+   1  REQ msgboardpb.MsgBoardService.GetMessageList  (1 帧无已知类型)
+   1  RESP msgboardpb.MsgBoardService.GetMessageList  (1 帧无已知类型)
+   1  REQ gamepb.interactpb.InteractService.InteractRecords
+   1  RESP gamepb.interactpb.InteractService.InteractRecords
+   1  REQ gamepb.activitypb.ActivityService.SetSplashed
+   1  RESP gamepb.activitypb.ActivityService.SetSplashed
+   1  REQ gamepb.restaurantpb.RestaurantBuildService.UpgradeFurniture
+   1  RESP gamepb.restaurantpb.RestaurantBuildService.UpgradeFurniture
