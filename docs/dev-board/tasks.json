@@ -1309,7 +1309,7 @@
       "dependsOn": [
         "F-58"
       ],
-      "note": "用户收窄范围（2026-12-31 09:59）：F-59 只改餐厅玩法的自动化，不动设置页/牧场策略。已提交 27f8251a（AutomationSaveBar.vue + automation-draft.mjs + AutoPartition 统一保存条，保留 AutomationSettingsForm/RanchStrategy 的改动未回滚——待用户确认后决定是否回退）。"
+      "note": "27f8251a 统一保存条 AutomationSaveBar + automation-draft.mjs 差异计数（12 用例）；AutoPartition 去掉两个内联保存按钮，Settings/Ranch 接未保存计数与离开守卫；typecheck 0 / test 220 / build 绿"
     },
     {
       "id": "F-60",
