@@ -248,7 +248,7 @@ test('送花：回包 remaining_capacity=0 也不当跳过依据（语义未验�
     assert.equal(rpcCalls.filter(call => call.method === 'Use').length, 2);
 });
 
-test('送花：回包带 social_items（每餐厅每 placer 3 条）不影响扣花计数', async () => {
+test('送花：回包带 social_items（同批未过期花快照）不影响扣花计数', async () => {
     reset();
     useReplyFor = () => ({
         used: true,
