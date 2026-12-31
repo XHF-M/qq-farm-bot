@@ -93,3 +93,4 @@ __pycache__/
 
 # 临时草稿目录
 .tmp/
+/tools/capture-20261231b/frames.jsonl

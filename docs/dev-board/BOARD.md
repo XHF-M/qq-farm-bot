@@ -10,11 +10,21 @@
 
 【挂载派单 2026-12-30 21:22】纯函数层已交付 e55835cb（core/src/services/restaurant/auto-social.ts + core/tests/restaurant-study-profile.test.js 10 条，1048/1048/0）。挂载点三处（含档案写入与 save）在 core/src/services/restaurant/index.ts 的 autoDispatchRestaurantStudy，属玩法后端车道，由玩法后端挂。首席裁定：菜系剪枝的 readRecipeProgress() 允许每轮多一次 RPC，但只在偷师调度轮（不是每次巡查）且同轮复用结果，不许重复读。
 
-【2026-12-31 10:12 更新】玩法后端三处挂载已落地（5f53eeff），不再 blocked；等用户真机验证后标 done。 |
+【2026-12-31 10:12 更新】玩法后端三处挂载已落地（5f53eeff），不再 blocked；等用户真机验证后标 done。
+
+【2026-12-31 10:20 真机数据校验】用户 10:17 报真机有偷师操作，第二批抓包 capture-20261231b 里 dispatch 41–47 的 state/end_reason/pending_proficiency/recall_ready_at 语义与 index.ts:2069-2120 的判定一致（2=学满、3=已召回；predicted 与 gained 对齐）。缺口：抓包里没有 DispatchStudy 请求帧，dispatch 47（10:06:53）应是在手机端点的一次，PC 客户端只抓到 GetStudyDispatches 轮询。 |
 
 ## 待办
 
-_空_
+| ID | 任务 | 负责人 | 依赖 | 备注 |
+| --- | --- | --- | --- | --- |
+| F-69 | 归档 2026-12-31 10:16 第二批抓包：偷师 dispatch 记录语义 + RecallStudy 回包（缺 DispatchStudy 请求） | 通信协议 | F-64 | 用户 10:17 报「真机里有偷师操作」。已解 C:/Users/Administrator/AppData/Roaming/Reqable/capture → tools/capture-20261231b（21 websocket / 2386 帧）。
+结论：**全库四批抓包里没有任何 DispatchStudy / GetStudyCandidates / PayStudyTuition 请求**，只有 GetStudyDispatches / GetHostLearners / RecallStudy；dispatch 47 的 start_at=10:06:53 落在抓包时间窗内却没有请求帧，说明发起偷师是在没被抓的那个客户端（手机）点的。
+可归档的实证：
+- state：1=进行中、3=已结算；dispatch 47(state1) learned_sec 560/plan 720、expected_proficiency 2 / pending_proficiency 1、recall_ready_at=start+30s、protection_end_at=start+600s（10 分钟保护期）、host_type 1。
+- end_reason：2=学满（learned==plan、gained==expected）、3=已召回（dispatch 45 learned 1384/1800 gained 3<5），与 web/src/components/restaurant/RestaurantPanel.vue:623-635 的文案映射一致。
+- RecallStudy：REQ {dispatch_id:"37"} → RESP {end_reason:2, learned_sec:"1440", gain_result:{gained_proficiency:"4", total_proficiency:"4", proficiency_full:true}}。
+交付：tools/capture-20261231b/README.md（打码，frames.jsonl 已 .gitignore）+ docs 补一节，并明确「DispatchStudy 请求样本仍缺、需要在被抓的客户端上点一次」。 |
 
 ## 阻塞
 
