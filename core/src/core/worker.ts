@@ -968,11 +968,10 @@ function runRestaurantTickBody(): Promise<void> {
         const restaurant = require('../services/restaurant');
         restaurantAutomation = createRestaurantAutomation({
             getSnapshot: (options?: any) => restaurant.getRestaurantAutomationSnapshot(options),
-            placeOrders: restaurant.placeRestaurantOrders,
             processOrders: restaurant.processRestaurantOrders,
             restockAll: () => restaurant.restockRestaurantDish(undefined, true),
             cleanTrash: restaurant.cleanRestaurantTrash,
-            claimWage: () => restaurant.claimRestaurantWage(undefined),
+            claimWage: () => require('../services/restaurant/auto-staff').autoClaimWage(),
             claimOffline: restaurant.claimRestaurantOffline,
             // 每日分享（share_id=204）走全局 ShareService，不切场景；状态读的是登录/上报回包
             // 缓存下来的 share_infos，不发 RPC。
@@ -1010,6 +1009,8 @@ function runRestaurantTickBody(): Promise<void> {
                         cfgId: plan.source === 1 ? plan.cfgId : undefined,
                         targetId: plan.source === 2 ? plan.targetId : undefined,
                     }),
+                    // 自动调岗：按灶台配比把在岗员工调到合适岗位（与手动「按灶台配比调整」同一动作）。
+                    rebalance: (roles: number[]) => restaurant.operateRestaurantAction('rebalanceStaffJobs', { roles }),
                     log,
                 }, {
                     roles: restaurantHireRoles(automation.restaurant_hire_roles),
@@ -1018,6 +1019,8 @@ function runRestaurantTickBody(): Promise<void> {
                     allowFriend: automation.restaurant_hire_friend === true,
                     // 自己不能雇自己（服务端也拒），顺手挡在候选筛选之前。
                     blockedGids: [String((getUserState() || {}).gid || '0')],
+                    // 灶台配比/自动调岗用本轮巡查快照里已经读到的布局，不额外发协议。
+                    layout: snapshot?.layout || [],
                 });
             },
             log,
@@ -1026,7 +1029,6 @@ function runRestaurantTickBody(): Promise<void> {
     return restaurantAutomation.run({
         dailyShare: automation.restaurant_auto_daily_share === true,
         claimOffline: automation.restaurant_auto_claim_offline === true,
-        seatCustomers: automation.restaurant_auto_seat_customers === true,
         processOrders: automation.restaurant_auto_process_orders === true,
         restock: automation.restaurant_auto_restock === true,
         cleanTrash: automation.restaurant_auto_clean_trash === true,

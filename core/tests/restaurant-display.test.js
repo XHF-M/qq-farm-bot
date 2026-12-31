@@ -317,3 +317,86 @@ test('偷学：可召回 / 待交学费 / 可曝光 三个计数按记录实际�
     assert.equal(study.learners[0].learnerName, '好友A');
     assert.equal(study.learners[0].payableTuition.count, '120');
 });
+
+// ---- 2026-12-31：离线结算 / 营业预测按 proto 真实字段解（旧 DTO 读的是不存在的字段） ----
+
+test('离线结算与营业预测：按 proto 字段解，不再出现 claimed / durationMs / forecast_coin 假值', async () => {
+    const types = await buildTypes();
+    const { createRestaurantService } = require('../dist/services/restaurant');
+    const service = createRestaurantService(createDeps(types, async (_service, method) => {
+        if (method === 'GetRestaurant') {
+            return {
+                body: encode(types, 'RestaurantGetRestaurantReply', {
+                    restaurant: {
+                        status: 2,
+                        profile: { name: '测试餐厅', level: 12, exp: 0 },
+                        offline_settlement: {
+                            offline_seconds: 600,
+                            started_at_ms: 1798430000000,
+                            main_sold_count: 12,
+                            side_sold_count: 9,
+                            coin: 3456,
+                            exp: 78,
+                        },
+                        business_forecast: {
+                            sell_out_at_ms: 1798434400000,
+                            coin_per_hour: 12000,
+                            exp_per_hour: 300,
+                            orders_per_hour: 240,
+                        },
+                    },
+                }),
+            };
+        }
+        return { body: encode(types, 'RestaurantRecipeProgressOverview', {}) };
+    }));
+
+    const dto = await service.getRestaurantActivity();
+    assert.deepEqual(dto.offlineSettlement, {
+        offlineSeconds: 600,
+        startedAtMs: '1798430000000',
+        mainSoldCount: 12,
+        sideSoldCount: 9,
+        coin: '3456',
+        exp: '78',
+    });
+    assert.equal(dto.offlineSettlement.claimed, undefined, 'proto 没有 claimed，不能再编一个');
+    assert.equal(dto.offlineSettlement.durationMs, undefined);
+    assert.deepEqual(dto.forecast, {
+        sellOutAtMs: '1798434400000',
+        coinPerHour: '12000',
+        expPerHour: '300',
+        ordersPerHour: '240',
+    });
+    assert.equal(dto.forecast.forecastCoin, undefined);
+});
+
+test('自动化快照：离线结算有内容才算 hasOfflineSettlement，全 0 空壳不算', async () => {
+    const types = await buildTypes();
+    const { createRestaurantService } = require('../dist/services/restaurant');
+    let settlement = {
+        offline_seconds: 300,
+        started_at_ms: 1798430000000,
+        main_sold_count: 3,
+        side_sold_count: 2,
+        coin: 500,
+        exp: 10,
+    };
+    const service = createRestaurantService(createDeps(types, async (_service, method) => {
+        if (method === 'GetRestaurant') {
+            return {
+                body: encode(types, 'RestaurantGetRestaurantReply', {
+                    restaurant: { status: 2, profile: { name: '测试餐厅', level: 12, exp: 0 }, offline_settlement: settlement },
+                }),
+            };
+        }
+        return { body: encode(types, 'RestaurantRecipeProgressOverview', {}) };
+    }));
+
+    const withValue = await service.getRestaurantAutomationSnapshot();
+    assert.equal(withValue.hasOfflineSettlement, true);
+
+    settlement = { offline_seconds: 0, started_at_ms: 0, main_sold_count: 0, side_sold_count: 0, coin: 0, exp: 0 };
+    const emptyShell = await service.getRestaurantAutomationSnapshot();
+    assert.equal(emptyShell.hasOfflineSettlement, false);
+});

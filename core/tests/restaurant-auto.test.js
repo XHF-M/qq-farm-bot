@@ -350,3 +350,45 @@ test('餐厅自动化：自动上架开关参与开关判定与配置变更检�
     assert.equal(isRestaurantAutomationEnabled({ restaurant_auto_list_dish: true }), true);
     assert.equal(restaurantAutoConfigChanged({}, { restaurant_auto_list_dish: true }), true);
 });
+
+test('餐厅自动化：本轮汇总日志标明失败步骤（含错误码），并带 failedStepsDetail', async () => {
+    const { automation, logs } = makeHarness(
+        { created: true, readyOrderCount: 1, trashCount: 1, staffCount: 1 },
+        { fail: ['processOrders', 'cleanTrash'] },
+    );
+    await automation.run({ processOrders: true, cleanTrash: true, claimWage: true });
+    const summary = logs.find(row => /餐厅自动化本轮结束/.test(row.message));
+    assert.ok(summary, '应有本轮汇总日志');
+    assert.match(summary.message, /失败 2 项/);
+    assert.match(summary.message, /结算订单/);
+    assert.match(summary.message, /清垃圾/);
+    assert.equal(summary.meta.result, 'fail');
+    assert.ok(Array.isArray(summary.meta.failedStepsDetail));
+    assert.equal(summary.meta.failedStepsDetail.length, 2);
+});
+
+test('餐厅自动化：领工资返回 changed=false 时记跳过、不计失败也不占限速位', async () => {
+    const calls = [];
+    const logs = [];
+    const sleeps = [];
+    const automation = createRestaurantAutomation({
+        getSnapshot: async () => ({ created: true, staffCount: 1, unclaimedWage: '300' }),
+        processOrders: async () => ({}),
+        restockAll: async () => ({}),
+        cleanTrash: async () => ({}),
+        claimWage: async () => {
+            calls.push('claimWage');
+            return { changed: false, detail: '当前兼职记录暂无可领工资，已跳过或进入冷却' };
+        },
+        claimOffline: async () => ({}),
+        log: (module, message, meta) => logs.push({ module, message, meta }),
+        sleep: async (ms) => { sleeps.push(ms); },
+    });
+    const result = await automation.run({ claimWage: true });
+    assert.deepEqual(calls, ['claimWage']);
+    assert.deepEqual(sleeps, []);
+    assert.equal(result.claims, 0);
+    assert.equal(result.failed, 0);
+    assert.ok(logs.some(row => row.meta?.result === 'skip' && row.meta?.action === '领工资'));
+    assert.ok(!logs.some(row => row.meta?.result === 'fail'));
+});

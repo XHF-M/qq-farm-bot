@@ -16,13 +16,12 @@ const {
   confirmRestockAll,
   dishSlots,
   durText,
+  hasOfflineSettlement,
   initialOf,
   isOnline,
-  isOrderReady,
   lastRefreshText,
   loading,
   openReplaceDish,
-  orderCountdown,
   overview: overviewSource,
   patrolCountdown,
   pendingAction,
@@ -45,7 +44,6 @@ const {
   slotRemaining,
   slotSellText,
   slotState,
-  sortedOrders,
   submitReplaceDish,
   todoCount,
   markAssetBroken,
@@ -91,7 +89,7 @@ const overview = computed(() => overviewSource.value!)
       <div class="rest-todo-group__label"><span class="rs-dot is-accent" />会过期</div>
       <div v-if="readyOrders.length" class="rest-todo is-hot">
         <div>
-          <strong>结算 {{ readyOrders.length }} 单到点订单</strong>
+          <strong>{{ readyOrders.length }} 单已到点未结算</strong>
           <div class="rest-todo__meta">
             <span class="rest-todo__gain">金币与经验到账，仅在结算时入账</span>
             <span>不结算，收益会一直挂在订单上</span>
@@ -113,14 +111,14 @@ const overview = computed(() => overviewSource.value!)
 
     <div class="rest-todo-group">
       <div class="rest-todo-group__label"><span class="rs-dot" />可立即变现</div>
-      <div v-if="overview.offlineSettlement && !overview.offlineSettlement.claimed" class="rest-todo is-hot">
+      <div v-if="hasOfflineSettlement && overview.offlineSettlement" class="rest-todo is-hot">
         <div>
           <strong>领离线收益</strong>
           <div class="rest-todo__meta">
-            <span class="rest-todo__gain">+{{ overview.offlineSettlement.coin }} 金币</span>
+            <span class="rest-todo__gain">+{{ overview.offlineSettlement.coin }} 金币 · +{{ overview.offlineSettlement.exp }} 经验</span>
             <span>
-              {{ overview.offlineSettlement.customerCount || 0 }} 位顾客
-              <template v-if="overview.offlineSettlement.durationMs"> · 离线 {{ durText(Number(overview.offlineSettlement.durationMs)) }}</template>
+              主餐 {{ overview.offlineSettlement.mainSoldCount || 0 }} 份 / 配餐 {{ overview.offlineSettlement.sideSoldCount || 0 }} 份
+              <template v-if="overview.offlineSettlement.offlineSeconds"> · 离线 {{ durText(Number(overview.offlineSettlement.offlineSeconds) * 1000) }}</template>
             </span>
           </div>
         </div>
@@ -173,7 +171,7 @@ const overview = computed(() => overviewSource.value!)
           </button>
         </div>
       </div>
-      <p v-if="!(overview.offlineSettlement && !overview.offlineSettlement.claimed) && !(overview.social?.trashes?.length) && claimableWage <= 0" class="rest-empty">
+      <p v-if="!hasOfflineSettlement && !(overview.social?.trashes?.length) && claimableWage <= 0" class="rest-empty">
         没有可立即变现的收益<template v-if="(overview.staffs?.length || 0) > 0">（{{ overview.staffs.length }} 位雇员在岗，暂无待领工资）</template>
       </p>
     </div>
@@ -295,57 +293,6 @@ const overview = computed(() => overviewSource.value!)
     </div>
     <p v-else class="rest-empty">
       还没有上架任何菜品
-    </p>
-  </section>
-
-  <!-- 在座与到点：表格，剩时用等宽数字 -->
-  <section class="rest-panel">
-    <div class="rest-panel__head">
-      <div>
-        <h2>在座与到点</h2>
-        <p class="rest-panel__sub">到点的订单排最前；结算在待办里一次入账</p>
-      </div>
-      <span v-if="readyOrders.length" class="rs-pill is-accent">{{ readyOrders.length }} 单可结算</span>
-      <span v-else class="rs-pill is-line">{{ overview.openOrders?.length || 0 }} 在座</span>
-      <button
-        type="button"
-        class="btn btn--sm btn--primary"
-        :disabled="busy"
-        @click="runAction('/api/restaurant/orders/place', {}, '已招待顾客')"
-      >
-        {{ pendingAction === '/api/restaurant/orders/place' ? '招待中…' : '招待顾客' }}
-      </button>
-    </div>
-    <div v-if="sortedOrders.length" class="rest-table-wrap">
-      <table class="rest-table">
-        <thead>
-          <tr>
-            <th>桌号</th>
-            <th>主餐</th>
-            <th>配餐</th>
-            <th class="is-num">倒计时</th>
-            <th>状态</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="order in sortedOrders" :key="`biz-order-${order.orderId}`">
-            <td>{{ order.placeId ? `${order.placeId} 号桌` : `订单 ${order.orderId}` }}</td>
-            <td>{{ order.mainDishName || '—' }}</td>
-            <td>{{ order.sideDishName && order.sideDishId !== '0' ? order.sideDishName : '—' }}</td>
-            <td class="is-num" :class="{ 'is-hot': isOrderReady(order) }">
-              {{ isOrderReady(order) ? '00:00' : orderCountdown(order) }}
-            </td>
-            <td>
-              <span class="rs-pill" :class="isOrderReady(order) ? 'is-accent' : ''">
-                {{ isOrderReady(order) ? '到点' : '用餐中' }}
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p v-else class="rest-empty">
-      当前没有在座订单
     </p>
   </section>
 

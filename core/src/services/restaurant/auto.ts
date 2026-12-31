@@ -5,11 +5,14 @@ export {};
  *
  * 一轮做五件事，彼此独立、失败不重试；每个动作执行前先用快照判断「有没有必要」，
  * 没必要就记一条跳过日志（同一天同一动作只记一次），不发无意义的 RPC：
- *   1. 领离线收益（OfflineSettlement 靠 ProcessOrders 入账，所以它是结算的副产物）
+ *   1. 领离线收益（没有独立领取 RPC，靠 ProcessOrders 带 timestamp 触发入账）
  *   2. 结算到点订单（ProcessOrders 是唯一真正落金币/经验的入口）
  *   3. 全部补货（RestockDish all=true）—— 所有已上架槽位都满仓就跳过
  *   4. 清垃圾（CleanTrash，拿奖励）
  *   5. 领工资（ClaimWage，employment_ids 空表示领全部可领）—— 没有可领工资就跳过
+ *
+ * 注意：不再模拟顾客落座（「招待顾客」/ auto seat 已下线）。餐厅收益走离线结算：
+ * 服务端按营业预测在离线期间自动卖菜，回归时在 GetRestaurant.offline_settlement 给出结算。
  *
  * 巡查间隔是随机区间：每轮结束在 [restaurant_check_minutes, restaurant_check_max_minutes]
  * 内随机取下一次间隔（分钟），由 worker.ts 的定时器重排实现，见 config/restaurant-automation.ts。
@@ -26,7 +29,6 @@ const { isGatewayYieldError } = require('../../utils/low-priority-gate');
 const RESTAURANT_AUTOMATION_KEYS = [
     'restaurant_auto_daily_share',
     'restaurant_auto_claim_offline',
-    'restaurant_auto_seat_customers',
     'restaurant_auto_process_orders',
     'restaurant_auto_restock',
     'restaurant_auto_clean_trash',
@@ -61,7 +63,7 @@ const RESTAURANT_CLAIM_FLAG_KEYS = [
  */
 const RESTAURANT_SNAPSHOT_FLAG_KEYS = [
     'claimOffline', 'processOrders', 'cleanTrash', 'claimWage',
-    'seatCustomers', 'restock', 'giftDecor', 'hire', 'research', 'listDish',
+    'restock', 'giftDecor', 'hire', 'research', 'listDish',
     'studyRecall', 'studyTuition', 'studyExpose', 'studyDispatch', 'studyFast',
 ] as const;
 
@@ -101,7 +103,6 @@ const RESTAURANT_STUDY_FLAG_KEYS = ['studyRecall', 'studyTuition', 'studyExpose'
 
 function createRestaurantAutomation(deps: {
     getSnapshot: (options?: { study?: boolean, research?: boolean }) => Promise<any>;
-    placeOrders: (payload?: any) => Promise<any>;
     processOrders: () => Promise<any>;
     restockAll: () => Promise<any>;
     cleanTrash: () => Promise<any>;
@@ -144,7 +145,7 @@ function createRestaurantAutomation(deps: {
     sleep?: (ms: number) => Promise<void>;
 }) {
     const {
-        getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, placeOrders, processOrders,
+        getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, processOrders,
         researchDish, listDish, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
         dailyShareState, claimDailyShare, giftDecor, scheduleStudyWake, autoHire, claimTasks,
     } = deps;
@@ -155,7 +156,22 @@ function createRestaurantAutomation(deps: {
     /** 本轮领取条目数与业务失败数（让路不计失败），see RunSummary。 */
     let claims = 0;
     let failed = 0;
+    /** 本轮汇总计数与失败步骤摘要（汇总日志标明失败步骤，上游 3cddaded）。 */
+    let completedSteps = 0;
+    let skippedSteps = 0;
+    let failedDetails: string[] = [];
     const summary = (): RunSummary => ({ claims, failed });
+
+    function failedStepBrief(label: string, cause: any): string {
+        const text = String(cause?.message || cause || '').replace(/\s+/g, ' ').trim();
+        const numericCode = Number(cause?.code);
+        const code = Number.isSafeInteger(numericCode) && numericCode > 0
+            ? String(numericCode)
+            : text.match(/\bcode=(\d+)\b/)?.[1];
+        if (code) return `${label} code=${code}`;
+        if (!text) return label;
+        return `${label}：${text.length > 24 ? `${text.slice(0, 24)}…` : text}`;
+    }
 
     function todayKey(): string {
         // 用本地日期：toISOString() 是 UTC，「一天只记一次」会在北京时间 08:00 提前翻页。
@@ -165,6 +181,7 @@ function createRestaurantAutomation(deps: {
     }
 
     function skip(action: string, text: string): void {
+        skippedSteps += 1;
         const key = `${todayKey()}:${action}`;
         if (skipLoggedOn.get(action) === key) return;
         skipLoggedOn.set(action, key);
@@ -174,6 +191,7 @@ function createRestaurantAutomation(deps: {
     }
 
     function done(action: string, text: string, meta: any = {}): void {
+        completedSteps += 1;
         log('餐厅', `餐厅自动 ${action} ${text}`, {
             module: 'restaurant', event: '餐厅自动', result: 'ok', action, ...meta,
         });
@@ -197,6 +215,7 @@ function createRestaurantAutomation(deps: {
                 return false;
             }
             failed += 1;
+            failedDetails.push(failedStepBrief(action, error));
             log('餐厅', `餐厅自动 ${action} 失败：${error?.message || error}`, {
                 module: 'restaurant', event: '餐厅自动', result: 'fail', action,
             });
@@ -231,6 +250,9 @@ function createRestaurantAutomation(deps: {
         if (researchEnabled) snapshotOptions.research = true;
         claims = 0;
         failed = 0;
+        completedSteps = 0;
+        skippedSteps = 0;
+        failedDetails = [];
         running = true;
         try {
             let snapshot: any = null;
@@ -324,24 +346,7 @@ function createRestaurantAutomation(deps: {
                 await sleep(RESTAURANT_STEP_SPACER_MS);
             }
 
-            // 模拟顾客落座：服务端只在收到 ProcessOrders.orders 后才往 open_orders 挂单，
-            // 不落座的话「在座与到点」永远是 0，结算也无单可结。
-            if (flags.seatCustomers && placeOrders) {
-                const freePlaces = Number(snapshot.freePlaceCount);
-                const openCount = Number(snapshot.openOrderCount);
-                const limit = Number(snapshot.customerLimit);
-                const room = Number.isFinite(limit) && limit > 0 ? limit - openCount : freePlaces;
-                if (freePlaces > 0 && room > 0) {
-                    let result: any = null;
-                    if (await step('招待顾客', async () => { result = await placeOrders(); })) {
-                        done('招待顾客', `${result?.placed || 0} 桌${result?.rejected?.length ? `（拒绝 ${result.rejected.length}）` : ''}`);
-                        await sleep(RESTAURANT_STEP_SPACER_MS);
-                    }
-                } else {
-                    skip('招待顾客', '没有空闲桌椅或已达在场顾客上限');
-                }
-            }
-
+            // 顾客模拟已下线（方案 A：只靠离线结算，不再上报 PlaceOrder 落座）。
             if (flags.processOrders && !ordersHandled) {
                 if (Number(snapshot.readyOrderCount) > 0) {
                     if (await step('结算订单', processOrders)) done('结算订单', `${snapshot.readyOrderCount} 单`);
@@ -407,10 +412,17 @@ function createRestaurantAutomation(deps: {
                     const unclaimed = snapshot.unclaimedWage;
                     const hasWage = unclaimed === undefined || unclaimed === null || Number(unclaimed) > 0;
                     if (hasWage) {
-                        if (await step('领工资', claimWage)) done('领工资', '完成');
-                        claims += 1;
-                        // 领工资也是真 RPC，要占一格限速位；否则紧接的研发/加速会贴着它连发。
-                        await sleep(RESTAURANT_STEP_SPACER_MS);
+                        let wageResult: any = null;
+                        if (await step('领工资', async () => { wageResult = await claimWage(); })) {
+                            if (wageResult?.changed === false) {
+                                skip('领工资', wageResult?.detail || '没有可领工资');
+                            } else {
+                                done('领工资', wageResult?.detail || '完成');
+                                claims += 1;
+                                // 领工资也是真 RPC，要占一格限速位；否则紧接的研发/加速会贴着它连发。
+                                await sleep(RESTAURANT_STEP_SPACER_MS);
+                            }
+                        }
                     } else {
                         skip('领工资', '没有可领工资');
                     }
@@ -572,6 +584,12 @@ function createRestaurantAutomation(deps: {
                     }
                 }
             }
+            const failSuffix = failedDetails.length ? `（${failedDetails.join('、')}）` : '';
+            log('餐厅', `餐厅自动化本轮结束：执行 ${completedSteps} 项，跳过 ${skippedSteps} 项，失败 ${failed} 项${failSuffix}`, {
+                module: 'restaurant', event: '餐厅自动', result: failed ? 'fail' : 'ok',
+                completed: completedSteps, skipped: skippedSteps, failed,
+                ...(failedDetails.length ? { failedStepsDetail: failedDetails } : {}),
+            });
             return summary();
         } finally {
             running = false;

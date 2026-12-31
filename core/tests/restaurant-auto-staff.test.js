@@ -8,6 +8,12 @@ const {
     evaluateStaffBuffsForRole,
     selectBestHirePlan,
     autoHireStaff,
+    countStoves,
+    computeRoleTargets,
+    computeRebalanceTargets,
+    planRoleRebalance,
+    autoClaimWage,
+    isNoClaimableWageError,
     STAFF_HIRE_HOURS_OPTIONS,
     HIRE_MAX_ROUNDS_PER_TICK,
 } = require('../dist/services/restaurant/auto-staff');
@@ -325,4 +331,264 @@ test('自动雇佣主循环：单轮最多雇 HIRE_MAX_ROUNDS_PER_TICK 个，不
     }, { roles: [1], hours: 12, coinLimit: 0, allowFriend: false });
     assert.equal(result.hired.length, HIRE_MAX_ROUNDS_PER_TICK);
     assert.equal(hired.length, 3);
+});
+
+// ===== 灶台配比（依据上游 f7bb69b6）与调岗（718bdba7） =====
+
+const LAYOUT_STOVES = (count) => Array.from({ length: count }, (_, i) => ({ instanceId: String(i + 1), itemId: '18020001' }));
+
+test('灶台统计：按 itemId 前缀 18020001 计数，未读布局返回 null', () => {
+    assert.equal(countStoves(undefined), null);
+    assert.equal(countStoves([]), null);
+    assert.equal(countStoves({ placements: [{ furnitureTypeCode: 2 }, { furnitureTypeCode: 1 }] }), 1);
+    assert.equal(countStoves({ placements: [{ furnitureType: '灶台' }, { itemId: 18010001 }] }), 1);
+    assert.equal(countStoves(LAYOUT_STOVES(3)), 3);
+});
+
+test('岗位目标：厨师=灶台数（预留保安 1 人），其余服务员；容量不足时不超总人数', () => {
+    const base = {
+        capacity: 5,
+        quotas: [{ job: 1, count: 0, max: 0 }, { job: 2, count: 0, max: 0 }, { job: 3, count: 0, max: 1 }],
+        layout: LAYOUT_STOVES(2),
+    };
+    assert.deepEqual(computeRoleTargets(base, [1, 2, 3]), { 1: 2, 2: 2, 3: 1, stoveCount: 2 });
+    // 容量 2：保安 1 人先预留，只剩 1 个厨师位
+    assert.deepEqual(computeRoleTargets({ ...base, capacity: 2 }, [1, 2, 3]), { 1: 1, 2: 0, 3: 1, stoveCount: 2 });
+    // 只勾厨师：不预留保安/服务员
+    assert.deepEqual(computeRoleTargets({ ...base, capacity: 4 }, [1]), { 1: 2, 2: 0, 3: 0, stoveCount: 2 });
+    // 没布局：退回旧行为（null）
+    assert.equal(computeRoleTargets({ ...base, layout: [] }, [1, 2, 3]), null);
+});
+
+test('自动雇佣封顶：灶台 2 个时已有 2 名厨师就不再雇第 3 个；没布局时照旧', () => {
+    const base = planInput({
+        capacity: 4,
+        staffs: [{ job: 1, cfgId: '1', source: 1 }, { job: 1, cfgId: '2', source: 1 }],
+        quotas: [{ job: 1, count: 2, max: 0 }],
+        candidates: [NPC_SEAT(31), NPC_SEAT(32)],
+        roles: [1],
+        layout: LAYOUT_STOVES(2),
+    });
+    assert.equal(selectBestHirePlan(base), null, '厨师已达灶台数，不应再雇');
+    const withoutLayout = selectBestHirePlan({ ...base, layout: undefined });
+    assert.ok(withoutLayout, '没有布局信息时保持旧的「有空位就雇」');
+});
+
+test('自动雇佣封顶：灶台 2 个、只有 1 个厨师时还能再雇 1 个，雇满后停', () => {
+    const input = planInput({
+        capacity: 4,
+        staffs: [{ job: 1, cfgId: '1', source: 1 }],
+        quotas: [{ job: 1, count: 1, max: 0 }],
+        candidates: [NPC_SEAT(31), NPC_SEAT(32)],
+        roles: [1],
+        layout: LAYOUT_STOVES(2),
+    });
+    const plan = selectBestHirePlan(input);
+    assert.ok(plan);
+    assert.equal(plan.role, 1);
+    const after = selectBestHirePlan({
+        ...input,
+        staffs: [...input.staffs, { job: 1, cfgId: String(plan.cfgId), source: 1 }],
+        quotas: [{ job: 1, count: 2, max: 0 }],
+    });
+    assert.equal(after, null);
+});
+
+test('调岗目标：按完整容量算最终配比，未勾选岗位保留现有员工', () => {
+    const state = {
+        capacity: 4,
+        quotas: [{ job: 1, count: 0, max: 0 }, { job: 2, count: 0, max: 0 }, { job: 3, count: 0, max: 1 }],
+        layout: LAYOUT_STOVES(2),
+        staffs: [{ job: 2 }, { job: 2 }, { job: 3 }],
+    };
+    // 全选：remaining=4，保安 1，厨师 2，服务员 1
+    assert.deepEqual(computeRebalanceTargets(state, [1, 2, 3]), { 1: 2, 2: 1, 3: 1, stoveCount: 2 });
+    // 只选厨师/服务员：保安固定 1 人，remaining=3，厨师 2，服务员 1
+    assert.deepEqual(computeRebalanceTargets(state, [1, 2]), { 1: 2, 2: 1, 3: 0, stoveCount: 2 });
+});
+
+test('调岗计划：多出的服务员调到缺口的厨师/保安；不可调岗的员工不动', () => {
+    const state = {
+        capacity: 3,
+        quotas: [{ job: 1, count: 1, max: 0 }, { job: 2, count: 2, max: 0 }, { job: 3, count: 0, max: 1 }],
+        layout: LAYOUT_STOVES(2),
+        staffs: [
+            { employmentId: '11', job: 2, canChangeJob: true, name: '小甲', buffs: [] },
+            { employmentId: '12', job: 2, canChangeJob: true, name: '小乙', buffs: [] },
+            { employmentId: '13', job: 1, canChangeJob: true, name: '小丙', buffs: [] },
+        ],
+    };
+    const plans = planRoleRebalance(state, [1, 2, 3]);
+    assert.equal(plans.length, 2);
+    assert.deepEqual(plans.map(p => p.to).sort(), [1, 3]);
+    assert.ok(plans.every(p => p.from === 2));
+
+    const locked = planRoleRebalance({
+        ...state,
+        staffs: state.staffs.map((s, i) => (i === 0 ? { ...s, canChangeJob: false } : s)),
+    }, [1, 2, 3]);
+    assert.ok(locked.every(p => p.employmentId !== '11'), '不可调岗的员工不能被列入计划');
+});
+
+test('自动雇佣主循环：雇人前先自动调岗一次，调岗后重读在岗状态再雇', async () => {
+    let employCalls = 0;
+    const rebalanceCalls = [];
+    const result = await autoHireStaff({
+        readEmployState: async () => {
+            employCalls += 1;
+            if (employCalls === 1) {
+                return {
+                    staffs: [
+                        { employmentId: '11', job: 2, canChangeJob: true, name: '小甲', buffs: [] },
+                        { employmentId: '12', job: 2, canChangeJob: true, name: '小乙', buffs: [] },
+                        { employmentId: '13', job: 1, canChangeJob: true, name: '小丙', buffs: [] },
+                    ],
+                    capacity: 3,
+                    quotas: [{ job: 1, count: 1, max: 0 }, { job: 2, count: 2, max: 0 }, { job: 3, count: 0, max: 1 }],
+                };
+            }
+            // 调岗后满员（2 厨师 1 保安）
+            return {
+                staffs: [
+                    { employmentId: '13', job: 1, canChangeJob: true, name: '小丙', buffs: [] },
+                    { employmentId: '11', job: 1, canChangeJob: true, name: '小甲', buffs: [] },
+                    { employmentId: '12', job: 3, canChangeJob: true, name: '小乙', buffs: [] },
+                ],
+                capacity: 3,
+                quotas: [{ job: 1, count: 2, max: 0 }, { job: 2, count: 0, max: 0 }, { job: 3, count: 1, max: 1 }],
+            };
+        },
+        readCandidates: async () => [],
+        availableCoins: async () => 1000,
+        hire: async () => ({}),
+        rebalance: async (roles) => {
+            rebalanceCalls.push(roles);
+            return { completed: 2, notice: '已调整 2 名员工岗位' };
+        },
+        log: () => {},
+        sleep: async () => {},
+    }, {
+        roles: [1, 2, 3], hours: 12, coinLimit: 0, allowFriend: false, layout: LAYOUT_STOVES(2),
+    });
+    assert.deepEqual(rebalanceCalls, [[1, 2, 3]]);
+    assert.equal(result.changed, true);
+    assert.match(result.detail, /已调整 2 名员工岗位/);
+    assert.equal(result.hired.length, 0);
+    assert.ok(employCalls >= 2, '调岗成功后应重读在岗状态');
+});
+
+// ==================== 自动领兼职工资退避（上游 3cddaded） ====================
+
+function wageHarness(options = {}) {
+    const logs = [];
+    const claimCalls = [];
+    const store = {};
+    let now = 1_800_000_000_000;
+    const history = () => ({ data: store, save: () => {} });
+    const deps = {
+        readRecords: async () => options.state || {
+            records: [{
+                employmentId: '11', job: 2, endMs: now - 10 * 60_000, endAt: String((now - 10 * 60_000) / 1000),
+                reason: 1, claimedAt: 0, claimableRewards: [{ itemId: '1034', amount: '300', name: '美食金币', count: '300' }],
+            }],
+            pendingRewards: [{ itemId: '1034', amount: '300' }],
+        },
+        claimWage: async (ids) => {
+            claimCalls.push(ids);
+            if (options.claim) return options.claim(ids);
+            return { claimed: [{ employmentId: ids[0], wage: '300', rewards: [{ name: '美食金币', id: '1034', count: '300' }] }], totalWage: '300' };
+        },
+        log: (module, message, meta) => logs.push({ module, message, meta }),
+        nowMs: () => now,
+        history,
+    };
+    return {
+        deps, logs, claimCalls, store,
+        advance: ms => { now += ms; },
+        now: () => now,
+    };
+}
+
+test('自动领工资：逐条领可领记录，成功后记一周并清冷却', async () => {
+    const h = wageHarness();
+    const result = await autoClaimWage(h.deps);
+    assert.equal(result.changed, true);
+    assert.match(result.detail, /美食金币/);
+    assert.deepEqual(h.claimCalls, [['11']]);
+    assert.ok(h.store['wage:11'] > h.now());
+    assert.equal(h.store['wage_cool:11'], undefined);
+});
+
+test('自动领工资：没有待结算奖励时跳过，不发 ClaimWage', async () => {
+    const h = wageHarness({
+        state: { records: [{ employmentId: '11', endMs: 1_700_000_000_000, claimedAt: 0, claimableRewards: [] }], pendingRewards: [] },
+    });
+    const result = await autoClaimWage(h.deps);
+    assert.equal(result.changed, false);
+    assert.match(result.detail, /暂无待领取/);
+    assert.equal(h.claimCalls.length, 0);
+});
+
+test('自动领工资：首次 1054321 冷却 30 分钟，冷却期内不再打 RPC', async () => {
+    const h = wageHarness({
+        claim: () => { throw Object.assign(new Error('无待领工资'), { code: 1054321 }); },
+    });
+    const first = await autoClaimWage(h.deps);
+    assert.equal(first.changed, false);
+    assert.match(first.detail, /已跳过或进入冷却/);
+    assert.equal(h.claimCalls.length, 1);
+    assert.ok(h.store['wage_cool:11'] > h.now());
+    assert.ok(h.store['wage_seen:11'] > h.now());
+    assert.ok(h.logs.some(row => row.meta?.result === 'skip' && /30 分钟后复查/.test(row.message)));
+
+    h.advance(10 * 60_000);
+    const second = await autoClaimWage(h.deps);
+    assert.equal(second.changed, false);
+    assert.equal(h.claimCalls.length, 1, '冷却期内不应再次领');
+});
+
+test('自动领工资：冷却结束再次 1054321 转终态，之后不再尝试', async () => {
+    const h = wageHarness({
+        claim: () => { throw Object.assign(new Error('无待领工资'), { code: 1054321 }); },
+    });
+    await autoClaimWage(h.deps);
+    h.advance(31 * 60_000);
+    const second = await autoClaimWage(h.deps);
+    assert.equal(second.changed, false);
+    assert.equal(h.claimCalls.length, 2);
+    assert.ok(h.store['wage:11'] > h.now());
+    assert.equal(h.store['wage_cool:11'], undefined);
+    assert.equal(h.store['wage_seen:11'], undefined);
+    assert.ok(h.logs.some(row => /已跳过后续自动领取/.test(row.message)));
+
+    h.advance(60 * 60_000);
+    await autoClaimWage(h.deps);
+    assert.equal(h.claimCalls.length, 2, '终态标记后不再重复领');
+});
+
+test('自动领工资：结束超过 2 小时首次 1054321 直接转终态', async () => {
+    const old = 1_800_000_000_000 - 3 * 3600_000;
+    const h = wageHarness({
+        state: {
+            records: [{
+                employmentId: '11', job: 2, endMs: old, endAt: String(old / 1000), reason: 1, claimedAt: 0,
+                claimableRewards: [{ itemId: '1034', amount: '300' }],
+            }],
+            pendingRewards: [{ itemId: '1034', amount: '300' }],
+        },
+        claim: () => { throw Object.assign(new Error('code=1054321'), { code: '1054321' }); },
+    });
+    const result = await autoClaimWage(h.deps);
+    assert.equal(result.changed, false);
+    assert.equal(h.claimCalls.length, 1);
+    assert.ok(h.store['wage:11'] > h.now());
+    assert.equal(h.store['wage_seen:11'], undefined);
+});
+
+test('自动领工资：网关让路错误原样抛出，不当成 1054321 退避', async () => {
+    const yieldError = Object.assign(new Error('请求已让路：网关繁忙'), { name: 'GatewayBusyError' });
+    const h = wageHarness({ claim: () => { throw yieldError; } });
+    await assert.rejects(() => autoClaimWage(h.deps), err => err === yieldError);
+    assert.equal(h.store['wage_cool:11'], undefined);
+    assert.equal(isNoClaimableWageError(yieldError), false);
 });

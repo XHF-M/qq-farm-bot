@@ -252,11 +252,10 @@ function createDefaultClaimExecute(): ClaimPassDeps['execute'] {
             const { claimRestaurantTasks } = require('../task');
             instance = createRestaurantAutomation({
                 getSnapshot: (snapshotOptions?: any) => restaurant.getRestaurantAutomationSnapshot(snapshotOptions),
-                placeOrders: restaurant.placeRestaurantOrders,
                 processOrders: restaurant.processRestaurantOrders,
                 restockAll: () => restaurant.restockRestaurantDish(undefined, true),
                 cleanTrash: restaurant.cleanRestaurantTrash,
-                claimWage: () => restaurant.claimRestaurantWage(undefined),
+                claimWage: () => require('./auto-staff').autoClaimWage(),
                 claimOffline: restaurant.claimRestaurantOffline,
                 dailyShareState: () => restaurant.getDailyShareState(),
                 claimDailyShare: (force?: boolean) => restaurant.claimDailyShare(force),

@@ -84,7 +84,8 @@ function firstRunStarts(harness) {
 }
 
 const ENABLED_BASE = {
-    restaurant_auto_seat_customers: true,
+    // 招待顾客已下线（方案 A 只靠离线结算），用自动补货当「有一个餐厅开关开着」的样本
+    restaurant_auto_restock: true,
     restaurant_check_minutes: 10,
     restaurant_check_max_minutes: 20,
 };
@@ -142,14 +143,14 @@ test('餐厅开关集合变化重排定时器，全关后清空且不排首跑�
     harness.api.configure({ automation: { ...ENABLED_BASE } });
     assert.equal(firstRunStarts(harness), 1);
 
-    harness.api.configure({ automation: { ...ENABLED_BASE, restaurant_auto_restock: true } });
+    harness.api.configure({ automation: { ...ENABLED_BASE, restaurant_auto_clean_trash: true } });
     assert.equal(firstRunStarts(harness), 2, '开关集合变化要重排');
     assert.ok(harness.tasks.has('restaurant_after_save'), '开关变化仍应排 900ms 立即执行');
     assert.equal(harness.tasks.get('restaurant_after_save').ms, 900);
 
     harness.api.configure({
         automation: {
-            restaurant_auto_seat_customers: false,
+            restaurant_auto_clean_trash: false,
             restaurant_auto_restock: false,
             restaurant_check_minutes: 10,
             restaurant_check_max_minutes: 20,

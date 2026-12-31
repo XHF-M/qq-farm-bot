@@ -241,6 +241,7 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['研发完成'],
   ['餐厅候选'],
   ['餐厅自动'],
+  ['餐厅离线'],
   ['餐厅重试'],
   ['餐厅好友'],
   ['餐厅工资'],
@@ -284,6 +285,7 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['restaurant_task_claim', '领取餐厅任务'],
   ['restaurant_task_scan', '餐厅任务扫描'],
   ['restaurant_battle_pass_empty_claim', '餐厅通行证空领'],
+  ['restaurant_auto_claim_reward', '餐厅领取兼职工资'],
   ['tsdk_host_limitation', 'TSDK 宿主限制'],
   ['tsdk_task_failed', 'TSDK 任务失败'],
 ]

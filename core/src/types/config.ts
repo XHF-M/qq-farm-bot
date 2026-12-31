@@ -160,7 +160,7 @@ export interface AutomationConfig extends RanchAutomationConfig {
   snow_wish_auto_wish: boolean;
   /** 餐厅：自动领取离线收益（走 ProcessOrders 入账，默认关闭） */
   restaurant_auto_claim_offline: boolean;
-  /** 餐厅：模拟顾客落座（往服务端上报 PlaceOrder，在座订单与收入的来源，默认开） */
+  /** 餐厅：模拟顾客落座（已下线，方案 A 只靠离线结算；保留键只为兼容旧配置，worker 不再读取） */
   restaurant_auto_seat_customers: boolean;
   /** 餐厅：自动结算到点订单（唯一真正落金币/经验的入口，默认关闭） */
   restaurant_auto_process_orders: boolean;

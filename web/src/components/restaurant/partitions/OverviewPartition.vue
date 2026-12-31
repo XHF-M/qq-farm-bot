@@ -14,14 +14,13 @@ const {
   durText,
   effectCount,
   goSection,
+  hasOfflineSettlement,
   initialOf,
-  isOrderReady,
   load,
   loading,
   markAssetBroken,
   nowGain,
   openBusinessTasks,
-  orderCountdown,
   overview: overviewSource,
   patrolCountdown,
   patrolHint,
@@ -41,7 +40,6 @@ const {
   slotState,
   slotStateLabel,
   slotStats,
-  sortedOrders,
   study,
   timeText,
 } = inject(RESTAURANT_PANEL_KEY)!
@@ -99,66 +97,57 @@ const overview = computed(() => overviewSource.value!)
     <div class="rest-panel__head">
       <h2>店内动态</h2>
       <div class="rs-pills">
-        <span class="rs-pill" :class="{ 'is-accent': readyOrders.length }">在座 {{ overview.openOrders?.length || 0 }} 单</span>
+        <span v-if="overview.openOrders?.length" class="rs-pill" :class="{ 'is-accent': readyOrders.length }">在座 {{ overview.openOrders.length }} 单</span>
         <span v-if="readyOrders.length" class="rs-pill is-accent">{{ readyOrders.length }} 到点</span>
         <span v-if="effectCount" class="rs-pill is-warn">生效中 {{ effectCount }}</span>
       </div>
     </div>
     <div class="rest-dyn">
-      <!-- 在座订单：按到点时间排序，已到点的在最前 -->
+      <!-- 营业与离线 -->
       <div class="rest-dyn__col">
-        <h3 class="rest-dyn__title">在座订单</h3>
-        <div v-if="sortedOrders.length" class="rest-order-list rest-dyn__list">
-          <div
-            v-for="order in sortedOrders"
-            :key="`ov-order-${order.orderId}`"
-            class="rest-order"
-            :class="{ 'is-ready': isOrderReady(order) }"
-          >
-            <span class="rest-order__time">{{ orderCountdown(order) }}</span>
-            <div class="rest-order__main">
-              <strong>{{ order.mainDishName || `订单 ${order.orderId}` }}<template v-if="order.sideDishName && order.sideDishId !== '0'"> + {{ order.sideDishName }}</template></strong>
-              <div class="rest-order__meta">{{ isOrderReady(order) ? '已到点 · 收益未结算' : '用餐中' }}</div>
-            </div>
-          </div>
-        </div>
-        <p v-else class="rest-empty rest-dyn__empty">
-          当前没有在座订单，等顾客落座
-        </p>
-      </div>
-
-      <!-- 离线与预测 -->
-      <div class="rest-dyn__col">
-        <h3 class="rest-dyn__title">离线与预测</h3>
+        <h3 class="rest-dyn__title">营业与离线</h3>
         <dl class="rest-kv">
           <div>
-            <dt>离线结算</dt>
-            <dd :class="{ 'is-warn': !!overview.offlineSettlement && !overview.offlineSettlement.claimed }">
-              {{ overview.offlineSettlement ? (overview.offlineSettlement.claimed ? '已领' : `${overview.offlineSettlement.coin} 金币`) : '无' }}
-            </dd>
-          </div>
-          <div>
-            <dt>离线时长</dt>
-            <dd>{{ overview.offlineSettlement ? durText(Number(overview.offlineSettlement.durationMs || 0)) : '—' }}</dd>
-          </div>
-          <div v-if="overview.offlineSettlement?.customerCount">
-            <dt>离线顾客</dt>
-            <dd>{{ overview.offlineSettlement.customerCount }} 位</dd>
-          </div>
-          <div>
-            <dt>今日预测</dt>
+            <dt>营业预测</dt>
             <dd>
-              {{ overview.forecast?.forecastCoin || 0 }} 金币 / {{ overview.forecast?.forecastCustomers || 0 }} 客
+              <template v-if="overview.forecast">{{ overview.forecast.coinPerHour }} 金币/时 · {{ overview.forecast.ordersPerHour }} 单/时</template>
+              <template v-else>—</template>
             </dd>
           </div>
+          <div v-if="overview.forecast?.expPerHour">
+            <dt>经验预测</dt>
+            <dd>{{ overview.forecast.expPerHour }} 经验/时</dd>
+          </div>
+          <div v-if="overview.forecast?.sellOutAtMs">
+            <dt>预计售罄</dt>
+            <dd>{{ timeText(Number(overview.forecast.sellOutAtMs)) }}</dd>
+          </div>
+          <template v-if="hasOfflineSettlement && overview.offlineSettlement">
+            <div>
+              <dt>离线结算</dt>
+              <dd class="is-warn">{{ overview.offlineSettlement.coin }} 金币 · {{ overview.offlineSettlement.exp }} 经验</dd>
+            </div>
+            <div>
+              <dt>离线时长</dt>
+              <dd>{{ durText(Number(overview.offlineSettlement.offlineSeconds || 0) * 1000) }}</dd>
+            </div>
+            <div v-if="overview.offlineSettlement.mainSoldCount || overview.offlineSettlement.sideSoldCount">
+              <dt>离线售出</dt>
+              <dd>主餐 {{ overview.offlineSettlement.mainSoldCount || 0 }} 份 · 配餐 {{ overview.offlineSettlement.sideSoldCount || 0 }} 份</dd>
+            </div>
+          </template>
         </dl>
+        <p class="rest-hint">
+          离线期间照常营业，收益自动进餐厅金币，不用手动领
+        </p>
         <button
+          v-if="hasOfflineSettlement"
           type="button"
           class="btn rest-kv__action"
-          :disabled="busy || !overview.offlineSettlement || overview.offlineSettlement.claimed"
+          :disabled="busy"
           @click="runAction('/api/restaurant/offline/claim', {}, '离线收益已入账')"
         >
-          {{ pendingAction.endsWith('/offline/claim') ? '领取中…' : (overview.offlineSettlement?.claimed ? '离线收益已领' : '领离线收益') }}
+          {{ pendingAction.endsWith('/offline/claim') ? '领取中…' : '领离线收益' }}
         </button>
       </div>
 

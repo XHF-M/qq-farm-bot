@@ -329,3 +329,35 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
 与 `web/src/components/restaurant/RestaurantPanel.vue:623-635` 的 `studyEndReasonText` 映射一致；
 `core/src/services/restaurant/index.ts:2090-2121` 的 `isStudyDispatchFinished`（`end_reason>0` 即结束）与本批 18/36/45 一致；
 `studyTuitionDue`（`pendingProficiency>0` 且 `!canRecall`）与 47「进行中 pending=1 但 recall_ready 已过」不会误判一致。
+
+## 11. 离线收益与会话（2026-12-31 实网实测）
+
+### 11.1 结论
+
+- 餐厅营业收益**持续自动入账**：在线、离线都按同一速度往 `wallet.coin` / `profile.exp` 里加，
+  不需要点「领离线收益」，`GetRestaurant.restaurant.offline_settlement` 字段**服务端一直不下发**（两次真离线均为空）。
+- 配置门槛（`.capture/rstconfig/allconfig/RSTRestaurantCfg.json`）：
+  `OFFLINE_SETTLE_THRESHOLD_SEC=120`（离线 2 分钟触发）、`OFFLINE_SETTLE_POPUP_MIN_SEC=900`（15 分钟才弹窗），
+  实测离线 6 分钟 / 21 分钟回来字段仍为空 → 这两个值只是客户端弹窗门槛，或服务端结算结果不经该字段返回。
+- 实测数据（账号 fh_hf，2 次真离线：杀进程断 WS → 重连）：
+
+| 时间点 (UTC) | 事件 | 餐厅金币 | 经验 |
+| --- | --- | --- | --- |
+| 06:16:00 | 停进程前最后一次读 | 981,936 | — |
+| 06:16:39 | 杀进程（离线开始） | — | — |
+| 06:38:05 | 重启进程后自动重连（免扫码，缓冲区刷新 Code 成功） | — | — |
+| 06:39:23 | 重连后读 | 1,030,565（+48,629） | — |
+| 06:43:45–06:46:49 | 在线 20s 采样 ×9 | 每次 +742（≈131k/时） | 每次 +502（≈90k/时） |
+
+  离线 21.3 分钟按在线增速折算 ≈ 46.5k，与 +48.6k 吻合 → 离线期间一样在入账（含 06:16 前 39s 的在线段）。
+
+### 11.2 其它口径
+
+- `business_forecast` 真实字段：`sell_out_at_ms / coin_per_hour / exp_per_hour / orders_per_hour`；
+  实测在线增速（≈131k 金币/时）比 `coin_per_hour`（≈103k）高约 27%，口径未反解（可能不含雇员 buff / 按不同库存权重），只做展示。
+- 顾客完全由客户端驱动：`ProcessOrders{orders:[{place_id, client_order_id}]}` 才落座，`open_orders` 空就是空；
+  模拟落座（「招待顾客」）已下线，UI 只保留到点订单待办 + 一键结算。
+- `claimRestaurantOffline`（`/api/restaurant/offline/claim`）仅在服务端真的下发 `offline_settlement` 时才会发
+  `ProcessOrders`（`allowEmpty` 路径保留兼容），平时是空操作。
+- 会话：停止/启动账号会让已用过的 Code 立即失效（WS 400）；但扫描后保存的登录缓冲可被自动重登刷新 Code，
+  杀进程 ≥ 2 分钟后重启，`POST /api/accounts/1/start` 会触发自动刷新并连上，无需重新扫码。

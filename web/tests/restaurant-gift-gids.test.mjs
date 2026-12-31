@@ -2,6 +2,7 @@
 // 规则必须跟后端 core/src/config/restaurant-automation.ts 的 restaurantDecorGiftGids() 对齐：
 // 去重保序、丢 0 与非数字、最多 100 个，否则「已填 N 个」的计数会跟真正保存的数组对不上。
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   DECOR_GIFT_GIDS_MAX,
@@ -50,4 +51,23 @@ test('改动判定：只差空白/分隔符不算改动，顺序或成员变了�
   assert.equal(isDecorGiftGidsEqual('1004903392,1003918116', ['1003918116', '1004903392']), false)
   assert.equal(isDecorGiftGidsEqual('1003918116', ['1003918116', '1004903392']), false)
   assert.equal(isDecorGiftGidsEqual('abc', []), true, '全是非法值等于空名单')
+})
+
+test('自动化页送花名单：直接列好友勾选，改的是同一份 decorGiftText 草稿', () => {
+  const autoVue = readFileSync(new URL('../src/components/restaurant/partitions/AutoPartition.vue', import.meta.url), 'utf8')
+  const panelVue = readFileSync(new URL('../src/components/restaurant/RestaurantPanel.vue', import.meta.url), 'utf8')
+  // 列表 + 勾选按钮 + 不在好友列表里的手填 GID 单独可移除
+  assert.match(autoVue, /rest-gift-friends/)
+  assert.match(autoVue, /toggleDecorGiftGid\(String\(friend\.gid\)\)/)
+  assert.match(autoVue, /giftManualGids/)
+  assert.match(autoVue, /loadGiftFriends\(true\)/)
+  // 勾选只改 decorGiftText，保存走原有归一化链路；超过上限不允许多选
+  assert.match(panelVue, /function toggleDecorGiftGid/)
+  assert.match(panelVue, /current\.length >= DECOR_GIFT_GIDS_MAX/)
+  // 好友来源只读 /api/friends/cache，空了才 forceSync；不能去拉 /api/restaurant/friends（会串行打餐厅协议）
+  const start = panelVue.indexOf('function loadGiftFriends')
+  const end = panelVue.indexOf('function toggleDecorGiftGid')
+  const loadBody = panelVue.slice(start, end)
+  assert.match(loadBody, /\/api\/friends\/cache/)
+  assert.doesNotMatch(loadBody, /restaurant\/friends/)
 })

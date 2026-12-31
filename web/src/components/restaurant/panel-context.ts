@@ -54,6 +54,8 @@ export interface RestaurantPanelContext {
   effectCount: ComputedRef<number>
   sortedOrders: ComputedRef<OpenOrder[]>
   nowGain: ComputedRef<{ orders: number, offlineCoin: number, total: number }>
+  /** 离线结算是否有实际内容（proto 无 claimed，有内容即待领）。 */
+  hasOfflineSettlement: ComputedRef<boolean>
   restockSlotCount: ComputedRef<number>
   slotStats: ComputedRef<{ unlocked: number, total: number, ready: number }>
   slotGroups: ComputedRef<Array<{ key: string, label: string, type: number, slots: DishSlot[] }>>
@@ -174,7 +176,13 @@ export interface RestaurantPanelContext {
   hireTierLabelFor: (candidate: RestaurantStaffDto['candidates'][number] | null | undefined) => string
   openHire: (candidate: RestaurantStaffDto['candidates'][number]) => void
   confirmHire: () => void
+  /** 调岗：把在岗员工换到另一个岗位（仅 canChangeJob=true 可用）。 */
+  changeStaffJob: (member: RestaurantStaffDto['staffs'][number], job: number) => Promise<void>
+  /** 按灶台配比把在岗员工调到合适岗位（服务端按当前布局与配额执行）。 */
+  rebalanceStaffJobs: () => void
   candidateJobLabel: (candidate: RestaurantStaffDto['candidates'][number]) => string
+  /** 好友候选是否休息中（hireState=3），休息中不可雇佣。 */
+  candidateResting: (candidate: RestaurantStaffDto['candidates'][number]) => boolean
   candidateTierLabel: (candidate: RestaurantStaffDto['candidates'][number]) => string
   candidateRowKey: (candidate: RestaurantStaffDto['candidates'][number]) => string
   /** 能否点「雇用」：NPC 要 cfgId，好友（source=2）要 gid，employerShop 一律不可雇。 */
@@ -244,6 +252,13 @@ export interface RestaurantPanelContext {
   decorGiftSavedGids: ComputedRef<string[]>
   DECOR_GIFT_GIDS_KEY: string
   DECOR_GIFT_GIDS_MAX: number
+  /** 送花名单的好友列表（只读 /api/friends/cache，不打游戏协议）。 */
+  giftFriends: Ref<StudyFriend[]>
+  giftFriendsLoading: Ref<boolean>
+  giftFriendsError: Ref<string>
+  loadGiftFriends: (forceSync?: boolean) => Promise<void>
+  /** 勾选 / 取消勾选一位好友，直接改 decorGiftText 草稿。 */
+  toggleDecorGiftGid: (gid: string) => void
   /** 自动雇佣参数键（F-23）：岗位列表 / 时长 / 工资上限 / 是否允许雇好友。 */
   HIRE_ROLES_KEY: string
   HIRE_HOURS_KEY: string

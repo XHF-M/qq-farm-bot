@@ -57,6 +57,7 @@ export const RUNTIME_EVENT_LABELS: Record<string, string> = {
   restaurant_task_claim: '领取餐厅任务',
   restaurant_task_scan: '餐厅任务扫描',
   restaurant_battle_pass_empty_claim: '餐厅通行证空领',
+  restaurant_auto_claim_reward: '餐厅领取兼职工资',
 }
 
 /** 中文判断：用来识别「看起来像标签、其实是英文 key 兜底」的值。 */

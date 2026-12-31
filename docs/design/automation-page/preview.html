@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>餐厅自动化页 · 布局预览</title>
+<style>
+:root {
+  --color-bg: #f3f5ef;
+  --color-surface: #ffffff;
+  --color-surface-soft: #eff5ee;
+  --color-border: #dde5dc;
+  --color-border-strong: #c9d5c8;
+  --color-ink: #243028;
+  --color-muted: #6d776f;
+  --color-primary: #438d63;
+  --color-primary-strong: #397a55;
+  --color-primary-deep: #2f6b4b;
+  --color-primary-soft: #e4f1e7;
+  --color-on-primary: #ffffff;
+  --color-warning: #c58b3f;
+  --color-warning-soft: #fbf2e3;
+  --color-warning-ink: #8a5a16;
+  --color-danger: #c95f66;
+  --color-danger-soft: #fae9ea;
+  --color-switch-off: #d6dfd5;
+
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 40px;
+
+  --size-container: 1200px;
+  --size-sidebar: 240px;
+  --size-card-pad: 24px;
+  --size-card-gap: 16px;
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+  --size-btn-h: 36px;
+  --size-input-h: 36px;
+  --size-pill-h: 24px;
+  --size-chip-h: 32px;
+  --size-friend-chip-h: 36px;
+  --size-switch-w: 48px;
+  --size-switch-h: 24px;
+  --size-switch-knob: 16px;
+  --size-switch-travel: 24px;
+  --size-avatar: 24px;
+  --size-icon: 16px;
+  --size-nav-item-h: 40px;
+  --size-anchorbar-h: 48px;
+  --size-search-w: 240px;
+  --size-number-w: 80px;
+  --size-friend-list-max-h: 200px;
+  --size-textarea-h: 80px;
+  --size-head-right-max: 460px;
+  --border-width: 1px;
+  --focus-ring-width: 2px;
+  --shadow-card: 0 1px 2px rgba(45, 66, 52, 0.04), 0 6px 20px rgba(45, 66, 52, 0.05);
+  --motion-fast: 150ms ease;
+  --motion-switch: 180ms ease;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-width: var(--size-container);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 22px;
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: var(--focus-ring-width) solid var(--color-primary); outline-offset: var(--focus-ring-width); }
+
+.page {
+  max-width: var(--size-container);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5) var(--space-5);
+}
+
+/* ---------- 页头 ---------- */
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-7);
+}
+.page-head h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.page-head p {
+  margin: var(--space-1) 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-muted);
+}
+.head-pills {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  padding-top: var(--space-1);
+}
+
+/* ---------- 胶囊 ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: var(--size-pill-h);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pill--brand { background: var(--color-primary-soft); color: var(--color-primary-deep); }
+.pill--line { background: var(--color-surface); color: var(--color-muted); border: var(--border-width) solid var(--color-border); }
+.pill--warn { background: var(--color-warning-soft); color: var(--color-warning-ink); }
+
+/* ---------- 主体两栏 ---------- */
+.layout {
+  display: grid;
+  grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+/* ---------- 侧目录 ---------- */
+.sidenav {
+  position: sticky;
+  top: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--size-nav-item-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--color-muted);
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.nav-item:hover { background: var(--color-surface-soft); color: var(--color-ink); }
+.nav-item.is-active { background: var(--color-primary-soft); color: var(--color-primary-deep); font-weight: 600; }
+.nav-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-muted);
+  font-weight: 400;
+}
+.nav-item.is-active .nav-count { color: var(--color-primary-deep); }
+.nav-tip {
+  margin-top: var(--space-2);
+  padding: 0 var(--space-3);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted);
+}
+
+/* ---------- 卡片 ---------- */
+.content { display: flex; flex-direction: column; gap: var(--size-card-gap); min-width: 0; }
+.card {
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: var(--size-card-pad);
+  box-shadow: var(--shadow-card);
+  scroll-margin-top: var(--space-5);
+}
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.card-head > div:first-child { flex: 1 1 0; min-width: 0; }
+.card-head h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 700; }
+.card-head p { margin: var(--space-1) 0 0; font-size: 13px; line-height: 20px; color: var(--color-muted); }
+.head-right { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); flex-shrink: 0; max-width: 460px; }
+
+/* ---------- 开关 ---------- */
+.switch {
+  position: relative;
+  width: var(--size-switch-w);
+  height: var(--size-switch-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-switch-off);
+  flex-shrink: 0;
+  transition: background var(--motion-fast);
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: var(--size-switch-knob);
+  height: var(--size-switch-knob);
+  border-radius: var(--radius-pill);
+  background: var(--color-on-primary);
+  transition: transform var(--motion-switch);
+}
+.switch[aria-checked="true"] { background: var(--color-primary); }
+.switch[aria-checked="true"]::after { transform: translateX(var(--size-switch-travel)); }
+.switch[aria-checked="true"]:hover { background: var(--color-primary-deep); }
+
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-4);
+  row-gap: var(--space-3);
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+  min-width: 0;
+}
+.switch-row--wide { grid-column: 1 / -1; }
+.switch-text { min-width: 0; }
+.switch-text strong { display: block; font-size: 14px; line-height: 22px; font-weight: 600; }
+.switch-text > span:not(.switch-tag) {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.switch-tag {
+  display: inline-block;
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-soft);
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.card-note { margin: var(--space-3) 0 0; font-size: 12px; line-height: 18px; color: var(--color-muted); }
+
+/* ---------- 通用按钮 / 输入 ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--size-btn-h);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: border-color var(--motion-fast), background var(--motion-fast), color var(--motion-fast);
+}
+.btn:hover { border-color: var(--color-border-strong); background: var(--color-surface-soft); }
+.btn--primary { background: var(--color-primary-strong); border-color: var(--color-primary-strong); color: var(--color-on-primary); font-weight: 600; }
+.btn--primary:hover { background: var(--color-primary-deep); border-color: var(--color-primary-deep); }
+.btn--sm { height: var(--size-chip-h); padding: 0 var(--space-3); font-size: 13px; line-height: 20px; }
+.btn--ghost { background: transparent; }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.btn[disabled]:hover { background: var(--color-surface); border-color: var(--color-border); }
+.btn--primary[disabled]:hover { background: var(--color-primary-strong); border-color: var(--color-primary-strong); }
+
+.seg { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.seg-btn {
+  height: var(--size-chip-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  transition: border-color var(--motion-fast), background var(--motion-fast), color var(--motion-fast);
+}
+.seg-btn:hover { border-color: var(--color-border-strong); background: var(--color-surface-soft); }
+.seg-btn.is-picked { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary-deep); font-weight: 600; }
+
+.num-field { display: inline-flex; align-items: center; gap: var(--space-2); }
+.num-input {
+  width: var(--size-number-w);
+  height: var(--size-input-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 22px;
+  text-align: right;
+}
+.num-input:hover { border-color: var(--color-border-strong); }
+.unit { font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.between { font-size: 12px; line-height: 18px; color: var(--color-muted); }
+
+/* ---------- 送花卡 ---------- */
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+.field-main { min-width: 0; }
+.field-main strong { display: block; font-size: 14px; line-height: 22px; font-weight: 600; }
+.field-main span { display: block; margin-top: var(--space-1); font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.search-wrap { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+.search {
+  width: var(--size-search-w);
+  height: var(--size-input-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-soft);
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
+}
+.search::placeholder { color: var(--color-muted); }
+.search:hover { border-color: var(--color-border-strong); }
+
+.gift-status { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.friend-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-height: var(--size-friend-list-max-h);
+  overflow-y: auto;
+  margin-top: var(--space-2);
+}
+.friend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-friend-chip-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  transition: border-color var(--motion-fast), background var(--motion-fast);
+}
+.friend-chip:hover { border-color: var(--color-border-strong); background: var(--color-surface-soft); }
+.friend-chip.is-picked { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.avatar {
+  display: grid;
+  place-items: center;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-deep);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.friend-gid { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--color-muted); font-weight: 400; }
+
+.manual { margin-top: var(--space-4); border-top: var(--border-width) solid var(--color-border); padding-top: var(--space-3); }
+.manual summary { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--color-ink); cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--space-2); }
+.manual summary::-webkit-details-marker { display: none; }
+.manual summary::before { content: "+"; display: inline-grid; place-items: center; width: var(--size-avatar); height: var(--size-avatar); border-radius: var(--radius-control); background: var(--color-surface-soft); color: var(--color-muted); font-family: var(--font-mono); font-size: 13px; line-height: 20px; }
+.manual[open] summary::before { content: "-"; }
+.manual p { margin: var(--space-2) 0 0; font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.manual textarea {
+  display: block;
+  width: 100%;
+  height: var(--size-textarea-h);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  resize: vertical;
+}
+.manual textarea::placeholder { color: var(--color-muted); }
+
+/* ---------- 参数网格 ---------- */
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-5);
+  row-gap: var(--space-4);
+}
+.param { border-top: var(--border-width) solid var(--color-border); padding-top: var(--space-4); min-width: 0; }
+.param strong { display: block; font-size: 14px; line-height: 22px; font-weight: 600; }
+.param .hint { display: block; margin-top: var(--space-1); font-size: 12px; line-height: 18px; color: var(--color-muted); }
+.param .controls { margin-top: var(--space-3); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.param .controls .switch { margin-left: auto; }
+
+/* ---------- 研发列表 ---------- */
+.research-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+.research-row:last-child { padding-bottom: 0; }
+.research-main strong { display: block; font-size: 14px; line-height: 22px; font-weight: 600; }
+.research-main span { display: block; margin-top: var(--space-1); font-size: 12px; line-height: 18px; color: var(--color-muted); font-family: var(--font-mono); }
+
+/* ---------- 保存操作条 ---------- */
+.save-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.save-actions .btn { padding: 0 var(--space-4); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <div>
+      <h1>自动化</h1>
+      <p>每个开关都写了执行前检测。检测不满足就不发包，也不会刷日志。</p>
+    </div>
+    <div class="head-pills">
+      <span class="pill pill--brand">已开 14 / 18</span>
+      <span class="pill pill--line">巡查 10 到 20 分钟随机</span>
+    </div>
+  </header>
+
+  <div class="layout">
+
+    <aside class="sidenav" aria-label="分组导航">
+      <a class="nav-item is-active" href="#daily"><span>日常运转</span><span class="nav-count">10 / 11</span></a>
+      <a class="nav-item" href="#gift"><span>送花与雇佣</span><span class="nav-count">0 / 2</span></a>
+      <a class="nav-item" href="#study"><span>偷学</span><span class="nav-count">4 / 5</span></a>
+      <a class="nav-item" href="#pace"><span>节奏与研发</span></a>
+      <p class="nav-tip">改动后点页面底部保存</p>
+    </aside>
+
+    <main class="content">
+
+      <!-- 日常运转 -->
+      <section class="card" id="daily">
+        <div class="card-head">
+          <div>
+            <h2>日常运转</h2>
+            <p>默认开：订单、任务、工资与每日分享。每项执行前都有检测，不满足就不发包。</p>
+          </div>
+          <div class="head-right">
+            <span class="pill pill--brand">已开 10 / 11</span>
+          </div>
+        </div>
+        <div class="switch-grid">
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动招待顾客</strong>
+              <span title="有空闲桌椅且未达在场顾客上限，上报落座订单">检测：有空闲桌椅且未达在场顾客上限，上报落座订单</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动招待顾客"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动结算订单</strong>
+              <span title="到点订单数大于 0">检测：到点订单数大于 0</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动结算订单"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动领离线收益</strong>
+              <span title="存在未领的离线结算">检测：存在未领的离线结算</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动领离线收益"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动补货</strong>
+              <span title="已解锁、已上架，且库存百分比 ≤ 补货阈值（阈值 0 = 不满就补）的槽位">检测：已解锁、已上架，且库存百分比 ≤ 补货阈值（阈值 0 = 不满就补）的槽位</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动补货"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动清垃圾</strong>
+              <span title="垃圾数量大于 0">检测：垃圾数量大于 0</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动清垃圾"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动研发新菜</strong>
+              <span title="没有菜品在研发中且可研发数量大于 0（按配方扣美食金币；要求先试配时自动揭示配方并试配）">检测：没有菜品在研发中且可研发数量大于 0（按配方扣美食金币；要求先试配时自动揭示配方并试配）</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动研发新菜"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动上架新菜</strong>
+              <span title="已学会但未上架的菜：优先补同类型空槽位，没空位时只替换更弱的菜">检测：已学会但未上架的菜：优先补同类型空槽位，没空位时只替换更弱的菜</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动上架新菜"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动领工资</strong>
+              <span title="在岗雇员大于 0 且待领工资大于 0">检测：在岗雇员大于 0 且待领工资大于 0</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动领工资"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动领成长任务</strong>
+              <span title="成长任务有可领取奖励">检测：成长任务有可领取奖励</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动领成长任务"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动领每日任务</strong>
+              <span title="每日任务有可领取奖励">检测：每日任务有可领取奖励</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动领每日任务"></button>
+          </div>
+          <div class="switch-row switch-row--wide">
+            <div class="switch-text">
+              <strong>每日分享礼包<span class="switch-tag">默认关</span></strong>
+              <span title="今日餐厅分享礼包尚未领取（本地缓存显示已领则跳过）">检测：今日餐厅分享礼包尚未领取（本地缓存显示已领则跳过）</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" aria-label="每日分享礼包"></button>
+          </div>
+        </div>
+        <p class="card-note">每日分享礼包默认关闭，开启后每天上报分享并领奖一次。</p>
+      </section>
+
+      <!-- 送花给好友 -->
+      <section class="card" id="gift">
+        <div class="card-head">
+          <div>
+            <h2>送花给好友</h2>
+            <p>只送名单里列出的好友；道具是店里现有的大麦 / 满堂红 / 彩蝶迎宾</p>
+          </div>
+          <div class="head-right">
+            <span class="pill pill--warn">花材来自店内库存</span>
+            <button class="switch" role="switch" aria-checked="false" aria-label="自动给指定好友送餐厅鲜花"></button>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field-main">
+            <strong>从好友里选</strong>
+            <span>已保存 0 个；勾选只是改草稿，点页面底部保存生效</span>
+          </div>
+          <div class="search-wrap">
+            <input class="search" type="text" placeholder="搜好友名字或 GID" aria-label="搜索好友">
+            <button class="btn btn--sm btn--ghost" type="button">刷新好友</button>
+          </div>
+        </div>
+
+        <div class="gift-status">
+          <span class="pill pill--line">已选 0 / 100</span>
+          <span class="pill pill--warn">名单为空 · 送花步骤会跳过</span>
+        </div>
+
+        <div class="friend-list" role="group" aria-label="好友列表">
+          <button class="friend-chip" type="button"><span class="avatar">林</span>林深见鹿<span class="friend-gid">1003918116</span></button>
+          <button class="friend-chip" type="button"><span class="avatar">小</span>小满<span class="friend-gid">1004903392</span></button>
+          <button class="friend-chip" type="button"><span class="avatar">阿</span>阿柚<span class="friend-gid">1005127744</span></button>
+          <button class="friend-chip" type="button"><span class="avatar">清</span>清风徐来<span class="friend-gid">1006231905</span></button>
+          <button class="friend-chip" type="button"><span class="avatar">橘</span>橘子汽水<span class="friend-gid">1007348821</span></button>
+          <button class="friend-chip" type="button"><span class="avatar">山</span>山茶<span class="friend-gid">1008455107</span></button>
+          <button class="friend-chip" type="button"><span class="avatar">鹿</span>鹿鸣<span class="friend-gid">1009562418</span></button>
+          <button class="friend-chip" type="button"><span class="avatar">知</span>知行<span class="friend-gid">1010673329</span></button>
+        </div>
+
+        <details class="manual">
+          <summary>手动 GID（可选）</summary>
+          <p>与上面的勾选是同一份名单，改这里会同步勾选状态；去重与非法值后端会再兜一次</p>
+          <textarea placeholder="例如：1003918116, 1004903392" aria-label="送花好友 GID 列表"></textarea>
+        </details>
+      </section>
+
+      <!-- 自动雇佣 -->
+      <section class="card" id="hire">
+        <div class="card-head">
+          <div>
+            <h2>自动雇佣</h2>
+            <p>自动雇佣开启后按这些条件挑单次最优候选：特长增益 + 岗位对口优先，工资取所选时长档位；改完点保存生效</p>
+          </div>
+          <div class="head-right">
+            <span class="pill pill--line">自动雇佣未开</span>
+            <span class="pill pill--line">已保存上限 不限</span>
+            <button class="switch" role="switch" aria-checked="false" aria-label="自动雇佣"></button>
+          </div>
+        </div>
+
+        <div class="param-grid">
+          <div class="param">
+            <strong>招什么岗位</strong>
+            <span class="hint">多选，至少保留一个；默认厨师 / 服务员 / 保安全选</span>
+            <div class="controls">
+              <div class="seg" role="group" aria-label="招什么岗位">
+                <button class="seg-btn is-picked" type="button" aria-pressed="true">厨师</button>
+                <button class="seg-btn is-picked" type="button" aria-pressed="true">服务员</button>
+                <button class="seg-btn is-picked" type="button" aria-pressed="true">保安</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="param">
+            <strong>雇佣时长</strong>
+            <span class="hint">服务端档位就是时长档：6 / 12 / 24 小时，档位越长工资越高</span>
+            <div class="controls">
+              <div class="seg" role="group" aria-label="雇佣时长">
+                <button class="seg-btn is-picked" type="button" aria-pressed="true">6 小时</button>
+                <button class="seg-btn" type="button" aria-pressed="false">12 小时</button>
+                <button class="seg-btn" type="button" aria-pressed="false">24 小时</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="param">
+            <strong>单次工资上限</strong>
+            <span class="hint">美食金币，0 = 不限；超过上限的候选档位会被跳过（同时受当前可用金币限制）</span>
+            <div class="controls">
+              <span class="num-field">
+                <input class="num-input" type="number" value="0" min="0" aria-label="单次工资上限">
+                <span class="unit">金币</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="param">
+            <strong>允许雇好友</strong>
+            <span class="hint">好友雇佣（source=2）按 gid 认人、无需员工编号；好友候选岗位可未定，按空缺岗位安排</span>
+            <div class="controls">
+              <button class="switch" role="switch" aria-checked="false" aria-label="允许雇好友"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 偷学 -->
+      <section class="card" id="study">
+        <div class="card-head">
+          <div>
+            <h2>偷学</h2>
+            <p>学费是真实支出，默认全关。开了会多读两个接口</p>
+          </div>
+          <div class="head-right">
+            <span class="pill pill--warn">涉及金币支出</span>
+            <span class="pill pill--brand">已开 4 / 5</span>
+          </div>
+        </div>
+        <div class="switch-grid">
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动召回</strong>
+              <span title="有已到点或已学满的派遣">检测：有已到点或已学满的派遣</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动召回"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动交学费</strong>
+              <span title="待交学费数量大于 0">检测：待交学费数量大于 0</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动交学费"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动曝光</strong>
+              <span title="对方学习进度达到曝光阈值">检测：对方学习进度达到曝光阈值</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动曝光"></button>
+          </div>
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong>自动派学</strong>
+              <span title="当前没有进行中的派遣，且好友列表有可学菜">检测：当前没有进行中的派遣，且好友列表有可学菜</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" aria-label="自动派学"></button>
+          </div>
+          <div class="switch-row switch-row--wide">
+            <div class="switch-text">
+              <strong>极速偷师</strong>
+              <span title="跨好友择优 + 学完准点唤醒；需同时打开自动派学">检测：跨好友择优 + 学完准点唤醒；需同时打开自动派学</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" aria-label="极速偷师"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 补货与节奏 -->
+      <section class="card" id="pace">
+        <div class="card-head">
+          <div>
+            <h2>补货与节奏</h2>
+            <p>补货阈值决定「什么时候才值得补」，巡查间隔决定「多久看一次」；改完点保存生效</p>
+          </div>
+        </div>
+        <div class="param-grid">
+          <div class="param">
+            <strong>补货阈值</strong>
+            <span class="hint">库存低于该百分比才补货，0 表示不满就补 · 当前阈值 50%，这一轮会补 2 个槽位</span>
+            <div class="controls">
+              <span class="num-field">
+                <input class="num-input" type="number" value="50" min="0" max="99" aria-label="补货阈值百分比">
+                <span class="unit">%</span>
+              </span>
+            </div>
+          </div>
+          <div class="param">
+            <strong>巡查间隔</strong>
+            <span class="hint">1 到 60 分钟，建议 10 到 20 分钟</span>
+            <div class="controls">
+              <span class="num-field">
+                <input class="num-input" type="number" value="10" min="1" max="60" aria-label="最小间隔">
+                <span class="between">至</span>
+                <input class="num-input" type="number" value="20" min="1" max="60" aria-label="最大间隔">
+                <span class="unit">分钟</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 可研发菜品 -->
+      <section class="card" id="research">
+        <div class="card-head">
+          <div>
+            <h2>可研发菜品</h2>
+            <p>研发会按配方扣美食金币、占用研发槽；点「研发」手动开一道，或开上面「自动研发新菜」让巡查自动开（每轮最多一道）</p>
+          </div>
+          <div class="head-right">
+            <span class="pill pill--line">可研发 2 道</span>
+            <span class="pill pill--warn">研发中 1 道</span>
+          </div>
+        </div>
+        <div class="research-row">
+          <div class="research-main">
+            <strong>冰水</strong>
+            <span>Lv.12 解锁 · dishId 1900402</span>
+          </div>
+          <button class="btn btn--sm" type="button">研发</button>
+        </div>
+        <div class="research-row">
+          <div class="research-main">
+            <strong>满杯红柚</strong>
+            <span>Lv.14 解锁 · dishId 1900407</span>
+          </div>
+          <button class="btn btn--sm" type="button" disabled>研发中…</button>
+        </div>
+      </section>
+
+      <div class="save-actions" role="group" aria-label="自动化设置保存">
+        <button class="btn" type="button">取消</button>
+        <button class="btn btn--primary" type="button">保存</button>
+      </div>
+
+    </main>
+  </div>
+</div>
+</body>
+</html>

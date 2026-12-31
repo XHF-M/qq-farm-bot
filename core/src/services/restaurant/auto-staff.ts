@@ -43,6 +43,17 @@ export interface StaffView {
     name: string;
     endAt: string;
     buffs: StaffBuffView[];
+    /** 以下两个字段来自 staffDto，调岗计划要用（旧调用方可不传）。 */
+    employmentId?: string;
+    canChangeJob?: boolean;
+    expired?: boolean;
+}
+
+/** 雇佣编号归一化：服务端是 int64，允许字符串或安全整数，非法一律返回空串。 */
+export function employmentId(value: unknown): string {
+    if (typeof value === 'number' && !Number.isSafeInteger(value)) return '';
+    const text = String(value ?? '').trim();
+    return /^[1-9]\d{0,18}$/.test(text) && BigInt(text) <= 9223372036854775807n ? text : '';
 }
 
 export interface StaffQuotaView {
@@ -214,6 +225,316 @@ export function evaluateStaffBuffsForRole(
     };
 }
 
+export interface RoleTargets {
+    1: number;
+    2: number;
+    3: number;
+    stoveCount: number;
+}
+
+export interface RoleTargetState {
+    staffs?: any[];
+    employees?: any[];
+    capacity?: number;
+    quotas?: any[];
+    employ?: { capacity?: number; slots?: any[] };
+    /** 餐厅布局：可直接传 placements 数组，或 `{ placements }` / `{ furnitures }`。 */
+    layout?: any;
+}
+
+function quotaMaxOf(quotas: any[], role: number): number {
+    if (!Array.isArray(quotas)) return 0;
+    const row = quotas.find((q: any) => Number(q?.job ?? q?.role) === Number(role));
+    if (!row) return 0;
+    const raw = Object.hasOwn(row, 'field3') ? Number(row.field3) : Number(row.max);
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
+}
+
+function layoutPlacements(layout: any): any[] | null {
+    if (Array.isArray(layout)) return layout;
+    if (Array.isArray(layout?.placements)) return layout.placements;
+    if (Array.isArray(layout?.furnitures)) return layout.furnitures;
+    return null;
+}
+
+/** 统计餐厅当前布局里已摆放的灶台数量；未读取到布局时返回 null。 */
+export function countStoves(layout: any): number | null {
+    const placements = layoutPlacements(layout);
+    if (!placements || !placements.length) return null;
+    let count = 0;
+    for (const p of placements) {
+        const typeCode = Number(p?.furnitureTypeCode ?? p?.furniture_type_code ?? 0);
+        const typeName = String(p?.furnitureType ?? p?.furniture_type ?? '');
+        const baseId = String(
+            p?.baseId ?? p?.base_id ?? p?.itemId ?? p?.item_id
+            ?? p?.furnitureCfgId ?? p?.furniture_cfg_id ?? '',
+        );
+        if (typeCode === 2 || typeName === '灶台' || baseId === '18020001' || baseId.startsWith('18020001')) {
+            count += 1;
+        }
+    }
+    return count > 0 ? count : null;
+}
+
+/**
+ * 按餐厅灶台数计算自动雇佣的各岗位目标人数：
+ * - 厨师（1）= 灶台数量（不超过总容量及服务端单岗上限）
+ * - 保安（3）= 1 人（允许雇佣保安且总容量 >= 2 时）
+ * - 服务员（2）= 剩余全部名额（同时预留厨师和保安的空位，避免服务员占满或全员厨师）
+ * 布局未读到（或没有灶台）时返回 null，调用方退回旧的「有空位就雇」行为。
+ */
+export function computeRoleTargets(state: RoleTargetState, roles: number[]): RoleTargets | null {
+    const capacity = Number(state?.employ?.capacity ?? state?.capacity ?? 0);
+    if (!positive(capacity)) return null;
+    const stoveCount = countStoves(state?.layout);
+    if (stoveCount === null) return null;
+
+    const allowed = new Set((Array.isArray(roles) ? roles : []).map(Number).filter(r => [1, 2, 3].includes(r)));
+    if (!allowed.size) return null;
+    const employees = Array.isArray(state?.employees)
+        ? state.employees
+        : (Array.isArray(state?.staffs) ? state.staffs : []);
+    const quotas = Array.isArray(state?.employ?.slots)
+        ? state.employ.slots
+        : (Array.isArray(state?.quotas) ? state.quotas : []);
+    const curChef = employees.filter((s: any) => Number(s?.role ?? s?.job) === 1).length;
+    const curGuard = employees.filter((s: any) => Number(s?.role ?? s?.job) === 3).length;
+
+    const guardMax = quotaMaxOf(quotas, 3);
+    const guardTarget = allowed.has(3) && capacity >= 2
+        ? (guardMax > 0 ? Math.min(1, guardMax) : 1)
+        : 0;
+    const reservedGuard = Math.max(curGuard, guardTarget);
+
+    const chefMax = quotaMaxOf(quotas, 1);
+    const chefCapByCapacity = Math.max(0, capacity - reservedGuard);
+    let chefTarget = 0;
+    if (allowed.has(1)) {
+        chefTarget = Math.min(stoveCount, chefCapByCapacity);
+        if (chefMax > 0) chefTarget = Math.min(chefTarget, chefMax);
+    }
+    const reservedChef = Math.max(curChef, chefTarget);
+
+    const waiterMax = quotaMaxOf(quotas, 2);
+    let waiterTarget = allowed.has(2)
+        ? Math.max(0, capacity - reservedChef - reservedGuard)
+        : 0;
+    if (waiterMax > 0) waiterTarget = Math.min(waiterTarget, waiterMax);
+
+    return { 1: chefTarget, 2: waiterTarget, 3: guardTarget, stoveCount };
+}
+
+/**
+ * 计算在岗员工切换岗位时应达到的最终人数（调岗用，不是雇佣目标）。
+ * 按完整容量计算最终配比；未勾选的岗位保留现有员工，只在勾选岗位之间重新分配剩余容量。
+ */
+export function computeRebalanceTargets(state: RoleTargetState, roles: number[]): RoleTargets | null {
+    const capacity = Number(state?.employ?.capacity ?? state?.capacity ?? 0);
+    if (!positive(capacity)) return null;
+    const stoveCount = countStoves(state?.layout);
+    if (stoveCount === null) return null;
+
+    const allowed = new Set((Array.isArray(roles) ? roles : []).map(Number).filter(r => [1, 2, 3].includes(r)));
+    if (!allowed.size) return null;
+    const employees = Array.isArray(state?.employees)
+        ? state.employees
+        : (Array.isArray(state?.staffs) ? state.staffs : []);
+    const quotas = Array.isArray(state?.employ?.slots)
+        ? state.employ.slots
+        : (Array.isArray(state?.quotas) ? state.quotas : []);
+    const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+    for (const employee of employees) {
+        const role = Number(employee?.role ?? employee?.job);
+        if ([1, 2, 3].includes(role)) counts[role] += 1;
+    }
+    const fixedCount = [1, 2, 3]
+        .filter(role => !allowed.has(role))
+        .reduce((sum, role) => sum + counts[role], 0);
+    const remaining = Math.max(0, capacity - fixedCount);
+
+    const guardMax = quotaMaxOf(quotas, 3);
+    const guardTarget = allowed.has(3) && remaining >= 2
+        ? (guardMax > 0 ? Math.min(1, guardMax) : 1)
+        : 0;
+
+    const chefMax = quotaMaxOf(quotas, 1);
+    let chefTarget = allowed.has(1)
+        ? Math.min(stoveCount, Math.max(0, remaining - guardTarget))
+        : 0;
+    if (chefMax > 0) chefTarget = Math.min(chefTarget, chefMax);
+
+    const waiterMax = quotaMaxOf(quotas, 2);
+    let waiterTarget = allowed.has(2)
+        ? Math.max(0, remaining - chefTarget - guardTarget)
+        : 0;
+    if (waiterMax > 0) waiterTarget = Math.min(waiterTarget, waiterMax);
+
+    return { 1: chefTarget, 2: waiterTarget, 3: guardTarget, stoveCount };
+}
+
+function roleBuffScore(buffs: any[], role: number): number {
+    let score = 0;
+    for (const b of Array.isArray(buffs) ? buffs : []) {
+        if (!staffBuffIsRoleSpecific(b, role)) continue;
+        const grade = Math.max(1, Number(b?.grade) || 1);
+        const effectValue = Math.max(0, buffValue(b, 'effectValue', 'effect_value'));
+        score += grade * 1_000_000 + Math.min(effectValue, 999_999);
+    }
+    return score;
+}
+
+export interface RoleChangePlan {
+    employmentId: string;
+    name: string;
+    from: number;
+    to: number;
+}
+
+/**
+ * 为当前在岗员工生成可执行的换岗计划：
+ * 1. 先消除超出灶台配比上限的岗位，把人调到仍有缺口的岗位；
+ * 2. 再在不突破目标人数的前提下，把岗位特长更对口的人换到对应岗位；
+ * 3. 只调整可换岗（有雇佣编号且 canChangeJob !== false）且属于允许岗位的员工；
+ * 4. 按目标岗位配额模拟排序，避免目标岗位满员时先调入后调出。
+ */
+export function planRoleRebalance(state: RoleTargetState, roles: number[]): RoleChangePlan[] {
+    const targets = computeRebalanceTargets(state, roles);
+    if (!targets) return [];
+    const allowed = new Set<number>((Array.isArray(roles) ? roles : []).map(Number).filter(r => [1, 2, 3].includes(r)));
+    if (!allowed.size) return [];
+    const employees = Array.isArray(state?.employees)
+        ? state.employees
+        : (Array.isArray(state?.staffs) ? state.staffs : []);
+    if (!employees.length) return [];
+    const quotas = Array.isArray(state?.employ?.slots)
+        ? state.employ.slots
+        : (Array.isArray(state?.quotas) ? state.quotas : []);
+
+    interface Item {
+        employmentId: string;
+        name: string;
+        original: number;
+        assigned: number;
+        movable: boolean;
+        scores: Record<number, number>;
+    }
+    const items: Item[] = [];
+    const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+    for (const employee of employees) {
+        const role = Number(employee?.role ?? employee?.job);
+        if (![1, 2, 3].includes(role)) continue;
+        counts[role] += 1;
+        const id = employmentId(employee?.employmentId ?? employee?.employment_id);
+        const rawCanChange = employee?.canChangeJob ?? employee?.can_change_job;
+        items.push({
+            employmentId: id,
+            name: String(employee?.name || employee?.profile?.name || `员工 ${id || STAFF_ROLE_NAMES[role]}`),
+            original: role,
+            assigned: role,
+            movable: !!id && rawCanChange !== false && employee?.expired !== true && allowed.has(role),
+            scores: {
+                1: roleBuffScore(employee?.buffs, 1),
+                2: roleBuffScore(employee?.buffs, 2),
+                3: roleBuffScore(employee?.buffs, 3),
+            },
+        });
+    }
+    if (!items.some(item => item.movable)) return [];
+    const initialCounts = { ...counts };
+
+    for (let guard = 0; guard < 64; guard++) {
+        let best: { item: Item; from: number; to: number; gain: number; deficit: number } | null = null;
+        for (const item of items) {
+            if (!item.movable) continue;
+            const from = item.assigned;
+            if (counts[from] <= targets[from as 1 | 2 | 3]) continue;
+            for (const to of [1, 2, 3]) {
+                if (!allowed.has(to) || to === from || counts[to] >= targets[to as 1 | 2 | 3]) continue;
+                const gain = item.scores[to] - item.scores[from];
+                const deficit = targets[to as 1 | 2 | 3] - counts[to];
+                if (!best
+                    || gain > best.gain
+                    || (gain === best.gain && deficit > best.deficit)
+                    || (gain === best.gain && deficit === best.deficit && item.employmentId < best.item.employmentId)) {
+                    best = { item, from, to, gain, deficit };
+                }
+            }
+        }
+        if (!best) break;
+        counts[best.from] -= 1;
+        counts[best.to] += 1;
+        best.item.assigned = best.to;
+    }
+
+    const maxOptimizeSteps = Math.max(64, items.length * items.length * 2);
+    for (let guard = 0; guard < maxOptimizeSteps; guard++) {
+        let bestMove: { item: Item; from: number; to: number; gain: number } | null = null;
+        for (const item of items) {
+            if (!item.movable) continue;
+            const from = item.assigned;
+            for (const to of [1, 2, 3]) {
+                if (!allowed.has(to) || to === from || counts[to] >= targets[to as 1 | 2 | 3]) continue;
+                const gain = item.scores[to] - item.scores[from];
+                if (gain > 0 && (!bestMove || gain > bestMove.gain
+                    || (gain === bestMove.gain && item.employmentId < bestMove.item.employmentId))) {
+                    bestMove = { item, from, to, gain };
+                }
+            }
+        }
+        let bestSwap: { a: Item; b: Item; gain: number } | null = null;
+        for (let i = 0; i < items.length; i++) {
+            const a = items[i];
+            if (!a.movable) continue;
+            for (let j = i + 1; j < items.length; j++) {
+                const b = items[j];
+                if (!b.movable || a.assigned === b.assigned) continue;
+                const ra = a.assigned;
+                const rb = b.assigned;
+                if (!allowed.has(ra) || !allowed.has(rb)) continue;
+                const gain = (a.scores[rb] + b.scores[ra]) - (a.scores[ra] + b.scores[rb]);
+                if (gain > 0 && (!bestSwap || gain > bestSwap.gain)) bestSwap = { a, b, gain };
+            }
+        }
+        if (bestSwap && (!bestMove || bestSwap.gain > bestMove.gain)) {
+            const fromA = bestSwap.a.assigned;
+            const fromB = bestSwap.b.assigned;
+            bestSwap.a.assigned = fromB;
+            bestSwap.b.assigned = fromA;
+        } else if (bestMove) {
+            counts[bestMove.from] -= 1;
+            counts[bestMove.to] += 1;
+            bestMove.item.assigned = bestMove.to;
+        } else {
+            break;
+        }
+    }
+
+    const pending = items
+        .filter(item => item.movable && item.assigned !== item.original)
+        .map(item => ({ item, from: item.original, to: item.assigned }));
+    if (!pending.length) return [];
+
+    const sim = { ...initialCounts };
+    const ordered: RoleChangePlan[] = [];
+    while (pending.length) {
+        const index = pending.findIndex(move => {
+            const max = quotaMaxOf(quotas, move.to);
+            return max === 0 || sim[move.to] < max;
+        });
+        if (index < 0) break;
+        const [move] = pending.splice(index, 1);
+        sim[move.from] -= 1;
+        sim[move.to] += 1;
+        ordered.push({
+            employmentId: move.item.employmentId,
+            name: move.item.name,
+            from: move.from,
+            to: move.to,
+        });
+    }
+    return ordered;
+}
+
 export interface HirePlanInput {
     staffs: StaffView[];
     capacity: number;
@@ -233,6 +554,8 @@ export interface HirePlanInput {
     blockedGids?: Set<string>;
     /** 是否允许雇好友（source=2）。 */
     allowFriend?: boolean;
+    /** 餐厅布局（灶台配比用）；不传或读不到灶台时退回旧的「有空位就雇」。 */
+    layout?: any;
 }
 
 /** 选单次最优雇佣方案；没有可雇的返回 null。 */
@@ -245,11 +568,14 @@ export function selectBestHirePlan(input: HirePlanInput): HirePlan | null {
     const allowFriend = input.allowFriend === true;
     if (!Number.isFinite(hours) || !staffs) return null;
 
+    const targets = computeRoleTargets({ staffs, capacity, quotas, layout: input.layout }, roles);
     const openRoles: Array<{ role: number, count: number, seat: string }> = [];
     for (const role of [...new Set(roles)]) {
         if (![1, 2, 3].includes(Number(role))) continue;
         if (!staffVacancy(staffs, capacity, quotas, Number(role))) continue;
         const count = staffs.filter((staff: any) => Number(staff?.job ?? staff?.role) === Number(role)).length;
+        // 灶台配比封顶：厨师最多等于灶台数，服务员/保安按预留后的目标人数，避免全雇厨师白付工资。
+        if (targets && count >= targets[Number(role) as 1 | 2 | 3]) continue;
         const seat = `seat:${role}:${count}`;
         if (lockedSeats[seat]) continue;
         openRoles.push({ role: Number(role), count, seat });
@@ -375,6 +701,8 @@ export interface AutoHireDeps {
     readCandidates: () => Promise<HireCandidateView[]>;
     availableCoins: () => Promise<number>;
     hire: (plan: HirePlan) => Promise<{ notice?: string }>;
+    /** 调岗执行器（可选）：不传时只做雇佣，不调整在岗员工。 */
+    rebalance?: (roles: number[]) => Promise<{ completed?: number, notice?: string }>;
     log: (module: string, message: string, meta?: any) => void;
     sleep?: (ms: number) => Promise<void>;
 }
@@ -388,6 +716,8 @@ export interface AutoHireOptions {
     allowFriend: boolean;
     /** 禁止雇佣的好友 gid（自己 + 黑名单）。 */
     blockedGids?: string[];
+    /** 餐厅布局（灶台配比与自动调岗用）。 */
+    layout?: any;
     maxRounds?: number;
 }
 
@@ -395,6 +725,8 @@ export interface AutoHireResult {
     changed: boolean;
     detail: string;
     hired: Array<{ name: string, role: number, roleName: string, wage: number, specialty: string }>;
+    /** 本轮自动调岗结果文案（没有调岗时不出现）。 */
+    rebalanced?: string[];
 }
 
 /**
@@ -412,6 +744,8 @@ export async function autoHireStaff(deps: AutoHireDeps, options: AutoHireOptions
 
     const blocked = new Set<string>((options.blockedGids || []).map((gid: string) => String(gid)).filter((gid: string) => gid && gid !== '0'));
     const lockedSeats: Record<string, number> = {};
+    const rebalanceNotices: string[] = [];
+    let rebalanced = false;
     let lastSkip = '没有符合岗位、时长和费用限制的可雇佣对象';
 
     for (let round = 0; round < maxRounds; round++) {
@@ -419,6 +753,30 @@ export async function autoHireStaff(deps: AutoHireDeps, options: AutoHireOptions
         let candidates: HireCandidateView[];
         try {
             employ = await deps.readEmployState();
+            // 雇人前先按灶台配比把在岗员工调到合适岗位（每轮巡查只做一次，失败不挡雇佣）。
+            if (!rebalanced) {
+                rebalanced = true;
+                const plans = planRoleRebalance({
+                    staffs: employ?.staffs || [],
+                    capacity: Number(employ?.capacity) || 0,
+                    quotas: employ?.quotas || [],
+                    layout: options.layout,
+                }, roles);
+                if (plans.length && deps.rebalance) {
+                    try {
+                        const reb = await deps.rebalance(roles);
+                        if (reb?.notice) rebalanceNotices.push(String(reb.notice));
+                        if (Number(reb?.completed) > 0) {
+                            result.changed = true;
+                            employ = await deps.readEmployState();
+                        }
+                    } catch (error: any) {
+                        deps.log('餐厅', `餐厅自动调岗失败：${error?.message || error}`, {
+                            module: 'restaurant', event: '餐厅自动', result: 'fail', action: 'rebalance',
+                        });
+                    }
+                }
+            }
             await sleep(HIRE_STEP_GAP_MS);
             candidates = await deps.readCandidates();
         } catch (error: any) {
@@ -439,8 +797,23 @@ export async function autoHireStaff(deps: AutoHireDeps, options: AutoHireOptions
             lockedSeats,
             blockedGids: blocked,
             allowFriend: options.allowFriend === true,
+            layout: options.layout,
         });
-        if (!plan) break;
+        if (!plan) {
+            if (!result.hired.length && !rebalanceNotices.length) {
+                const targets = computeRoleTargets({
+                    staffs: employ?.staffs || [],
+                    capacity: Number(employ?.capacity) || 0,
+                    quotas: employ?.quotas || [],
+                    layout: options.layout,
+                }, roles);
+                const curChef = (employ?.staffs || []).filter((s: any) => Number(s?.job ?? s?.role) === 1).length;
+                if (targets && curChef > targets[1]) {
+                    lastSkip = `当前厨师 ${curChef} 人已超过灶台数（${targets.stoveCount}），已停止继续雇佣厨师`;
+                }
+            }
+            break;
+        }
         try {
             const reply = await deps.hire(plan);
             result.changed = true;
@@ -467,8 +840,171 @@ export async function autoHireStaff(deps: AutoHireDeps, options: AutoHireOptions
         await sleep(HIRE_STEP_GAP_MS);
     }
 
-    result.detail = result.hired.length
+    const hiredText = result.hired.length
         ? result.hired.map(row => `${row.roleName} ${row.name}${row.specialty ? `（${row.specialty}）` : ''}`).join('；')
-        : lastSkip;
+        : '';
+    const detailParts = [...rebalanceNotices, ...(hiredText ? [hiredText] : [])];
+    result.detail = detailParts.length ? detailParts.join('；') : lastSkip;
+    if (rebalanceNotices.length) result.rebalanced = rebalanceNotices;
     return result;
+}
+
+// ==================== 自动领兼职工资（含 1054321 退避，上游 3cddaded） ====================
+
+const WEEK = 7 * 86400_000;
+const WAGE_NO_CLAIMABLE_CODE = 1054321;
+/** 员工结束后等 60s 再领：服务端工资结算是异步落账的，刚结束立刻领容易撞 1054321。 */
+const WAGE_SETTLE_BUFFER_MS = 60_000;
+/** 第一次撞 1054321 先冷却 30 分钟复查一次，不每轮巡查都刷同一个错。 */
+const WAGE_RETRY_COOLDOWN_MS = 30 * 60_000;
+/** 结束超过 2 小时仍然 1054321，视为该记录永远没有可领工资，直接标记跳过一周。 */
+const WAGE_TERMINAL_AFTER_END_MS = 2 * 3600_000;
+
+export function isNoClaimableWageError(cause: any): boolean {
+    if (cause?.outcomeUnknown) return false;
+    const numericCode = Number(cause?.code);
+    if (numericCode === WAGE_NO_CLAIMABLE_CODE) return true;
+    const msg = String(cause?.message || cause || '');
+    return /\bcode=1054321\b/.test(msg) || msg.includes('无待领工资');
+}
+
+function wageLog(deps: AutoClaimWageDeps, message: string, extra: Record<string, any> = {}): void {
+    const writer = deps.log || ((module: string, text: string, meta?: any) => {
+        try {
+            require('../../utils/utils').log?.(module, text, meta);
+        } catch { /* 日志失败不影响自动化 */ }
+    });
+    try {
+        writer('餐厅', message, {
+            module: 'restaurant', event: 'restaurant_auto_claim_reward', result: 'skip', ...extra,
+        });
+    } catch { /* 日志失败不影响自动化 */ }
+}
+
+/**
+ * 工资领取历史（跟餐厅其它自动化状态一样按账号落盘）。
+ *   wage:<id>       已领取 / 已确认无待领（保留一周）
+ *   wage_cool:<id>  首次 1054321 后的 30 分钟冷却
+ *   wage_seen:<id>  已见过一次 1054321（冷却结束后再撞就转终态）
+ */
+function defaultWageHistory(): { data: Record<string, number>, save: () => void } {
+    const { getUserState } = require('../../utils/network');
+    const gid = employmentId(getUserState()?.gid);
+    if (!gid) throw new Error('餐厅账号未确认');
+    const { getDataFile } = require('../../config/runtime-paths');
+    const { readJsonFileStrict, writeJsonFileAtomic } = require('../json-db');
+    const { getServerTimeSec } = require('../../utils/utils');
+    const file = getDataFile(`restaurant-staff-${gid}.json`);
+    const data: Record<string, number> = readJsonFileStrict(file, () => ({}));
+    if (!data || Array.isArray(data) || typeof data !== 'object' || !Object.values(data).every(positive)) {
+        throw new Error('餐厅工资记录无效，请核对');
+    }
+    const now = getServerTimeSec() * 1000;
+    for (const [key, expires] of Object.entries(data)) {
+        if (expires <= now || expires > now + WEEK) delete data[key];
+    }
+    return { data, save: () => writeJsonFileAtomic(file, data) };
+}
+
+function wageClaimDetail(result: any, employmentIdValue: string): string {
+    if (result?.notice) return String(result.notice);
+    const row = (Array.isArray(result?.claimed) ? result.claimed : [])
+        .find((item: any) => employmentId(item?.employmentId ?? item?.employment_id) === employmentIdValue);
+    const rewards = Array.isArray(row?.rewards) ? row.rewards : [];
+    const rewardText = rewards
+        .map((item: any) => `${item.name || item.id}×${item.count}`)
+        .filter(Boolean)
+        .join('、');
+    if (rewardText) return `领取兼职工资 ${rewardText}`;
+    if (row?.wage && positive(row.wage)) return `领取兼职工资 ${row.wage}`;
+    return '已领取兼职工资';
+}
+
+export interface AutoClaimWageDeps {
+    /** 读雇佣记录；默认走 index.getRestaurantEmploymentRecords()。 */
+    readRecords?: () => Promise<{ records?: any[], pendingRewards?: any[] }>;
+    /** 按雇佣编号领工资；默认走 index.claimRestaurantWage(ids)。 */
+    claimWage?: (employmentIds?: string[]) => Promise<any>;
+    log?: (module: string, message: string, meta?: any) => void;
+    nowMs?: () => number;
+    /** 测试可注入；默认读写 restaurant-staff-<gid>.json。 */
+    history?: () => { data: Record<string, number>, save: () => void };
+}
+
+/**
+ * 自动领取兼职工资：逐条核对可领奖励，遇到 1054321（无待领工资）按
+ * 「首次冷却 30 分钟复查一次 → 再次命中或结束已超 2 小时 → 跳过后续自动领取」退避。
+ *
+ * 返回 `{ changed: false, detail }` 时 auto.ts 记 skip 而不是失败，也不会每轮重复打 RPC。
+ */
+export async function autoClaimWage(deps: AutoClaimWageDeps = {}): Promise<{ changed: boolean, detail: string }> {
+    const readRecords = deps.readRecords || (() => require('./index').getRestaurantEmploymentRecords());
+    const claimWage = deps.claimWage || ((ids?: string[]) => require('./index').claimRestaurantWage(ids));
+    const nowMs = deps.nowMs || (() => {
+        const { getServerTimeSec } = require('../../utils/utils');
+        return getServerTimeSec() * 1000;
+    });
+    const state = await readRecords();
+    const records = Array.isArray(state?.records) ? state.records : [];
+    if (!records.length) return { changed: false, detail: '暂无兼职工资记录' };
+    const hasPendingRewards = (Array.isArray(state?.pendingRewards) ? state.pendingRewards : [])
+        .some((reward: any) => positive(reward?.itemId) && positive(reward?.amount));
+    if (!hasPendingRewards) return { changed: false, detail: '暂无待领取的兼职工资' };
+    const { data, save } = (deps.history || defaultWageHistory)();
+    const now = nowMs();
+    let skippedNoWage = 0;
+    for (const record of records) {
+        const id = employmentId(record?.employmentId ?? record?.employment_id);
+        const claimable = Array.isArray(record?.claimableRewards)
+            ? record.claimableRewards
+            : (Array.isArray(record?.claimable_rewards) ? record.claimable_rewards : []);
+        const endMs = Number(record?.endMs ?? record?.end_ms) || 0;
+        const claimedAt = Number(record?.claimedAt ?? record?.claimed_at) || 0;
+        const wageDone = Number(data[`wage:${id}`]) || 0;
+        const wageCool = Number(data[`wage_cool:${id}`]) || 0;
+        if (!id || wageDone > now || wageCool > now || claimedAt !== 0 || !positive(endMs)
+            || endMs + WAGE_SETTLE_BUFFER_MS > now || claimable.length !== 1) continue;
+        const [reward] = claimable;
+        const rewardId = reward?.itemId ?? reward?.item_id ?? reward?.id;
+        const rewardAmount = reward?.amount ?? reward?.count;
+        if (!positive(rewardId) || !positive(rewardAmount)) continue;
+        let result: any;
+        try {
+            result = await claimWage([id]);
+        } catch (cause: any) {
+            const { isGatewayYieldError } = require('../../utils/low-priority-gate');
+            if (isGatewayYieldError(cause)) throw cause;
+            if (!isNoClaimableWageError(cause)) throw cause;
+            skippedNoWage += 1;
+            const seenAt = Number(data[`wage_seen:${id}`]) || 0;
+            const retriedBefore = seenAt > now;
+            const pastSettleWindow = now - endMs >= WAGE_TERMINAL_AFTER_END_MS;
+            const reason = record?.reason || 0;
+            const endAt = record?.endAt ?? record?.end_at ?? 0;
+            if (retriedBefore || pastSettleWindow) {
+                data[`wage:${id}`] = now + WEEK;
+                delete data[`wage_cool:${id}`];
+                delete data[`wage_seen:${id}`];
+                save();
+                wageLog(deps, `兼职记录 #${id} 无待领工资（code=1054321，reason=${reason}），已跳过后续自动领取`, {
+                    employmentId: id, reason, endAt,
+                });
+            } else {
+                data[`wage_cool:${id}`] = now + WAGE_RETRY_COOLDOWN_MS;
+                data[`wage_seen:${id}`] = now + WEEK;
+                save();
+                wageLog(deps, `兼职记录 #${id} 暂未结算或无待领工资（code=1054321，reason=${reason}），30 分钟后复查一次`, {
+                    employmentId: id, reason, endAt,
+                });
+            }
+            continue;
+        }
+        data[`wage:${id}`] = now + WEEK;
+        delete data[`wage_cool:${id}`];
+        delete data[`wage_seen:${id}`];
+        save();
+        return { changed: true, detail: wageClaimDetail(result, id) };
+    }
+    if (skippedNoWage > 0) return { changed: false, detail: '当前兼职记录暂无可领工资，已跳过或进入冷却' };
+    return { changed: false, detail: '没有已结束且可领取的兼职工资' };
 }

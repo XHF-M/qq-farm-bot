@@ -1,6 +1,6 @@
 import catalog from '../../activity-data/restaurant-2026122801.json';
 
-const { logWarn, serverTimeToLocalMs } = require('../../utils/utils');
+const { log, logWarn, serverTimeToLocalMs } = require('../../utils/utils');
 const { inScene, send: sendRaw, restaurantFromScene, RESTAURANT_SCENE } = require('./transport');
 const { createRestaurantActions } = require('./actions');
 const { getDataFile } = require('../../config/runtime-paths');
@@ -227,6 +227,49 @@ function createRestaurantService(deps: any) {
     async function readRestaurant() {
         const reply = await rpc(RESTAURANT_SERVICE, 'getRestaurant', 'GetRestaurantRequest', 'GetRestaurantReply');
         return reply?.restaurant || null;
+    }
+
+    /**
+     * 读餐厅场景的任务列表（TaskService.TaskInfo, global_scene_id=3）。
+     * 自动偷师要用它识别「去某机器人餐厅偷师某道菜」的定向任务；失败返回空数组，不阻断派学。
+     * 单测注入的 types 里没有任务协议时直接返回空，不发请求。
+     */
+    async function readRestaurantTasks(): Promise<any[]> {
+        try {
+            const reqType = types.TaskInfoRequest;
+            const respType = types.TaskInfoReply;
+            if (!reqType || !respType) return [];
+            const payload = Buffer.from(reqType.encode(reqType.fromObject({ global_scene_id: 3 })).finish());
+            const { body } = await sender('gamepb.taskpb.TaskService', 'TaskInfo', payload);
+            const reply = respType.decode(body);
+            const info = reply?.task_info || {};
+            const rows = [
+                ...(Array.isArray(info.growth_tasks) ? info.growth_tasks : []),
+                ...(Array.isArray(info.daily_tasks) ? info.daily_tasks : []),
+                ...(Array.isArray(info.tasks) ? info.tasks : []),
+            ];
+            const seen = new Set<number>();
+            const out: any[] = [];
+            for (const task of rows) {
+                const id = Number(task?.id) || 0;
+                if (id > 0) {
+                    if (seen.has(id)) continue;
+                    seen.add(id);
+                }
+                out.push({
+                    id,
+                    desc: String(task?.desc || ''),
+                    progress: Number(task?.progress) || 0,
+                    totalProgress: Number(task?.total_progress) || 0,
+                    isClaimed: !!task?.is_claimed,
+                    isUnlocked: task?.is_unlocked !== false,
+                    params: Array.isArray(task?.params) ? task.params.map((value: any) => String(value)) : [],
+                });
+            }
+            return out;
+        } catch {
+            return [];
+        }
     }
 
     /**
@@ -857,28 +900,48 @@ function createRestaurantService(deps: any) {
         };
     }
 
-    /** 离线结算（OfflineSettlement）：离线期间的营业额与经验。 */
+    /**
+     * 离线结算（OfflineSettlement）：离线期间的营业额与经验。
+     *
+     * 字段与 proto 一一对应（restaurantpb.proto OfflineSettlement）：
+     *   offline_seconds / started_at_ms / main_sold_count / side_sold_count / coin / exp
+     * proto 里没有 claimed / customer_count / rewards，旧 DTO 读这些不存在的字段，
+     * 导致离线时长、顾客数、「已领」全是假值（2026-12-31 修正）。
+     */
     function offlineSettlementDto(raw: any) {
         if (!raw) return null;
-        const rewards = Array.isArray(raw.rewards) ? raw.rewards.map(itemDto) : [];
         return {
-            durationMs: str(raw.duration_ms),
+            offlineSeconds: num(raw.offline_seconds),
+            startedAtMs: str(raw.started_at_ms),
+            mainSoldCount: num(raw.main_sold_count),
+            sideSoldCount: num(raw.side_sold_count),
             coin: str(raw.coin),
             exp: str(raw.exp),
-            customerCount: num(raw.customer_count),
-            rewards,
-            claimed: !!raw.claimed,
         };
     }
 
-    /** 营业预测（BusinessForecast）。 */
+    /** 离线结算是否有实际内容（服务端可能返回一个全 0 的空壳）。 */
+    function hasOfflineSettlementValue(raw: any): boolean {
+        if (!raw) return false;
+        return num(raw.offline_seconds) > 0
+            || num(raw.main_sold_count) > 0
+            || num(raw.side_sold_count) > 0
+            || Number(str(raw.coin)) > 0
+            || Number(str(raw.exp)) > 0;
+    }
+
+    /**
+     * 营业预测（BusinessForecast）：sell_out_at_ms / coin_per_hour / exp_per_hour / orders_per_hour。
+     * 旧 DTO 读的 forecast_coin / forecast_exp / forecast_customers / taken 在 proto 里都不存在，
+     * 面板「今日预测」一直是 0（2026-12-31 修正）。
+     */
     function forecastDto(raw: any) {
         if (!raw) return null;
         return {
-            forecastCoin: str(raw.forecast_coin),
-            forecastExp: str(raw.forecast_exp),
-            forecastCustomers: num(raw.forecast_customers),
-            taken: !!raw.taken,
+            sellOutAtMs: str(raw.sell_out_at_ms),
+            coinPerHour: str(raw.coin_per_hour),
+            expPerHour: str(raw.exp_per_hour),
+            ordersPerHour: str(raw.orders_per_hour),
         };
     }
 
@@ -1034,6 +1097,44 @@ function createRestaurantService(deps: any) {
             employedCount,
             totalWage: String(unclaimedWage),
             unclaimedWage: String(unclaimedWage),
+        };
+    }
+
+    /**
+     * 雇佣记录（自动领兼职工资退避用，F-23/上游 3cddaded）。
+     *
+     * 返回：
+     *   records        每条记录的雇佣编号 / 结束时间 / 是否已领 / 可领奖励；
+     *   pendingRewards 未结算待领奖励汇总（无此项时自动领取直接跳过）。
+     */
+    async function readEmploymentRecords() {
+        const reply = await rpc(STAFF_SERVICE, 'getEmploymentRecords', 'GetEmploymentRecordsRequest', 'GetEmploymentRecordsResponse', {});
+        const endMsOf = (value: any) => {
+            const n = Number(str(value)) || 0;
+            if (!n) return 0;
+            return n > 1e12 ? n : n * 1000;
+        };
+        return {
+            records: (Array.isArray(reply?.records) ? reply.records : []).map((row: any) => ({
+                employmentId: str(row?.employment_id),
+                job: num(row?.job),
+                endAt: str(row?.end_at),
+                endMs: endMsOf(row?.end_at),
+                reason: num(row?.reason),
+                claimedAt: num(row?.claimed_at),
+                claimableRewards: (Array.isArray(row?.claimable_rewards) ? row.claimable_rewards : [])
+                    .map((item: any) => ({
+                        itemId: str(item?.id),
+                        amount: str(item?.count),
+                        ...itemDto(item),
+                    })),
+            })),
+            pendingRewards: (Array.isArray(reply?.pending_rewards) ? reply.pending_rewards : [])
+                .map((item: any) => ({
+                    itemId: str(item?.id),
+                    amount: str(item?.count),
+                    ...itemDto(item),
+                })),
         };
     }
 
@@ -1394,9 +1495,14 @@ function createRestaurantService(deps: any) {
      */
     async function processRestaurantOrders(payloadOverride?: any) {
         return serializeMutation(async () => {
+            // allowEmpty：即使没有到点订单也发一次 ProcessOrders（只带 timestamp）。
+            // 离线结算没有独立 RPC，只能靠 ProcessOrders 触发入账；之前 claimRestaurantOffline
+            // 走这里时被 skipped 提前返回，连请求都没发，离线收益永远领不到（2026-12-31 修正）。
+            const allowEmpty = payloadOverride?.allowEmpty === true;
             const input: any = payloadOverride && typeof payloadOverride === 'object'
                 ? { ...payloadOverride }
                 : {};
+            delete input.allowEmpty;
             // 服务端按毫秒校验 timestamp；传秒会被静默丢弃（不报 rejected_order）
             if (input.timestamp === undefined) input.timestamp = str(Date.now());
             // 结算必须显式带 checkout_order_ids；只传 timestamp 服务端不会结算任何单。
@@ -1414,10 +1520,13 @@ function createRestaurantService(deps: any) {
                 input.checkout_order_ids = readyIds;
             }
             if (!Array.isArray(input.checkout_order_ids) || input.checkout_order_ids.length === 0) {
-                return {
-                    processed: 0, accepted: 0, receipts: [], rejected: [], results: [],
-                    totalCoin: '0', totalExp: '0', skipped: true,
-                };
+                if (!allowEmpty) {
+                    return {
+                        processed: 0, accepted: 0, receipts: [], rejected: [], results: [],
+                        totalCoin: '0', totalExp: '0', skipped: true,
+                    };
+                }
+                input.checkout_order_ids = [];
             }
             const reply = await rpc(ORDER_SERVICE, 'processOrders', 'ProcessOrdersRequest', 'ProcessOrdersReply', input);
             const receipts = (Array.isArray(reply?.receipts) ? reply.receipts : []).map((raw: any) => ({
@@ -1654,6 +1763,7 @@ function createRestaurantService(deps: any) {
         types, rpc, sender, readRestaurant, str, num, itemDto, fail, serializeMutation,
         dishById, ingredientById, ingredientDto,
         enterHostScene, leaveHostScene, openRestaurantVisit, summarizeVisitorView,
+        readRestaurantTasks,
     });
 
     /**
@@ -1952,16 +2062,42 @@ function createRestaurantService(deps: any) {
         });
     }
 
-    /** 领取离线结算：靠 ProcessOrders 一起结（离线收益在 GetRestaurant 的 offline_settlement 里只读）。 */
+    /**
+     * 领取离线结算。
+     *
+     * 离线收益没有单独的领取 RPC（RestaurantOrderService 只有 ProcessOrders 一个方法），
+     * 只能靠 ProcessOrders 触发入账。之前直接调 processRestaurantOrders()，没有到点订单时
+     * 会被 skipped 提前返回、连请求都不发 → 离线收益永远领不到（2026-12-31 修正）。
+     * 现在传 allowEmpty：即使没有到点订单，也带 timestamp 发一次 ProcessOrders。
+     */
     async function claimRestaurantOffline() {
         return serializeMutation(async () => {
             const restaurant = await readRestaurant();
             const settlement = restaurant?.offline_settlement;
             if (!settlement) return { claimed: false, reason: 'no-settlement' };
-            if (settlement.claimed) return { claimed: false, reason: 'already-claimed' };
-            // 离线结算是 ProcessOrders 的副产物：先结算订单，服务端顺带把离线部分入账
-            const result = await processRestaurantOrders();
-            return { claimed: true, ...result };
+            if (!hasOfflineSettlementValue(settlement)) return { claimed: false, reason: 'empty-settlement' };
+            const offlineSeconds = num(settlement.offline_seconds);
+            const mainSoldCount = num(settlement.main_sold_count);
+            const sideSoldCount = num(settlement.side_sold_count);
+            const coin = str(settlement.coin);
+            const exp = str(settlement.exp);
+            log('餐厅', `领取离线收益：离线 ${offlineSeconds}s，主餐 ${mainSoldCount} 份 / 配餐 ${sideSoldCount} 份，+${coin} 金币 +${exp} 经验`, {
+                module: 'restaurant', event: '餐厅离线', offlineSeconds, mainSoldCount, sideSoldCount, coin, exp,
+            });
+            const result = await processRestaurantOrders({ allowEmpty: true });
+            // 回读一次：看服务端是否把 offline_settlement 清掉（清掉 = 已入账，用于诊断）
+            const after = await readRestaurant().catch(() => null);
+            const cleared = !hasOfflineSettlementValue(after?.offline_settlement);
+            return {
+                claimed: true,
+                cleared,
+                coin,
+                exp,
+                offlineSeconds,
+                mainSoldCount,
+                sideSoldCount,
+                ...result,
+            };
         });
     }
 
@@ -2533,6 +2669,14 @@ function createRestaurantService(deps: any) {
             readyOrderCount: readyOrders.length,
             customerLimit: dto.limits.totalLimit,
             tablePlaceIds: tables,
+            /** 已摆放家具（灶台配比/自动调岗用）：只带判定需要的编号与实例号。 */
+            layout: Array.isArray(restaurant?.layout?.furnitures)
+                ? restaurant.layout.furnitures.map((f: any) => ({
+                    instanceId: str(f?.instance_id),
+                    itemId: str(f?.item_id),
+                    level: num(f?.level),
+                }))
+                : [],
             freePlaceCount: tables.filter((id: string) => !occupiedPlaces.has(id)).length,
             trashCount: dto.social.trashes.length,
             unclaimedWage,
@@ -2544,7 +2688,7 @@ function createRestaurantService(deps: any) {
             dishSlotFills: restockSlots,
             /** 本轮生效的补货阈值百分比，日志与面板都用它说明口径。 */
             restockThresholdPercent,
-            hasOfflineSettlement: !!restaurant?.offline_settlement && !restaurant.offline_settlement.claimed,
+            hasOfflineSettlement: hasOfflineSettlementValue(restaurant?.offline_settlement),
             staffCount: dto.staffs.length,
             staffLimit: dto.limits.employeeLimit,
             canHire: dto.staffs.length < dto.limits.employeeLimit,
@@ -2649,6 +2793,8 @@ function createRestaurantService(deps: any) {
             myLevel?: number,
             /** gid → 好友农场等级（可选）：只是「对方更高级可能菜更多」的排序加权。 */
             friendLevels?: Record<string, number>,
+            /** 任务列表（可选）：不传时自己读一次餐厅任务，用于识别「去某机器人餐厅偷师某道菜」的定向目标。 */
+            tasks?: any[],
         } = {},
     ) {
         const fast = options.fast === true;
@@ -2659,6 +2805,7 @@ function createRestaurantService(deps: any) {
         const deadline = Number(options.deadline) || 0;
         // auto-social 是社交后端的车道，只借用它导出的纯函数与档案读写，本文件不加业务逻辑。
         const social = require('./auto-social');
+        const studyTargets = require('./study-targets');
         const { getEffectiveKnownQqFriendGids } = require('../friend/gid-manager');
         const fromCaller: string[] = (Array.isArray(hostGids) ? hostGids : []).map((gid: any) => str(gid));
         const knownFriends: any[] = getEffectiveKnownQqFriendGids() || [];
@@ -2685,8 +2832,23 @@ function createRestaurantService(deps: any) {
             isStudyable,
             now: nowMs,
         });
-        /** 排好序的目标：已确认有可学菜的 → 没扫过的 → 接待位满的 → 上一轮那位/过期待复查的。 */
-        const ordered: string[] = [...plan.primary, ...plan.fallback].map((entry: any) => entry.gid);
+        /**
+         * 排好序的目标：定向任务（机器人餐厅 + 指定菜）最前 → 已确认有可学菜的 → 没扫过的 →
+         * 接待位满的 → 上一轮那位/过期待复查的。
+         */
+        const taskRows = Array.isArray(options.tasks) ? options.tasks : await readRestaurantTasks();
+        const taskTargets = studyTargets.activeStudyTaskTargets(taskRows)
+            .filter((target: any) => !!target.gid && target.gid !== '0' && target.gid !== selfGid);
+        const taskEntries = taskTargets.map((target: any) => ({
+            gid: String(target.gid), hostType: 1, taskRecipeId: Number(target.recipeId) || 0,
+        }));
+        const taskGids = new Set(taskEntries.map((entry: any) => entry.gid));
+        const ordered: Array<{ gid: string, hostType: number, taskRecipeId: number }> = [
+            ...taskEntries,
+            ...[...plan.primary, ...plan.fallback]
+                .filter((entry: any) => !taskGids.has(entry.gid))
+                .map((entry: any) => ({ gid: entry.gid, hostType: 0, taskRecipeId: 0 })),
+        ];
         const markBusy = (hostGid: string) => {
             marks[hostGid] = social.withStudyHostBusy(marks[hostGid], nowMs + STUDY_HOST_COOLDOWN_MS, nowMs);
         };
@@ -2700,7 +2862,7 @@ function createRestaurantService(deps: any) {
             try {
                 const reply = await dispatchRestaurantStudy(hostGid, target.dishId, hostType);
                 lastStudyHostGid = hostGid;
-                return { dispatched: true, hostGid, ...reply, dishName: target.dishName, ...(locked ? { locked } : {}) };
+                return { dispatched: true, hostGid, dishId: target.dishId, ...reply, dishName: target.dishName, ...(locked ? { locked } : {}), taskTargets: taskTargets.length };
             } catch (error: any) {
                 if (isStudyNotOpenError(error)) {
                     locked += 1;
@@ -2718,54 +2880,82 @@ function createRestaurantService(deps: any) {
             }
         };
         try {
-            for (const hostGid of ordered) {
-                if (tried >= scanLimit) break;
+            for (const entry of ordered) {
+                const hostGid = entry.gid;
+                const taskRecipeId = Number(entry.taskRecipeId) || 0;
+                if (tried >= scanLimit && !taskRecipeId) break;
                 // 极速模式已经比出候选、且本轮剩余时长不够再扫下一个好友：提前落袋，别把派遣挤没。
                 if (fast && best && deadline > 0 && deadline - Date.now() < STUDY_DISPATCH_RESERVE_MS) break;
                 const until = Number(marks[hostGid]?.busyUntil) || 0;
-                if (until > nowMs) continue;
+                // 定向任务不受普通好友的冷却档案拦：任务目标必须优先推进。
+                if (!taskRecipeId && until > nowMs) continue;
                 tried += 1;
                 let candidates: any[] = [];
                 let hostType = 0;
-                try {
-                    const result = await getRestaurantStudyCandidates(hostGid, 0);
-                    candidates = result.candidates || [];
-                } catch (error: any) {
-                    // 偷师未开放（餐厅等级不足，可能是自己或对方）：按跳过处理，不记失败也不触发退避。
-                    if (isStudyNotOpenError(error)) {
-                        locked += 1;
-                        marks[hostGid] = social.studyHostMarkLocked({
-                            myLevel, code: studyErrorCode(error), now: nowMs,
-                        });
-                        continue;
-                    }
-                    // 系统 NPC/BOT 餐厅用 host_type=0 会抛 1005030，回退 BOT 再试一次
+                if (taskRecipeId) {
+                    hostType = 1;
                     try {
-                        const botResult = await getRestaurantStudyCandidates(hostGid, 1);
-                        candidates = botResult.candidates || [];
-                        hostType = 1;
-                    } catch (botError: any) {
-                        if (isStudyNotOpenError(botError)) {
+                        const result = await getRestaurantStudyCandidates(hostGid, 1);
+                        candidates = result.candidates || [];
+                    } catch (error: any) {
+                        if (isStudyNotOpenError(error)) {
                             locked += 1;
                             marks[hostGid] = social.studyHostMarkLocked({
-                                myLevel, code: studyErrorCode(botError), now: nowMs,
+                                myLevel, code: studyErrorCode(error), now: nowMs,
                             });
                             continue;
                         }
-                        lastReason = `读取好友可学菜失败：${botError?.message || botError}`;
-                        markBusy(hostGid);
+                        lastReason = `读取任务机器人餐厅可学菜失败：${error?.message || error}`;
                         continue;
+                    }
+                } else {
+                    try {
+                        const result = await getRestaurantStudyCandidates(hostGid, 0);
+                        candidates = result.candidates || [];
+                    } catch (error: any) {
+                        // 偷师未开放（餐厅等级不足，可能是自己或对方）：按跳过处理，不记失败也不触发退避。
+                        if (isStudyNotOpenError(error)) {
+                            locked += 1;
+                            marks[hostGid] = social.studyHostMarkLocked({
+                                myLevel, code: studyErrorCode(error), now: nowMs,
+                            });
+                            continue;
+                        }
+                        // 系统 NPC/BOT 餐厅用 host_type=0 会抛 1005030，回退 BOT 再试一次
+                        try {
+                            const botResult = await getRestaurantStudyCandidates(hostGid, 1);
+                            candidates = botResult.candidates || [];
+                            hostType = 1;
+                        } catch (botError: any) {
+                            if (isStudyNotOpenError(botError)) {
+                                locked += 1;
+                                marks[hostGid] = social.studyHostMarkLocked({
+                                    myLevel, code: studyErrorCode(botError), now: nowMs,
+                                });
+                                continue;
+                            }
+                            lastReason = `读取好友可学菜失败：${botError?.message || botError}`;
+                            markBusy(hostGid);
+                            continue;
+                        }
                     }
                 }
                 // 读到可学菜就先把「学到哪」写进档案（含外菜系未收录的新菜），派学失败也不丢这份情报。
                 // 没有可学菜时同一个构造器给出 exhausted（记下下次解锁等级，到点或升级后才复查）。
                 marks[hostGid] = social.studyHostMarkLearnable(candidates, { myLevel, now: nowMs });
                 if (!candidates.length) {
-                    lastReason = '好友的菜都没有可学空间';
+                    lastReason = taskRecipeId ? '任务指定餐厅暂无可学菜' : '好友的菜都没有可学空间';
+                    continue;
+                }
+                const selectable = taskRecipeId
+                    ? candidates.filter((candidate: any) => Number(candidate.dishId) === taskRecipeId)
+                    : candidates;
+                if (!selectable.length) {
+                    lastReason = '任务指定的菜当前不可学';
                     continue;
                 }
                 // 优先同菜系（`is_my_cuisine`），其次熟练度离上限最远的（能学得多）。
-                const ranked = candidates.slice().sort((a, b) => {
+                const ranked = selectable.slice().sort((a, b) => {
                     if (fast) return compareStudyCandidate(a, b, preferMain);
                     if (a.isMyCuisine !== b.isMyCuisine) return a.isMyCuisine ? -1 : 1;
                     const roomA = (Number(a.proficiencyCap) || 0) - (Number(a.totalProficiency) || 0);
@@ -2773,7 +2963,8 @@ function createRestaurantService(deps: any) {
                     return roomB - roomA;
                 });
                 const target = ranked[0];
-                if (!fast) {
+                // 定向任务直接派（指定菜已命中），不再参与跨好友择优。
+                if (!fast || taskRecipeId) {
                     const result = await tryDispatch(hostGid, hostType, target);
                     if (result) return result;
                     continue;
@@ -2815,6 +3006,7 @@ function createRestaurantService(deps: any) {
                     locked: plan.skippedLocked,
                 },
                 knownLearnable: plan.knownLearnableCount,
+                taskTargets: taskTargets.length,
             };
         } finally {
             try {
@@ -2853,6 +3045,8 @@ function createRestaurantService(deps: any) {
         autoListRestaurantDish: (dishId?: unknown) => sceneRun(() => autoListRestaurantDish(dishId)),
         cleanRestaurantTrash: () => sceneRun(() => cleanRestaurantTrash()),
         claimRestaurantWage: (employmentIds?: unknown) => sceneRun(() => claimRestaurantWage(employmentIds)),
+        /** 雇佣记录（含可领奖励与待结算汇总），自动领工资退避用。 */
+        getRestaurantEmploymentRecords: () => sceneRun(() => readEmploymentRecords()),
         claimRestaurantOffline: () => sceneRun(() => claimRestaurantOffline()),
         getRestaurantStudy: (deadline?: number) => sceneRun(() => getRestaurantStudy(), readQuery(deadline)),
         getRestaurantFriends: (force?: unknown, deadline?: number) => (
@@ -2877,7 +3071,7 @@ function createRestaurantService(deps: any) {
         ),
         autoDispatchRestaurantStudy: (
             hostGids?: unknown[],
-            options?: { fast?: boolean, deadline?: number, myLevel?: number, friendLevels?: Record<string, number> },
+            options?: { fast?: boolean, deadline?: number, myLevel?: number, friendLevels?: Record<string, number>, tasks?: any[] },
         ) => sceneRun(() => autoDispatchRestaurantStudy(hostGids, options)),
         /** 雇主状态（岗位配额/总人数/今日特长），自动雇佣用（F-23）。 */
         getRestaurantEmployerState: () => sceneRun(() => getRestaurantEmployerState()),

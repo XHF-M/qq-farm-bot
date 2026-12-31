@@ -196,8 +196,22 @@ export interface RestaurantActivityDto {
     score: { buildScore: string, buildLevel: number, decorLevel: number } | null
     expansion: { level: number, nextLevelCost: { itemId: string, count: string } | null } | null
   }
-  offlineSettlement: { coin: string, exp: string, customerCount: number, durationMs: string, claimed: boolean } | null
-  forecast: { forecastCoin: string, forecastExp: string, forecastCustomers: number, taken: boolean } | null
+  /** 离线结算（proto: OfflineSettlement，没有 claimed 字段；有值即待入账） */
+  offlineSettlement: {
+    offlineSeconds: number
+    startedAtMs: string
+    mainSoldCount: number
+    sideSoldCount: number
+    coin: string
+    exp: string
+  } | null
+  /** 营业预测（proto: BusinessForecast） */
+  forecast: {
+    sellOutAtMs: string
+    coinPerHour: string
+    expPerHour: string
+    ordersPerHour: string
+  } | null
   social: { moochRemaining: number, moochQuota: number, trashes: Array<{ trashId: string }> } | null
   learners: Array<{ dishId: string, dishName: string, name: string, learnedSec: string, planStudySec: string }>
   buffs: Array<{ cfgId: string, name: string, desc: string, effectValue: string, endTime: string }>

@@ -14,9 +14,11 @@ const {
   canHireCandidate,
   candidateBuffsText,
   candidateJobLabel,
+  candidateResting,
   candidateRowKey,
   candidateSourceLabel,
   candidateTierLabel,
+  changeStaffJob,
   confirmHire,
   endAtText,
   hireCostFor,
@@ -28,6 +30,7 @@ const {
   hireTarget,
   initialOf,
   openHire,
+  rebalanceStaffJobs,
   runAction,
   staff,
   staffLimitText,
@@ -36,6 +39,12 @@ const {
   markAvatarBroken,
   setHireDuration,
 } = inject(RESTAURANT_PANEL_KEY)!
+
+/** 在岗员工可调的目标岗位（排除当前岗位）。 */
+function otherRoles(job: number | string) {
+  const current = Number(job || 0)
+  return HIRE_ROLE_OPTIONS.filter(role => role !== current)
+}
 </script>
 
 <template>
@@ -83,7 +92,18 @@ const {
           <h2>在岗</h2>
           <p class="rest-panel__sub">任期到了会自动离岗，续约要重新招聘</p>
         </div>
-        <span class="rs-pill is-line">{{ staff.staffs.length }} 人在岗</span>
+        <div class="rs-pills">
+          <button
+            type="button"
+            class="btn btn--sm"
+            :disabled="busy || !staff.staffs.length"
+            title="按当前灶台数量把在岗员工调到合适岗位（厨师=灶台数，保安 1 人，其余服务员）"
+            @click="rebalanceStaffJobs"
+          >
+            按灶台配比调岗
+          </button>
+          <span class="rs-pill is-line">{{ staff.staffs.length }} 人在岗</span>
+        </div>
       </div>
       <div v-if="staff.staffs.length" class="rest-table-wrap">
         <table class="rest-table">
@@ -94,6 +114,7 @@ const {
               <th class="is-num">任期至</th>
               <th>加成</th>
               <th>状态</th>
+              <th>调岗</th>
             </tr>
           </thead>
           <tbody>
@@ -119,6 +140,22 @@ const {
                 </div>
               </td>
               <td><span class="rs-pill" :class="member.canChangeJob ? 'is-warn' : 'is-line'">{{ member.canChangeJob ? '可调岗' : '在岗' }}</span></td>
+              <td>
+                <span v-if="member.canChangeJob" class="rest-stepper">
+                  <button
+                    v-for="role in otherRoles(member.job)"
+                    :key="role"
+                    type="button"
+                    class="btn btn--sm"
+                    :disabled="busy"
+                    :title="`把 ${member.name || member.staffId} 调为${HIRE_ROLE_LABELS[role]}`"
+                    @click="changeStaffJob(member, role)"
+                  >
+                    调为{{ HIRE_ROLE_LABELS[role] }}
+                  </button>
+                </span>
+                <span v-else class="rs-pill is-line">—</span>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -159,6 +196,7 @@ const {
                   </span>
                 </div>
                 <span v-if="candidateBuffsText(candidate)" class="rest-setting__hint">特长：{{ candidateBuffsText(candidate) }}</span>
+                <span v-if="candidateResting(candidate)" class="rs-pill is-warn">休息中</span>
                 <span v-if="candidate.employerShop" class="rs-pill is-warn">已在别家店里上班</span>
               </td>
               <td>{{ candidateJobLabel(candidate) }}</td>
@@ -192,9 +230,11 @@ const {
           </div>
           <div class="rest-modal__body">
             <div class="rest-modal__row"><span>来源</span><b>{{ candidateSourceLabel(hireTarget) }}</b></div>
-            <div class="rest-modal__row"><span>岗位</span><b>{{ candidateJobLabel(hireTarget) }}</b></div>
-            <div v-if="!Number(hireTarget.job)" class="rest-modal__row">
-              <span>安排岗位</span>
+            <div class="rest-modal__row"><span>默认岗位</span><b>{{ candidateJobLabel(hireTarget) }}</b></div>
+            <!-- working_job 只是候选默认岗位（系统 NPC 也给值），游戏里雇用时可自由改工种，
+                 所以选择器常驻，不再只在 job=0 时出现。 -->
+            <div class="rest-modal__row">
+              <span>雇用岗位</span>
               <span class="rest-stepper">
                 <button
                   v-for="role in HIRE_ROLE_OPTIONS"

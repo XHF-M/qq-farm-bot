@@ -435,10 +435,21 @@ async function submitReplaceDish(recipe: RecipeRow) {
   }
 }
 
+/** 离线结算是否有实际内容（proto 没有 claimed；全 0 空壳不算待领）。 */
+const hasOfflineSettlement = computed(() => {
+  const offline = overview.value?.offlineSettlement
+  if (!offline) return false
+  return Number(offline.offlineSeconds || 0) > 0
+    || Number(offline.mainSoldCount || 0) > 0
+    || Number(offline.sideSoldCount || 0) > 0
+    || Number(offline.coin || 0) > 0
+    || Number(offline.exp || 0) > 0
+})
+
 /** 现在能拿：待结算订单 + 未领离线的金币合计（真实值，数字都可核对）。 */
 const nowGain = computed(() => {
   const offline = overview.value?.offlineSettlement
-  const offlineCoin = offline && !offline.claimed ? Number(offline.coin || 0) : 0
+  const offlineCoin = hasOfflineSettlement.value ? Number(offline?.coin || 0) : 0
   return { orders: readyOrders.value.length, offlineCoin, total: offlineCoin }
 })
 
@@ -449,7 +460,7 @@ const claimableWage = computed(() => Number(overview.value?.staffOverview?.uncla
 const todoCount = computed(() => {
   let count = 0
   if (readyOrders.value.length) count++
-  if (overview.value?.offlineSettlement && !overview.value.offlineSettlement.claimed) count++
+  if (hasOfflineSettlement.value) count++
   if ((overview.value?.social?.trashes?.length || 0) > 0) count++
   if (claimableWage.value > 0) count++
   if (restockSlotCount.value > 0) count++
@@ -819,7 +830,6 @@ const RESTAURANT_AUTOMATION_SWITCH_KEYS = [
   // 指定好友送花（F-24）：只送名单里的好友，花材来自店内库存，默认关
   'restaurant_auto_gift_decor',
   'restaurant_auto_claim_offline',
-  'restaurant_auto_seat_customers',
   'restaurant_auto_process_orders',
   'restaurant_auto_restock',
   'restaurant_auto_clean_trash',
@@ -868,6 +878,53 @@ const decorGiftTextDirty = computed(() => !isDecorGiftGidsEqual(decorGiftText.va
 /** 只改草稿；保存时统一归一化后落盘，跟其它自动化项一致。 */
 function setDecorGiftText(value: string | null | undefined) {
   decorGiftText.value = String(value ?? '')
+}
+
+/**
+ * 送花名单的好友列表：只读 Worker 内存里的农场好友缓存，空了才触发一次同步。
+ * 不合并餐厅好友（那些是 NPC / 餐厅快照），也不打餐厅协议，避免在自动化页压协议。
+ */
+const giftFriends = ref<StudyFriend[]>([])
+const giftFriendsLoading = ref(false)
+const giftFriendsError = ref('')
+async function loadGiftFriends(forceSync = false) {
+  if (giftFriendsLoading.value) return
+  giftFriendsLoading.value = true
+  giftFriendsError.value = ''
+  try {
+    let rows = forceSync ? [] : await fetchStudyFriends('/api/friends/cache')
+    if (!rows.length)
+      rows = await fetchStudyFriends('/api/friends?forceSync=true')
+    giftFriends.value = rows.map(item => ({
+      gid: String(item.gid),
+      name: item.name,
+      avatarUrl: item.avatarUrl,
+    }))
+    if (!giftFriends.value.length)
+      giftFriendsError.value = '好友列表为空：先去「好友」页同步一次，或稍后再试'
+  }
+  catch (cause: any) {
+    giftFriendsError.value = cause?.message || '好友列表读取失败，点「刷新好友」重试'
+  }
+  finally {
+    giftFriendsLoading.value = false
+  }
+}
+
+/** 勾选 / 取消勾选一位好友：改的是同一份 decorGiftText，保存逻辑不变。 */
+function toggleDecorGiftGid(gid: string) {
+  const key = String(gid || '').trim()
+  if (!key) return
+  const current = decorGiftDraftGids.value
+  if (current.includes(key)) {
+    setDecorGiftText(current.filter(item => item !== key).join(', '))
+    return
+  }
+  if (current.length >= DECOR_GIFT_GIDS_MAX) {
+    toast.warning(`送花名单最多选 ${DECOR_GIFT_GIDS_MAX} 个好友`)
+    return
+  }
+  setDecorGiftText([...current, key].join(', '))
 }
 
 const autoSettings = ref<Record<string, any>>({})
@@ -956,9 +1013,8 @@ const AUTO_SWITCH_GROUPS: Array<{
     title: '订单与补货',
     desc: '收益与库存相关，默认开',
     items: [
-      { key: 'restaurant_auto_seat_customers', label: '自动招待顾客', hint: '有空闲桌椅且未达在场顾客上限，上报落座订单' },
       { key: 'restaurant_auto_process_orders', label: '自动结算订单', hint: '到点订单数大于 0' },
-      { key: 'restaurant_auto_claim_offline', label: '自动领离线收益', hint: '存在未领的离线结算' },
+      { key: 'restaurant_auto_claim_offline', label: '自动领离线收益', hint: '仅当服务端下发未领的离线结算时领取（实测离线收益会直接进餐厅金币，多数时候没有可领项）' },
       { key: 'restaurant_auto_restock', label: '自动补货', hint: '已解锁、已上架，且库存百分比 ≤ 补货阈值（阈值 0 = 不满就补）的槽位' },
       { key: 'restaurant_auto_clean_trash', label: '自动清垃圾', hint: '垃圾数量大于 0' },
       { key: 'restaurant_auto_research', label: '自动研发新菜', hint: '没有菜品在研发中且可研发数量大于 0（按配方扣美食金币；要求先试配时自动揭示配方并试配）' },
@@ -1278,11 +1334,7 @@ async function saveAutoSettings() {
     const servedThreshold = await verifyAutoSettingsSaved(id)
     if (!restockThresholdSaved({ [RESTOCK_THRESHOLD_KEY]: servedThreshold }, automation[RESTOCK_THRESHOLD_KEY])) {
       autoSettings.value = { ...autoSettings.value, [RESTOCK_THRESHOLD_KEY]: automation[RESTOCK_THRESHOLD_KEY] }
-      autoSettingsError.value = `补货阈值没存住：服务端现在读回来是 ${servedThreshold ?? '空'}%，请刷新后重试`
-      toast.warning(autoSettingsError.value)
-    }
-    else {
-      toast.success('自动化开关已保存')
+      autoSettingsError.value = `补货阈值没存住：本地后台读回来是 ${servedThreshold ?? '空'}%，请刷新后重试（若仍失败，重启本地后台）`
     }
     // 保存后重拉一次快照：自动研发开关会影响可研发清单的读取
     refreshAutomationResearchable()
@@ -1455,6 +1507,9 @@ async function loadTab(version = loadSequence) {
   }
   if (activeTab.value === 'auto' && !autoSettingsLoaded.value)
     void loadAutoSettings()
+  // 自动化页的送花名单要列好友勾选：进页拉一次好友缓存
+  if (activeTab.value === 'auto' && !giftFriends.value.length && !giftFriendsLoading.value)
+    void loadGiftFriends()
   // 偷学页要列好友：进页就拉，别让用户先点一次「去偷学」才看得到人
   if (activeTab.value === 'study' && !studyFriends.value.length && !studyFriendsLoading.value)
     void loadStudyFriends()
@@ -2186,8 +2241,18 @@ function candidateRowKey(candidate: RestaurantStaffDto['candidates'][number]) {
   return `uid:${uid || candidate.name || candidate.staffId}`
 }
 
+/**
+ * 候选是否在休息中：StaffCandidate.state=3 是好友休息中（实网快照：state 1=可雇 2=已在别家上班 3=休息中）。
+ * 休息中的好友 working_job 为 0，直接发 HireStaff 会被服务端拒（1054326）。
+ */
+function candidateResting(candidate: RestaurantStaffDto['candidates'][number]) {
+  return Number(candidate.hireState) === 3
+}
+
 /** 岗位名：优先用后端翻好的 jobName（working_job → 厨师/服务员/保安），再兜底本地映射。 */
 function candidateJobLabel(candidate: RestaurantStaffDto['candidates'][number]) {
+  if (candidateResting(candidate))
+    return '休息中'
   if (candidate.jobName)
     return candidate.jobName
   if (candidate.job === 1)
@@ -2204,6 +2269,7 @@ function candidateJobLabel(candidate: RestaurantStaffDto['candidates'][number]) 
  * 已在别家店里上班（employerShop）的候选两个来源都不能雇。
  */
 function canHireCandidate(candidate: RestaurantStaffDto['candidates'][number]) {
+  if (candidateResting(candidate)) return false
   if (candidate.employerShop) return false
   if (Number(candidate.source) === 2) {
     const gid = String(candidate.gid || '')
@@ -2214,6 +2280,7 @@ function canHireCandidate(candidate: RestaurantStaffDto['candidates'][number]) {
 
 /** 雇用按钮禁用原因（可用时为空串，作为 title 不显示）。 */
 function hireCandidateHint(candidate: RestaurantStaffDto['candidates'][number]) {
+  if (candidateResting(candidate)) return '好友正在休息中，暂不可雇佣'
   if (candidate.employerShop) return '该候选已在别家店里上班，不能雇用'
   if (canHireCandidate(candidate)) return ''
   return Number(candidate.source) === 2 ? '服务端没有返回好友 gid' : '服务端没有返回可雇用的 cfgId'
@@ -2300,6 +2367,15 @@ function confirmHire() {
   const targetId = Number(target.gid || 0)
   if (Number.isSafeInteger(targetId) && targetId > 0) payload.targetId = targetId
   void operateAction('hire', payload, `已雇佣 ${target.name || target.staffId}`)
+}
+
+async function changeStaffJob(member: RestaurantStaffDto['staffs'][number], job: number) {
+  if (busy.value || !member?.canChangeJob || Number(member.job) === Number(job)) return
+  await operateAction('changeStaffJob', { employmentId: member.employmentId, job: Number(job) }, '已调整员工岗位')
+}
+
+function rebalanceStaffJobs() {
+  void operateAction('rebalanceStaffJobs', {}, '已按灶台配比调整岗位')
 }
 
 // ---- 装修：布局预览 / 保存 ----
@@ -2455,6 +2531,7 @@ provide(RESTAURANT_PANEL_KEY, {
   effectCount,
   sortedOrders,
   nowGain,
+  hasOfflineSettlement,
   restockSlotCount,
   slotStats,
   slotGroups,
@@ -2579,7 +2656,10 @@ provide(RESTAURANT_PANEL_KEY, {
   hireTierLabelFor,
   openHire,
   confirmHire,
+  changeStaffJob,
+  rebalanceStaffJobs,
   candidateJobLabel,
+  candidateResting,
   candidateTierLabel,
   candidateRowKey,
   canHireCandidate,
@@ -2644,6 +2724,11 @@ provide(RESTAURANT_PANEL_KEY, {
   decorGiftSavedGids,
   DECOR_GIFT_GIDS_KEY,
   DECOR_GIFT_GIDS_MAX,
+  giftFriends,
+  giftFriendsLoading,
+  giftFriendsError,
+  loadGiftFriends,
+  toggleDecorGiftGid,
   HIRE_ROLES_KEY,
   HIRE_HOURS_KEY,
   HIRE_LIMIT_KEY,

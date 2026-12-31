@@ -18,6 +18,7 @@ const RPC_STEP_GAP_MS = 180;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const { logWarn } = require('../../utils/utils');
 const { decodeReplyIsolated } = require('./transport');
+const { activeStudyTaskTargets } = require('./study-targets');
 
 const RECIPE_SERVICE = 'gamepb.restaurantpb.RestaurantRecipeService';
 const RESTAURANT_SERVICE = 'gamepb.restaurantpb.RestaurantService';
@@ -71,6 +72,8 @@ const LABELS: Record<string, string> = {
     trial: '菜品试做',
     revealRecipe: '查看试做配方',
     hire: '雇佣员工',
+    changeStaffJob: '调整员工岗位',
+    rebalanceStaffJobs: '按灶台配比调整员工岗位',
     previewLayout: '预览装修布局',
     saveLayout: '保存装修布局',
     buyMallGoods: '购买餐厅商城商品',
@@ -107,6 +110,7 @@ function createRestaurantActions(ctx: any) {
         types, rpc, sender, readRestaurant, str, num, itemDto, fail, serializeMutation,
         dishById, ingredientById, ingredientDto,
         enterHostScene, leaveHostScene, openRestaurantVisit, summarizeVisitorView,
+        readRestaurantTasks,
     } = ctx;
 
     function intValue(value: any, label: string, min = 0, max = Number.MAX_SAFE_INTEGER): number {
@@ -292,7 +296,15 @@ function createRestaurantActions(ctx: any) {
             if (targetId > 0) target.target_id = targetId;
             const reply = await rpc(STAFF_SERVICE, 'hireStaff', 'HireStaffRequest', 'HireStaffResponse', { targets: [target] });
             const result = (reply?.results || [])[0] || null;
-            if (result && num(result.code) > 0) fail(`雇佣失败（错误码 ${num(result.code)}）`, 'RESTAURANT_HIRE_FAILED');
+            if (result && num(result.code) > 0) {
+                const code = num(result.code);
+                // 1054326 = RestaurantStaffCandidateCooldown（game.js 枚举）：候选处于雇佣冷却，
+                // 对应候选 state=3（客户端文案「休息中」），冷却期内不可雇。
+                const message = code === 1054326
+                    ? '好友正在休息中（候选冷却），暂不可雇佣（错误码 1054326）'
+                    : `雇佣失败（错误码 ${code}）`;
+                fail(message, 'RESTAURANT_HIRE_FAILED');
+            }
             const staff = result?.staff || null;
             const name = String(staff?.profile?.name || '')
                 || (source === 2 ? `好友 ${targetId}` : `员工 ${cfgId}`);
@@ -313,6 +325,137 @@ function createRestaurantActions(ctx: any) {
                 costs: reply?.total_cost ? [itemDto(reply.total_cost)] : [],
                 notice: `已雇佣 ${name}`,
             };
+        });
+    }
+
+    // ==================== 员工调岗（ChangeStaffJob） ====================
+
+    function staffJobName(job: number): string {
+        const staffAuto = require('./auto-staff');
+        return staffAuto.STAFF_ROLE_NAMES[job] || `岗位 ${job}`;
+    }
+
+    function unconfirmedJobReplyError(): any {
+        return Object.assign(new Error('员工岗位调整回执未确认，请核对在岗状态'), {
+            code: 'RESTAURANT_STAFF_JOB_UNCONFIRMED',
+            outcomeUnknown: true,
+        });
+    }
+
+    /** 调岗前复核官方当前状态，避免对不可换岗、已离岗或目标岗位已满的员工提交请求。 */
+    async function verifyStaffJobChange(staffId: string, job: number) {
+        const staffAuto = require('./auto-staff');
+        const overview = await rpc(STAFF_SERVICE, 'getEmployOverview', 'GetEmployOverviewRequest', 'GetEmployOverviewResponse', {});
+        const employer = overview?.employer_state || {};
+        const staffs = Array.isArray(employer?.staffs) ? employer.staffs : [];
+        const staff = staffs.find((s: any) => staffAuto.employmentId(s?.employment_id ?? s?.employmentId) === staffId);
+        if (!staff) fail('员工已不在岗，请刷新后重试', 'RESTAURANT_STAFF_JOB_INVALID');
+        if (staff.can_change_job === false) fail('该员工当前不可调整岗位', 'RESTAURANT_STAFF_JOB_INVALID');
+        const from = Number(staff.job ?? staff.role);
+        if (![1, 2, 3].includes(from)) fail('员工当前岗位无法确认', 'RESTAURANT_STAFF_JOB_INVALID');
+        if (from === job) fail(`员工已在${staffJobName(job)}岗位`, 'RESTAURANT_STAFF_JOB_INVALID');
+        const quotas = Array.isArray(employer?.quotas) ? employer.quotas : [];
+        const row = quotas.find((q: any) => Number(q?.job ?? q?.role) === job);
+        if (row) {
+            const rawMax = Number(row.max ?? row.field3 ?? 0);
+            const count = staffs.filter((s: any) => Number(s.job ?? s.role) === job).length;
+            if (Number.isSafeInteger(rawMax) && rawMax > 0 && count >= rawMax)
+                fail(`${staffJobName(job)}岗位名额已满`, 'RESTAURANT_STAFF_JOB_FULL');
+        }
+        return { staff, from };
+    }
+
+    async function changeStaffJob(payload: any) {
+        return serializeMutation(async () => {
+            const staffAuto = require('./auto-staff');
+            const staffId = staffAuto.employmentId(payload.employmentId ?? payload.employment_id);
+            if (!staffId) fail('员工雇佣编号无效', 'RESTAURANT_INVALID_INPUT');
+            const job = intValue(payload.job ?? payload.role, '岗位', 1, 3);
+            const before = await verifyStaffJobChange(staffId, job);
+            const reply = await rpc(STAFF_SERVICE, 'changeStaffJob', 'ChangeStaffJobRequest', 'ChangeStaffJobResponse', {
+                employment_id: staffId,
+                job,
+            });
+            const updated = reply?.staff;
+            if (!updated
+                || staffAuto.employmentId(updated.employment_id ?? updated.employmentId) !== staffId
+                || Number(updated.job) !== job) {
+                throw unconfirmedJobReplyError();
+            }
+            const name = String(updated?.profile?.name || before.staff?.profile?.name || `员工 ${staffId}`);
+            return {
+                action: 'changeStaffJob',
+                completed: 1,
+                employmentId: staffId,
+                job,
+                from: before.from,
+                notice: `已将 ${name} 从${staffJobName(before.from)}调整为${staffJobName(job)}`,
+            };
+        });
+    }
+
+    async function rebalanceStaffJobs(payload: any) {
+        return serializeMutation(async () => {
+            const staffAuto = require('./auto-staff');
+            const rawRoles = payload.roles ?? [1, 2, 3];
+            const roles = [...new Set((Array.isArray(rawRoles) ? rawRoles : []).map(Number).filter((r: number) => [1, 2, 3].includes(r)))];
+            if (!roles.length) fail('请至少选择一个岗位', 'RESTAURANT_INVALID_INPUT');
+
+            const [getReply, overview] = await Promise.all([
+                rpc(RESTAURANT_SERVICE, 'getRestaurant', 'GetRestaurantRequest', 'GetRestaurantReply'),
+                rpc(STAFF_SERVICE, 'getEmployOverview', 'GetEmployOverviewRequest', 'GetEmployOverviewResponse', {}),
+            ]);
+            const restaurant = getReply?.restaurant;
+            if (!restaurant || !restaurant?.profile?.name) fail('餐厅尚未创建', 'RESTAURANT_NOT_CREATED');
+            const employer = overview?.employer_state;
+            if (!employer || !num(employer?.max_staffs)) fail('员工岗位数据不可用', 'RESTAURANT_EMPLOYEE_UNKNOWN');
+            const staffs = Array.isArray(employer?.staffs) ? employer.staffs : [];
+            const layout = Array.isArray(restaurant?.layout?.furnitures)
+                ? restaurant.layout.furnitures.map((f: any) => ({ instanceId: str(f?.instance_id), itemId: str(f?.item_id) }))
+                : [];
+            if (staffAuto.countStoves(layout) === null) {
+                return { action: 'rebalanceStaffJobs', completed: 0, notice: '未读取到灶台布局，无法计算岗位配比' };
+            }
+            const plans = staffAuto.planRoleRebalance({
+                staffs,
+                capacity: num(employer?.max_staffs),
+                quotas: (Array.isArray(employer?.quotas) ? employer.quotas : []).map((q: any) => ({
+                    job: num(q?.job),
+                    count: num(q?.count),
+                    max: num(q?.max),
+                })),
+                layout,
+            }, roles);
+            if (!plans.length) {
+                return { action: 'rebalanceStaffJobs', completed: 0, notice: '当前员工岗位已符合灶台配比' };
+            }
+            const details: string[] = [];
+            const failures: string[] = [];
+            let completed = 0;
+            for (const plan of plans) {
+                try {
+                    const reply = await rpc(STAFF_SERVICE, 'changeStaffJob', 'ChangeStaffJobRequest', 'ChangeStaffJobResponse', {
+                        employment_id: plan.employmentId,
+                        job: plan.to,
+                    });
+                    const updated = reply?.staff;
+                    if (!updated
+                        || staffAuto.employmentId(updated.employment_id ?? updated.employmentId) !== plan.employmentId
+                        || Number(updated.job) !== plan.to) {
+                        throw unconfirmedJobReplyError();
+                    }
+                    const name = String(updated?.profile?.name || plan.name);
+                    details.push(`已将 ${name} 从${staffJobName(plan.from)}调整为${staffJobName(plan.to)}`);
+                    completed += 1;
+                } catch (cause: any) {
+                    if (cause?.outcomeUnknown) throw cause;
+                    failures.push(`${plan.name}：${cause?.message || '调整失败'}`);
+                }
+            }
+            if (!completed) fail(failures[0] || '员工岗位调整失败', 'RESTAURANT_STAFF_REBALANCE_FAILED');
+            let notice = details.length === 1 ? details[0] : `已调整 ${completed} 名员工岗位：${details.join('；')}`;
+            if (failures.length) notice += `；${failures.length} 项失败：${failures.join('；')}`;
+            return { action: 'rebalanceStaffJobs', completed, notice };
         });
     }
 
@@ -367,11 +510,42 @@ function createRestaurantActions(ctx: any) {
     async function saveLayout(payload: any) {
         return serializeMutation(async () => {
             const placements = normalizePlacements(payload.placements);
-            const reply = await rpc(BUILD_SERVICE, 'saveLayout', 'SaveLayoutRequest', 'SaveLayoutReply', {
-                layout_id: num(payload.layoutId ?? payload.layout_id),
-                change: { added: placements, updated: [], removed_instance_ids: [] },
-                name: String(payload.name || ''),
+            const layoutId = num(payload.layoutId ?? payload.layout_id);
+            const change = { added: placements, updated: [], removed_instance_ids: [] };
+            // 官方 SaveLayout 要求服务端先存在与当前布局版本及本次变更一致的预览记录，
+            // 未预览直接保存或预览过期/版本变更会报「缺少有效预览或版本不匹配，需重新预览后保存」。
+            // 在同一场景会话内先执行一次 PreviewSaveLayout，再提交 SaveLayout。
+            const previewReply = await rpc(BUILD_SERVICE, 'previewSaveLayout', 'PreviewSaveLayoutRequest', 'PreviewSaveLayoutReply', {
+                layout_id: layoutId,
+                change,
             });
+            const previewCosts = (previewReply?.costs || []).map(itemDto);
+            const diamondCost = previewCosts.reduce((sum: number, item: any) => (
+                String(item?.id) === '1004' ? sum + Math.abs(Number(item?.count) || 0) : sum
+            ), 0);
+            if (diamondCost > 0 && payload.allowDiamond !== true) {
+                fail(`本次装修需消耗钻石 ×${diamondCost}，请先预览确认后再保存`, 'RESTAURANT_DIAMOND_PROTECTED');
+            }
+            if (Array.isArray(payload.expectedCosts)) {
+                const expectedMap = new Map<string, number>();
+                for (const item of payload.expectedCosts) {
+                    const id = String(item?.itemId ?? item?.id ?? '');
+                    const amount = Math.abs(Number(item?.amount ?? item?.count ?? 0)) || 0;
+                    if (id && id !== '0') expectedMap.set(id, (expectedMap.get(id) || 0) + amount);
+                }
+                for (const item of previewCosts) {
+                    const id = String(item?.id || '');
+                    const actual = Math.abs(Number(item?.count) || 0);
+                    const expected = expectedMap.get(id) || 0;
+                    if (id && actual > expected) {
+                        fail(`装修消耗已变化（${item.name} ×${actual}），请重新预览后保存`, 'RESTAURANT_PRICE_CHANGED');
+                    }
+                }
+            }
+            const saveReq: any = { layout_id: layoutId, change };
+            const layoutName = String(payload.name ?? '').trim();
+            if (layoutName) saveReq.name = layoutName;
+            const reply = await rpc(BUILD_SERVICE, 'saveLayout', 'SaveLayoutRequest', 'SaveLayoutReply', saveReq);
             const costs = (reply?.costs || []).map(itemDto);
             return {
                 action: 'saveLayout',
@@ -811,9 +985,27 @@ function createRestaurantActions(ctx: any) {
 
     // ==================== 拜访好友餐厅 ====================
 
+    function hostTypeValue(value: any): number {
+        const n = Number(value ?? 0);
+        return Number.isSafeInteger(n) && n >= 0 && n <= 10 ? n : 0;
+    }
+
+    /** 手动查看任务机器人时，即使调用方未显式传 host_type，也从当前餐厅任务识别。 */
+    async function resolveVisitHostType(payload: any, gid: string): Promise<number> {
+        if (Object.hasOwn(payload, 'hostType') || Object.hasOwn(payload, 'host_type'))
+            return hostTypeValue(payload.hostType ?? payload.host_type);
+        try {
+            if (typeof readRestaurantTasks === 'function') {
+                const tasks = await readRestaurantTasks();
+                if (activeStudyTaskTargets(tasks).some((target: any) => target.gid === gid)) return 1;
+            }
+        } catch { /* 任务读取失败不阻断普通好友查看 */ }
+        return 0;
+    }
+
     async function visitFriend(payload: any) {
         const gid = gidValue(payload.gid ?? payload.hostGid ?? payload.host_gid);
-        const hostType = num(payload.hostType ?? payload.host_type ?? 0);
+        const hostType = await resolveVisitHostType(payload, gid);
         await enterHostScene(gid, hostType);
         let view: any = null;
         let candidates: any[] = [];
@@ -1109,6 +1301,8 @@ function createRestaurantActions(ctx: any) {
         case 'trial': return trialRecipe(payload);
         case 'revealRecipe': return revealRecipe(payload);
         case 'hire': return hireStaff(payload);
+        case 'changeStaffJob': return changeStaffJob(payload);
+        case 'rebalanceStaffJobs': return rebalanceStaffJobs(payload);
         case 'previewLayout': return previewLayout(payload);
         case 'saveLayout': return saveLayout(payload);
         case 'buyMallGoods': return buyMallGoods(payload);

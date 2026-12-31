@@ -148,6 +148,8 @@ function formatTask(t: any, category: string = 'main', sceneId: number = 0): any
         sceneId: Math.max(0, Math.trunc(toNum(sceneId))),
         progress: toNum(t.progress),
         totalProgress: toNum(t.total_progress),
+        /** 任务结构化参数（餐厅定向偷师任务里带好友 gid / 菜谱 id）。 */
+        params: Array.isArray(t.params) ? t.params.map((value: any) => String(value)).filter(Boolean) : [],
         isClaimed: t.is_claimed,
         isUnlocked: t.is_unlocked,
         shareMultiple: toNum(t.share_multiple),

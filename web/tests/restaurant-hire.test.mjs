@@ -92,3 +92,17 @@ test('默认时长：按候选主档换算，认不出回落 6', () => {
   assert.equal(defaultHireHours({ hireSec: 7200 }), 6)
   assert.equal(defaultHireHours(null), 6)
 })
+
+// ---- 候选状态：休息中的好友（hireState=3）不可雇佣，岗位列不再显示「未定」 ----
+
+test('休息中候选：不可雇、岗位显示休息中、弹窗工种选择器常驻', async () => {
+  const { readFileSync } = await import('node:fs')
+  const panel = readFileSync(new URL('../src/components/restaurant/RestaurantPanel.vue', import.meta.url), 'utf8')
+  const staffVue = readFileSync(new URL('../src/components/restaurant/partitions/StaffPartition.vue', import.meta.url), 'utf8')
+  assert.match(panel, /function candidateResting\([^)]*\)\s*\{\s*return Number\(candidate\.hireState\) === 3/)
+  assert.match(panel, /if \(candidateResting\(candidate\)\) return false/, 'canHireCandidate 要拦休息中')
+  assert.match(panel, /if \(candidateResting\(candidate\)\)\s*\n?\s*return '休息中'/, '岗位列休息中优先于未定')
+  assert.match(panel, /好友正在休息中，暂不可雇佣/)
+  assert.match(staffVue, /candidateResting\(candidate\)[^>]*>休息中</, '行内要有休息中标记')
+  assert.doesNotMatch(staffVue, /v-if="!Number\(hireTarget\.job\)"/, '工种选择器不能只在 job=0 时出现')
+})

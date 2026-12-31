@@ -99,6 +99,8 @@ const REQUEST_TYPES = {
     TrialRecipe: 'RestaurantTrialRecipeRequest',
     RevealRecipe: 'RestaurantRevealRecipeRequest',
     HireStaff: 'RestaurantHireStaffRequest',
+    GetEmployOverview: 'RestaurantGetEmployOverviewRequest',
+    ChangeStaffJob: 'RestaurantChangeStaffJobRequest',
     CreateRestaurant: 'RestaurantCreateRestaurantRequest',
     GetRestaurant: 'RestaurantGetRestaurantRequest',
     PreviewSaveLayout: 'RestaurantPreviewSaveLayoutRequest',
@@ -116,6 +118,7 @@ const REQUEST_TYPES = {
     PreviewResignEmployment: 'RestaurantPreviewResignEmploymentRequest',
     ResignEmployment: 'RestaurantResignEmploymentRequest',
     ClaimWage: 'RestaurantClaimWageRequest',
+    GetEmploymentRecords: 'RestaurantGetEmploymentRecordsRequest',
     TrustCheckStart: 'RestaurantTrustCheckStartRequest',
     TrustCheckDecide: 'RestaurantTrustCheckDecideRequest',
     TrustCheckMarkViewed: 'RestaurantTrustCheckMarkViewedRequest',
@@ -130,6 +133,8 @@ const REPLY_TYPES = {
     TrialRecipe: 'RestaurantTrialRecipeReply',
     RevealRecipe: 'RestaurantRevealRecipeReply',
     HireStaff: 'RestaurantHireStaffResponse',
+    GetEmployOverview: 'RestaurantGetEmployOverviewResponse',
+    ChangeStaffJob: 'RestaurantChangeStaffJobResponse',
     CreateRestaurant: 'RestaurantCreateRestaurantReply',
     GetRestaurant: 'RestaurantGetRestaurantReply',
     PreviewSaveLayout: 'RestaurantPreviewSaveLayoutReply',
@@ -147,6 +152,7 @@ const REPLY_TYPES = {
     PreviewResignEmployment: 'RestaurantPreviewResignEmploymentResponse',
     ResignEmployment: 'RestaurantResignEmploymentResponse',
     ClaimWage: 'RestaurantClaimWageResponse',
+    GetEmploymentRecords: 'RestaurantGetEmploymentRecordsResponse',
     TrustCheckStart: 'RestaurantTrustCheckStartReply',
     TrustCheckDecide: 'RestaurantTrustCheckDecideReply',
     TrustCheckMarkViewed: 'RestaurantTrustCheckMarkViewedReply',
@@ -220,6 +226,17 @@ test('hire：回包 code>0 抛 RESTAURANT_HIRE_FAILED', async () => {
     await assert.rejects(
         () => service.operateRestaurantAction('hire', { cfgId: 9001, tierId: 2, job: 2 }),
         err => err.code === 'RESTAURANT_HIRE_FAILED',
+    );
+});
+
+// 1054326：实网雇休息中的好友（StaffCandidate.state=3）被服务端拒，文案要能直接看懂
+test('hire：1054326 映射为好友休息中文案', async () => {
+    const { service } = await createService({
+        HireStaff: () => ({ results: [{ code: 1054326 }] }),
+    });
+    await assert.rejects(
+        () => service.operateRestaurantAction('hire', { hours: 6, job: 1, source: 2, targetId: 1214550783 }),
+        err => err.code === 'RESTAURANT_HIRE_FAILED' && /休息中/.test(err.message) && /1054326/.test(err.message),
     );
 });
 
@@ -344,17 +361,162 @@ test('create：未开业发 CreateRestaurant', async () => {
     assert.equal(calls.filter(c => c.method === 'CreateRestaurant').length, 1);
 });
 
-test('saveLayout：把 placements 归一成 LayoutChange.added', async () => {
+test('saveLayout：先发 PreviewSaveLayout 再 SaveLayout，把 placements 归一成 LayoutChange.added', async () => {
     const { service, calls } = await createService({
+        PreviewSaveLayout: () => ({ costs: [{ id: 1034, count: 30 }] }),
         SaveLayout: () => ({ costs: [{ id: 1034, count: 30 }], layout: { layout_id: 1 } }),
     });
     const result = await service.operateRestaurantAction('saveLayout', {
         placements: [{ instanceId: 7, placement: { zone_id: 2, position_x: 3, position_y: 4, direction: 1 } }],
     });
-    assert.equal(calls[0].method, 'SaveLayout');
+    assert.deepEqual(calls.map(c => c.method), ['PreviewSaveLayout', 'SaveLayout']);
     assert.equal(calls[0].svc, BUILD_SERVICE);
+    assert.equal(calls[1].svc, BUILD_SERVICE);
     assert.equal(result.placements, 1);
     assert.equal(result.layoutId, '1');
+});
+
+test('saveLayout：预览要扣钻石且没显式 allowDiamond 时拒绝保存，不发 SaveLayout', async () => {
+    const { service, calls } = await createService({
+        PreviewSaveLayout: () => ({ costs: [{ id: 1004, count: 15 }] }),
+        SaveLayout: () => ({ costs: [], layout: { layout_id: 1 } }),
+    });
+    await assert.rejects(
+        () => service.operateRestaurantAction('saveLayout', {
+            placements: [{ instanceId: 7, placement: { zone_id: 2, position_x: 3, position_y: 4, direction: 1 } }],
+        }),
+        err => err.code === 'RESTAURANT_DIAMOND_PROTECTED',
+    );
+    assert.deepEqual(calls.map(c => c.method), ['PreviewSaveLayout']);
+    calls.length = 0;
+    const result = await service.operateRestaurantAction('saveLayout', {
+        allowDiamond: true,
+        placements: [{ instanceId: 7, placement: { zone_id: 2, position_x: 3, position_y: 4, direction: 1 } }],
+    });
+    assert.equal(result.action, 'saveLayout');
+    assert.deepEqual(calls.map(c => c.method), ['PreviewSaveLayout', 'SaveLayout']);
+});
+
+test('saveLayout：实际消耗高于预览时拒绝保存（RESTAURANT_PRICE_CHANGED）', async () => {
+    const { service, calls } = await createService({
+        PreviewSaveLayout: () => ({ costs: [{ id: 1034, count: 40 }] }),
+        SaveLayout: () => ({ costs: [], layout: { layout_id: 1 } }),
+    });
+    await assert.rejects(
+        () => service.operateRestaurantAction('saveLayout', {
+            expectedCosts: [{ itemId: 1034, amount: 30 }],
+            placements: [{ instanceId: 7, placement: { zone_id: 2, position_x: 3, position_y: 4, direction: 1 } }],
+        }),
+        err => err.code === 'RESTAURANT_PRICE_CHANGED',
+    );
+    assert.deepEqual(calls.map(c => c.method), ['PreviewSaveLayout']);
+});
+
+test('changeStaffJob：复核在岗状态后发 ChangeStaffJob，回执确认岗位', async () => {
+    const { service, calls } = await createService({
+        GetEmployOverview: () => ({
+            employer_state: {
+                max_staffs: 4,
+                staffs: [{ employment_id: 77, job: 1, can_change_job: true, profile: { name: '阿珍' } }],
+                quotas: [{ job: 1, count: 1, max: 0 }, { job: 2, count: 0, max: 0 }],
+            },
+        }),
+        ChangeStaffJob: (req) => ({
+            staff: { employment_id: req.employment_id, job: req.job, profile: { name: '阿珍' } },
+        }),
+    });
+    const result = await service.operateRestaurantAction('changeStaffJob', { employmentId: 77, job: 2 });
+    assert.equal(result.completed, 1);
+    assert.equal(result.from, 1);
+    assert.equal(result.job, 2);
+    assert.match(result.notice, /阿珍/);
+    assert.match(result.notice, /厨师.*服务员/);
+    const call = calls.find(c => c.method === 'ChangeStaffJob');
+    assert.ok(call);
+    assert.equal(call.svc, STAFF_SERVICE);
+});
+
+test('changeStaffJob：不可调岗/同岗位/目标岗位满员都在发 RPC 前拒绝', async () => {
+    const base = {
+        GetEmployOverview: () => ({
+            employer_state: {
+                max_staffs: 4,
+                staffs: [
+                    { employment_id: 77, job: 1, can_change_job: false, profile: { name: '阿珍' } },
+                    { employment_id: 78, job: 1, can_change_job: true, profile: { name: '小蔡' } },
+                    { employment_id: 79, job: 3, can_change_job: true, profile: { name: '保安' } },
+                ],
+                quotas: [{ job: 1, count: 2, max: 0 }, { job: 2, count: 0, max: 0 }, { job: 3, count: 1, max: 1 }],
+            },
+        }),
+        ChangeStaffJob: () => ({ staff: { employment_id: 78, job: 2 } }),
+    };
+    const { service, calls } = await createService(base);
+    await assert.rejects(
+        () => service.operateRestaurantAction('changeStaffJob', { employmentId: 77, job: 2 }),
+        err => err.code === 'RESTAURANT_STAFF_JOB_INVALID',
+    );
+    await assert.rejects(
+        () => service.operateRestaurantAction('changeStaffJob', { employmentId: 78, job: 1 }),
+        err => err.code === 'RESTAURANT_STAFF_JOB_INVALID',
+    );
+    await assert.rejects(
+        () => service.operateRestaurantAction('changeStaffJob', { employmentId: 79, job: 3 }),
+        err => err.code === 'RESTAURANT_STAFF_JOB_INVALID',
+    );
+    await assert.rejects(
+        () => service.operateRestaurantAction('changeStaffJob', { employmentId: 78, job: 3 }),
+        err => err.code === 'RESTAURANT_STAFF_JOB_FULL',
+    );
+    assert.equal(calls.some(c => c.method === 'ChangeStaffJob'), false);
+});
+
+test('rebalanceStaffJobs：按灶台数调岗，回执逐个确认并汇总文案', async () => {
+    const { service, calls } = await createService({
+        GetRestaurant: () => ({
+            restaurant: {
+                profile: { name: '阿马的店', level: 3 },
+                layout: {
+                    furnitures: [
+                        { instance_id: 1, item_id: 18020001, level: 1 },
+                        { instance_id: 2, item_id: 18020001, level: 1 },
+                    ],
+                },
+            },
+        }),
+        GetEmployOverview: () => ({
+            employer_state: {
+                max_staffs: 3,
+                staffs: [
+                    { employment_id: 11, job: 2, can_change_job: true, profile: { name: '小甲' } },
+                    { employment_id: 12, job: 2, can_change_job: true, profile: { name: '小乙' } },
+                    { employment_id: 13, job: 1, can_change_job: true, profile: { name: '小丙' } },
+                ],
+                quotas: [{ job: 1, count: 1, max: 0 }, { job: 2, count: 2, max: 0 }, { job: 3, count: 0, max: 1 }],
+            },
+        }),
+        ChangeStaffJob: req => ({
+            staff: { employment_id: req.employment_id, job: req.job, profile: { name: `员工${req.employment_id}` } },
+        }),
+    });
+    const result = await service.operateRestaurantAction('rebalanceStaffJobs', { roles: [1, 2, 3] });
+    assert.equal(result.action, 'rebalanceStaffJobs');
+    assert.equal(result.completed, 2);
+    assert.match(result.notice, /已调整 2 名员工岗位/);
+    assert.equal(calls.filter(c => c.method === 'ChangeStaffJob').length, 2);
+});
+
+test('rebalanceStaffJobs：没有灶台布局时不发 ChangeStaffJob，提示无法计算配比', async () => {
+    const { service, calls } = await createService({
+        GetRestaurant: () => ({ restaurant: { profile: { name: '阿马的店' }, layout: { furnitures: [] } } }),
+        GetEmployOverview: () => ({
+            employer_state: { max_staffs: 3, staffs: [{ employment_id: 11, job: 2, can_change_job: true }], quotas: [] },
+        }),
+    });
+    const result = await service.operateRestaurantAction('rebalanceStaffJobs', { roles: [1, 2, 3] });
+    assert.equal(result.completed, 0);
+    assert.match(result.notice, /未读取到灶台布局/);
+    assert.equal(calls.some(c => c.method === 'ChangeStaffJob'), false);
 });
 
 test('saveLayout：没给家具报参数错误', async () => {
@@ -668,4 +830,94 @@ test('一键补货：all=true 不再发 all，而是按缺口逐槽位 RestockDi
     assert.equal(result.completed, 2);
     assert.deepEqual(result.failures, []);
     assert.deepEqual(calls.map(c => c.method), ['GetRestaurant', 'RestockDish', 'RestockDish']);
+});
+
+test('getRestaurantEmploymentRecords：映射雇佣记录与待结算奖励，供自动领工资退避判定', async () => {
+    const { service, calls } = await createService({
+        GetEmploymentRecords: () => ({
+            records: [{
+                employment_id: 11, job: 2, end_at: 1800000000, reason: 1, claimed_at: 0,
+                claimable_rewards: [{ id: 1034, count: 300 }],
+            }],
+            pending_rewards: [{ id: 1034, count: 300 }],
+        }),
+    });
+    const result = await service.getRestaurantEmploymentRecords();
+    assert.equal(calls[0].method, 'GetEmploymentRecords');
+    assert.equal(result.records.length, 1);
+    assert.equal(result.records[0].employmentId, '11');
+    assert.equal(result.records[0].endMs, 1800000000000);
+    assert.equal(result.records[0].claimableRewards[0].itemId, '1034');
+    assert.equal(result.records[0].claimableRewards[0].amount, '300');
+    assert.equal(result.pendingRewards[0].itemId, '1034');
+    assert.equal(result.pendingRewards[0].amount, '300');
+});
+
+// ---- 2026-12-31：离线收益领取修复（没有到点订单也要发 ProcessOrders） ----
+
+test('claimRestaurantOffline：有离线结算时即使没有到点订单也发 ProcessOrders，不再被 skipped 拦下', async () => {
+    let reads = 0;
+    const { service, calls } = await createService({
+        GetRestaurant: () => {
+            reads += 1;
+            if (reads === 1) {
+                return {
+                    restaurant: {
+                        status: 2,
+                        profile: { level: 5 },
+                        offline_settlement: {
+                            offline_seconds: 600,
+                            started_at_ms: 1798430000000,
+                            main_sold_count: 5,
+                            side_sold_count: 3,
+                            coin: 1200,
+                            exp: 30,
+                        },
+                    },
+                };
+            }
+            return { restaurant: { status: 2, profile: { level: 5 } } };
+        },
+        ProcessOrders: (req) => {
+            assert.equal((req.orders || []).length, 0, '不模拟顾客落座');
+            assert.equal((req.checkout_order_ids || []).length, 0, '没有到点订单也要发');
+            assert.ok(Number(req.timestamp) > 0, '必须带毫秒 timestamp');
+            return { receipts: [] };
+        },
+    });
+    const result = await service.claimRestaurantOffline();
+    assert.equal(result.claimed, true);
+    assert.equal(result.skipped, undefined, '不能再被 processRestaurantOrders 的 skipped 短路');
+    assert.equal(result.coin, '1200');
+    assert.equal(result.exp, '30');
+    assert.equal(result.offlineSeconds, 600);
+    assert.equal(result.mainSoldCount, 5);
+    assert.equal(result.sideSoldCount, 3);
+    assert.equal(result.cleared, true, '回读后 offline_settlement 已清');
+    assert.deepEqual(calls.map(c => c.method), ['GetRestaurant', 'GetRestaurant', 'ProcessOrders', 'GetRestaurant']);
+});
+
+test('claimRestaurantOffline：没有离线结算（或全 0 空壳）不发 ProcessOrders', async () => {
+    const { service, calls } = await createService({
+        GetRestaurant: () => ({
+            restaurant: {
+                status: 2,
+                profile: { level: 5 },
+                offline_settlement: { offline_seconds: 0, main_sold_count: 0, side_sold_count: 0, coin: 0, exp: 0 },
+            },
+        }),
+    });
+    const result = await service.claimRestaurantOffline();
+    assert.equal(result.claimed, false);
+    assert.equal(result.reason, 'empty-settlement');
+    assert.deepEqual(calls.map(c => c.method), ['GetRestaurant']);
+});
+
+test('processRestaurantOrders：默认没有到点订单仍然 skipped，不误发请求', async () => {
+    const { service, calls } = await createService({
+        GetRestaurant: () => ({ restaurant: { status: 2, profile: { level: 5 } } }),
+    });
+    const result = await service.processRestaurantOrders();
+    assert.equal(result.skipped, true);
+    assert.deepEqual(calls.map(c => c.method), ['GetRestaurant']);
 });
