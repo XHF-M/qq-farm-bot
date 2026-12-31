@@ -20,7 +20,6 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
-import { countChangesFromSnapshot } from '@/utils/automation-draft.mjs'
 import { getPlatformClass, getPlatformLabel, useAccountStore } from '@/stores/account'
 import { useAppUpdateStore } from '@/stores/app-update'
 import { getPushChannelLabel, normalizeOfflineConfig, useSettingStore } from '@/stores/setting'
@@ -1531,11 +1530,6 @@ const isOfflineDirty = computed(() =>
   && getOfflineGeneralSnapshot(localOffline.value) !== savedOfflineSnapshot.value,
 )
 const isPasswordFormDirty = computed(() => Boolean(passwordForm.value.old || passwordForm.value.new || passwordForm.value.confirm))
-/** 自动控制页未保存的改动项数（统一保存条与离开提示共用一份口径）。 */
-const automationDirtyCount = computed(() =>
-  countChangesFromSnapshot(localAutomationSettings.value, savedAutomationSnapshot.value),
-)
-
 const hasUnsavedSettings = computed(() =>
   showModal.value
   || (Boolean(savedStrategySnapshot.value) && JSON.stringify(localStrategySettings.value) !== savedStrategySnapshot.value)
@@ -2275,14 +2269,12 @@ onBeforeUnmount(() => {
             v-else
             v-model="localAutomationSettings"
             :saving="automationSaving"
-            :unsaved-count="automationDirtyCount"
             :in-ranch="inRanch"
             :account-id="String(currentAccountId ?? '')"
             :connected="String(runtimeStatus?.accountId || '') === String(currentAccountId) && runtimeStatus?.connection?.connected === true"
             :fertilizer-land-type-options="fertilizerLandTypeOptions"
             :fertilizer-options="fertilizerOptions"
             @save="saveAutomationSettings"
-            @reset="syncLocalAutomationSettings"
           />
         </div>
 

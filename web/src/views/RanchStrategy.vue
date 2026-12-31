@@ -3,15 +3,12 @@ import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
-import AutomationSaveBar from '@/components/settings/AutomationSaveBar.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { useAccountStore } from '@/stores/account'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
-import { countDraftChanges } from '@/utils/automation-draft.mjs'
 
 // 牧场的自动化开关与养殖策略独立成页，避免和农场账号设置混在一起。
 const fertilizerLandTypeOptions = [
@@ -39,8 +36,6 @@ const { currentAccountConnected } = storeToRefs(useStatusStore())
 const { settings, loading: settingsLoading, loadedAccountId } = storeToRefs(settingStore)
 
 const model = ref<any>({})
-/** 已保存快照：保存条用它与草稿比出「有 N 项未保存」。 */
-const savedModel = ref<any>({})
 const ranchAnimalOptions = ref<Array<{ value: number, label: string, kind: string }>>([])
 const animalOptionsLoading = ref(false)
 const animalOptionsError = ref('')
@@ -62,17 +57,12 @@ function ranchAutomationOnly(automation: Record<string, unknown>) {
 function syncFromStore() {
   if (!settings.value) {
     model.value = {}
-    savedModel.value = {}
     return
   }
   const next = JSON.parse(JSON.stringify(settings.value))
   next.automation = { ...next.automation }
   model.value = next
-  savedModel.value = JSON.parse(JSON.stringify(next))
 }
-
-const dirtyCount = computed(() => countDraftChanges(model.value, savedModel.value))
-useUnsavedEditGuard(computed(() => dirtyCount.value > 0))
 
 function showError(cause: unknown, fallback: string) {
   error.value = getApiErrorMessage(cause, fallback)
@@ -192,16 +182,11 @@ async function save() {
           :fertilizer-options="fertilizerOptions"
           @save="save"
         />
-        <AutomationSaveBar
-          :count="dirtyCount"
-          always-visible
-          show-reset
-          :saving="saving"
-          :disabled="waitingForAnimalOptions"
-          label="保存牧场策略"
-          @save="save"
-          @reset="syncFromStore"
-        />
+        <div class="flex justify-end">
+          <BaseButton variant="primary" size="sm" :loading="saving" :disabled="waitingForAnimalOptions" @click="save">
+            保存牧场策略
+          </BaseButton>
+        </div>
       </template>
     </template>
   </div>
