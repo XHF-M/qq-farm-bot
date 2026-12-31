@@ -361,3 +361,133 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
   `ProcessOrders`（`allowEmpty` 路径保留兼容），平时是空操作。
 - 会话：停止/启动账号会让已用过的 Code 立即失效（WS 400）；但扫描后保存的登录缓冲可被自动重登刷新 Code，
   杀进程 ≥ 2 分钟后重启，`POST /api/accounts/1/start` 会触发自动刷新并连上，无需重新扫码。
+
+## 12. 上游搬运：爆单计划双轨映射 + 开业大吉按天折叠（2026-12-31，参考 muyuewang 5872b19a..2fc83ca4）
+
+- `5872b19a`（爆单计划免费/进阶奖励轨道映射）→ 已搬进 `core/src/services/restaurant/actions.ts`：
+  - 真实回包（抓包 2026-12-31 idx193）是 `growth_fund.groups` 双轨：group 1（免费，unlocked/level 有值）与
+    group 2（进阶）各有 45 个档位，**两组的档位都用 `reward(3)` 承载本轨道奖励**、`free_reward(5)` 恒空；
+    旧实现把 group 1 的 `reward` 当成进阶奖励、两组分开各出一行 → 面板 90 行且免费/进阶错位。
+  - 现按 `mapGrowthTrackTier` 逐组读 `reward`，`mergeGrowthTrackTiers` 按同一 `tierId` 合并成 45 行；
+    顶层 legacy `fund.tiers` 只在无 groups 档位时兜底；计划等级取免费组 `level`（实测顶层 `level` 不下发，旧映射恒为 0）；
+    档位阈值取 `conditions[0].target`，新增 `freeCanClaim / paidCanClaim / threshold / serverClaimable / serverReached`。
+  - `claimBattlePassAll` 回退按轨道计数发请求（`tracks = freeCanClaim + paidCanClaim`，同档两轨都可领各发一次
+    `growth_fund_claim{tier_id}`，协议只有 tier_id 没有 group_id）。
+  - 用真实帧验证：level 0→11、tiers 90→45、第 1 档 免费 1036×50（已领）+ 进阶 101673×1（未领）、
+    阈值 0/2500/3250/11000。
+- `5a4a283f` 的第二半（`开业大吉按 unlockDay 分组折叠`）→ 已搬：
+  `web/src/utils/restaurant-opening.mjs`（+ `.d.mts`）、`RestaurantPanel.vue` 的 `openingDayGroups` /
+  `isOpeningDayExpanded` / `toggleOpeningDay`、`.rest-opening-day*` 样式；已完成天默认收起、未完成默认展开，分组头可点。
+  实机验证：真实数据 24 条任务 = 第 1~8 天各 3 条，已完成天收起、其余展开，点开已完成天正常。
+- `5a4a283f` 的第一半（默认直接换菜 + 旧配置迁移 `restaurant_replacement_default_v2`）**未搬**：
+  本 fork 没有 `auto-dishes.ts / restaurant-policy.ts / RestaurantDishPolicy.vue`（无自动换菜/补货规划配置字段），
+  相关代码不存在，不适用。
+- 测试：core 新增 3 条（双轨映射、付费解锁后按轨道可领、`claimBattlePassAll` 同档发 2 次），
+  `restaurant-actions.test.js` 旧「未解锁档位组」断言改成合并后口径；web 新增 `tests/restaurant-opening.test.mjs`（5 条）。
+  core 1234/1234、web 221/221、`vue-tsc -b` 通过，`web/dist` 已重建（`Restaurant-YHQjJGwj.js` / `Restaurant-DwQizNCG.css`）。
+
+## 13. 偷学：系统 NPC 直走 host_type=1 + 跳过原因文案（2026-12-31）
+
+- 根因：`GameFriend` 协议漏了 field 11 `host_type`（客户端 `game.js` 解码 `case 11: c.host_type=e.int32()`，
+  `FriendManager.getHostType` 直接读它），导致 `fetchScene3Friends` 拿不到 NPC 标记；好友一览与自动偷学都只能
+  先按 host_type=0 试一遍，NPC 抛 1005030/1054102 后再回退 BOT，日志出现无意义告警。
+- `core/src/proto/friendpb.proto`：`GameFriend` 补 `int32 host_type = 11`（0 真人 / 1 系统 NPC(BOT) / 3 人形）。
+- `core/src/services/restaurant/index.ts`：
+  - `fetchScene3Friends` 行里带上 `hostType`（host_type=1 → 1，其余 0）；
+  - `getRestaurantFriends` 对 hostType=1 的 NPC 直接 `openRestaurantVisit(gid, 1)`，不再先打 0；
+  - `autoDispatchRestaurantStudy`：scene3 查到的 NPC 记入 `scene3HostTypes`，派学候选查询与派遣直接带 `hostType=1`；
+    BOT 口径查询失败也不再回退 0（只有来源未标 hostType 时才保留旧回退兜底）。
+- 文案：档案剪枝导致本轮没试任何宿主时，`reason` 由「可学的好友都在冷却中（档案跳过 N 位…）」改为
+  「暂无可派学的好友（档案跳过 N 位：…）」；只有真的全在冷却（prune=0）才保留原句。
+- 测试：`core/tests/restaurant-study-targets.test.js` 新增 3 条（NPC 直走 hostType=1、BOT 失败不回退 0、
+  好友一览 NPC 只打一次 hostType=1）；core 全量 1237/1237 通过。
+
+## 14. 好友页 NPC 餐厅缺失：1005029 + 进场读访客视图（2026-12-31）
+
+- 现象（线上）：好友页只列出真人好友卡片，小集 / 阿芹 / 小汤 3 个系统 NPC 落到「同步与冷却」的「未开店」。
+- 根因（线上 session-host 日志 `/app/runtime/session-host-data/logs/combined.log`，不是 `/app/core/data/logs`）：
+  - 每次同步，3 个 NPC 行的 `GetRestaurantVisitorView` 都报 `1005029 FriendPlaymateInteractDisabled`
+    （同玩互动已关闭或任一方关闭同玩开关），线上版本（50a0a6dd）回退白名单只有 1005030/1000020/1054003，
+    不认 1005029 → 不回退、直接按「未开店」落库。
+  - 线上还缺 `GameFriend.host_type`（field 11）解码，NPC 被当真人 host_type=0 去查，因此撞的是同玩开关而不是 BOT 口径。
+- 修复（`core/src/services/restaurant/index.ts`，配合上一轮未提交的 proto host_type 字段）：
+  - 好友行 `hostType=1` 的 NPC 走 `readVisitor(1)`：先 `EnterScene(global_scene_id=3, host_type=1, reason=2)`
+    切进对方餐厅场景，再 `GetRestaurantVisitorView(host_type=1)`，finally `LeaveScene`。
+    （访客视图对 BOT 要先进场景才认，和上游 visitFriend「先 EnterScene 再 visitorView」一致；真人仍是一次直读不切场景。）
+  - bot 回退码新增 1005029；`FRIEND_UNAVAILABLE_TEXT` 补 `1005029: 同玩互动已关闭或任一方关闭同玩开关`。
+- 实测（本机 3007 真账号）：`/api/restaurant/friends?force=1` 返回 12 行；阿芹（Lv32 湘菜，在架 3/6，员工 2，学徒 1）
+  与 小汤（Lv28 鲁菜，在架 2/6，员工 2）均 `hostType=1, restaurant!=null, code=0`，3.16s 完成；无 1005029 报错。
+- 测试：`core/tests/restaurant-study-targets.test.js` 新增/扩展 4 条（NPC 进场读、老口径 1005029 自动回退 BOT、
+  BOT 仍失败保留 1005029 文案、真人直读不切场景），core 全量 1240/1240。
+- 上线提醒：线上要生效需先提交并部署；部署后前端无需改（`RestaurantFriend.hostType` 原本就有）。
+
+## 15. 自动上架库存护栏（一期，2026-12-31）
+
+- 评估结论：**不整套搬上游自动换菜**（`auto-dishes.ts` 157 行 + `auto-budget.ts` guard 293 行 + 配置键/面板，调度架构与本 fork `auto.ts` 分叉、`restaurant_auto_restock` 语义冲突）。只补两个缺口，一期先做库存护栏。
+- 缺口：`autoListRestaurantDish` 换菜不看槽位库存，只要新菜解锁等级/售价更高就替换 → ReplaceDish 会丢旧菜剩余库存（上游默认 `inventory_first` 挡这个）。
+- 改动 `core/src/services/restaurant/index.ts` `autoListRestaurantDish`：
+  - 占位槽替换前过滤 `Number(slot.remaining) > 0` 的槽（只换已售罄的弱槽，挑最弱售罄槽）；
+  - 可替换槽全部有库存时 skipped：`reason = 槽位旧菜还没售完（<菜名> 剩 N 份），售完后再换`，并带 `waitingForSellout: true`；
+  - 空槽位照旧优先填，不受护栏影响。
+- 文案：`web/src/components/restaurant/RestaurantPanel.vue` 自动上架 hint 补「已售罄 / 有库存等售完再换」；`core/src/services/restaurant/auto.ts` 注释同步。
+- 测试：`core/tests/restaurant-list.test.js` 槽位桩支持 `remaining`；原替换用例改为已售罄槽；新增 2 条（有库存不换、有售罄弱槽换它不动有库存槽）。core 全量 1242/1242 通过；web `vue-tsc -b` + `vite build` 通过。
+- 二期（待做）：策略选菜（level/exp/profit/preferred）+ `dish-policy.ts` + 4 个配置键 + AutoPartition 面板，不搬 guard。
+
+## 16. 策略换菜（二期，2026-12-31）
+
+- 新增 `core/src/services/restaurant/dish-policy.ts`（纯函数，参考上游 auto-dishes.ts 口径并适配本 fork catalog）：
+  - `lowestPriceSlot(slots, kind)`：每类只换售价最低的槽（同价取经验低、再按槽位号）；空槽按售价 0 排最前（先填空槽）；
+    未解锁槽不参与；同类型槽里出现 catalog 查不到的菜 → 返回 null（不跳过未知菜猜次低槽）。
+  - `planDishSwaps({ slots, learned, level, strategy, fallbackStrategy, mainDish, sideDish })`：
+    候选 = 已掌握且未占用的同类型菜且 `unlockLevel <= 餐厅等级`；`level`（解锁等级）/ `exp`（每份经验）/
+    `profit`（卖价−成本）取最高分（同分取 dishId 小）；`preferred` 主/配分别按 `mainDish/sideDish`（0 = 该类不换，
+    不比较强度），指定菜不可用时走 `fallbackStrategy`（`none` = 保留当前槽位）；非指定菜严格强于当前槽位菜才换。
+  - 库存护栏（沿用一期）：目标槽旧菜 `remaining > 0` 不换，记入 `waiting`（等旧菜售完）。
+  - 注：当前 catalog 同一等级的菜卖价/经验/成本完全一致，所以 level/exp/profit 实际排序等价；真正有差异的是 `preferred`。
+- `core/src/services/restaurant/index.ts`：
+  - 新增 `autoSelectRestaurantDishes(options)`：读餐厅快照 + 菜谱进度，按策略每类最多 1 次 ReplaceDish；返回 `{changed, detail, decisions, waiting}`。
+  - 新增 `selectWaiting: Map<slotId, dishId>`（服务实例内存）：`autoSelectRestaurantDishes` 每轮先清空再按 `waiting` 重填，
+    换菜成功删对应项；`restockRestaurantDish(all=true)` 与快照补货预检（`dishSlotFills[].paused`、`restockSlots`）跳过这些槽位，
+    避免「自动补货把旧菜补满 → 永远不售罄 → 永远不换菜」的死循环；另导出 `clearRestaurantSelectWaiting()` 在关闭策略换菜时清掉登记。
+- 自动化 `core/src/services/restaurant/auto.ts`：
+  - `RESTAURANT_AUTOMATION_KEYS` 加 `restaurant_auto_select_dish`，flag 名 `selectDish`；进 `RESTAURANT_SNAPSHOT_FLAG_KEYS`，
+    与 research 共用 `options.research` 快照（`listable` 是候选来源）。
+  - 「自动上架」后新增「策略换菜」step：`listable` 非空才调 `selectDish({strategy, fallbackStrategy, mainDish, sideDish})`；
+    关闭时每轮调 `clearSelectWaiting()`。补货跳过文案给 paused 槽标 `·等售完换菜`，并有「其余槽位都已满仓，等售完换菜的槽位不补货」文案。
+- 配置键（默认值/校验/类型/前端类型全链）：
+  - `restaurant_auto_select_dish: false`
+  - `restaurant_dish_strategy: 'level'`（level/exp/profit/preferred）
+  - `restaurant_fallback_strategy: 'none'`（level/exp/profit/none）
+  - `restaurant_main_dish: 0`、`restaurant_side_dish: 0`（0 = 不调整，非负整数）
+  - 校验在 `config/restaurant-automation.ts` 的 `normalizeRestaurantSetting`（非法抛 INVALID_CONFIG）；`shared-state.ts` / `account-config.ts` 的归一化分支，
+    避免被布尔兜底写成 true/false。
+- 前端：
+  - `web/src/components/restaurant/RestaurantPanel.vue`：开关 `restaurant_auto_select_dish`（日常运转-订单与补货）、
+    4 个策略键的 pick/dirty/changedItems/updateDishPolicyField、`ensureRecipes()`（按需拉菜谱供指定菜下拉）；`panel-context.ts` 同步类型；`stores/setting.ts` 同步类型。
+  - `web/src/components/restaurant/partitions/AutoPartition.vue`：「补货与节奏」新增选菜策略下拉；`preferred` 时显示指定主菜/指定配餐（可筛选，选项=已学会同类菜+不调整）/指定菜不可用时下拉。
+- 测试：`core/tests/restaurant-dish-policy.test.js`（12 条：lowestPriceSlot/策略/护栏/等级/未知菜/配置归一化）；
+  `restaurant-list.test.js` +4 条（level 替换、库存等待、preferred、无候选、等售完槽不补货）；`restaurant-auto.test.js` +2 条（策略换菜 step 传参/无候选跳过、关闭清登记）。
+  core 全量 1261/1261；web 221/221；`vue-tsc -b` + `vite build` 通过。本地 3007 已重启新 dist 验证：`/api/settings/save` 存读 5 键一致并已还原默认；浏览器 5199 实机：下拉/指定如预期，保存回读一致。
+
+## 17. 自动雇佣预算读背包美食金币（修复，2026-12-31）
+
+- 现象：开了自动雇佣、岗位空缺 4 个（3 灶台配比：厨师 3 / 服务员 3 / 保安 1，在岗 2 厨师 + 1 服务员），巡查后没雇人，日志只写「没有符合岗位、时长和费用限制的可雇佣对象」。
+- 根因：`getRestaurantAutomationSnapshot()` 的 `coin` 取的是 `dto.profile.coin`，而服务端 `RestaurantProfile.coin` 恒为 0；真实美食金币在背包 `COIN_ITEM_ID(1034)`（主面板 `wallet.coin` 同源，本机实测 996714）。worker 用 `snapshot.coin` 当 `availableCoins`，导致所有工资 5430 的候选都因「工资 > 0 金币」被筛掉。
+- 修复：
+  - `core/src/services/restaurant/index.ts` `getRestaurantAutomationSnapshot(options)` 新增 `hire?: boolean`：为 true 时先 `sleep(RPC_STEP_GAP_MS)` 再 `readWallet()`，`coin` 用背包金币（`hireCoin ?? profile.coin`）；未开雇佣不多读背包。导出包装与 `auto.ts` 的 `getSnapshot` 类型同步。
+  - `core/src/services/restaurant/auto.ts`：`snapshotOptions.hire = true` 仅在 `flags.hire === true` 且非 `claimsOnly` 时带上。
+  - `core/src/services/restaurant/auto-staff.ts` 跳过原因细分：无空缺岗位写「没有空缺岗位（按灶台配比与岗位配额已满）」；有空岗但钱不够写「美食金币不足：<岗位> 候选最低 N 金币，当前可用 M」；其余写「空缺岗位（…）暂无同岗位候选或缺少 N 小时档位」。
+- 说明：当前人才市场 NPC 候选只有厨师（source=1, job=1），好友候选 state=2 不可雇；所以修复后只会补上 1 个厨师（2→3），剩下的服务员/保安空缺要等市场刷出对应岗位候选。灶台数取自布局 `item_id=18020001`（本机 3 个）。
+- 测试：`core/tests/restaurant-display.test.js` +1（快照 hire:true 读背包、未开不读）；`restaurant-auto.test.js` +1（hire 标志时快照带 hire 选项）；`restaurant-auto-staff.test.js` +2（金币不足提示、无同岗位候选提示）。core 全量 1265/1265。
+
+## 18. 自动雇佣按岗位自由派工（修复，2026-12-31）
+
+- 现象：手动「雇用」弹窗里岗位（厨师/服务员/保安）可以自由选，但自动雇佣时所有系统 NPC 候选（`working_job=1` 厨师）只会被派去厨师岗，3 灶台配比下厨师满 3 人后，服务员/保安空缺永远补不上，跳过原因写「暂无同岗位候选」。
+- 实证：`POST /api/restaurant/action {action:'hire', source:1, cfgId:8, job:2, hours:6}` 真实返回 `staff.job=2`（NPC 慢慢 默认厨师 → 服务员），服务端 HireStaffRequest.job 按传入岗位落库，确认岗位可自由改。
+- 修改 `core/src/services/restaurant/auto-staff.ts`：
+  - `selectBestHirePlan`：删掉「NPC 必须 `working_job === open.role`、好友 `working_job>0` 必须同岗」的过滤；NPC 与好友都按空缺岗位生成候选计划，仍用 `evaluateStaffBuffsForRole(candidate.buffs, open.role, ...)` 按目标岗位给特长打分；
+  - `autoHireStaff` 跳过原因统计不再按 `candidate.job` 过滤可用候选，文案改为「空缺岗位（…）暂无可用候选或缺少 N 小时档位」；
+  - 文件头口径第 2 条改写：`working_job` 只是默认岗位，雇用时角色可改（手动弹窗也常驻三岗选择），自动雇佣亦按空岗派工。
+- 文案：`web/src/components/restaurant/RestaurantPanel.vue` 自动雇佣 hint 补「候选可改工种，按缺口岗位派工」。
+- 测试：`core/tests/restaurant-auto-staff.test.js` 好友用例改为 job=3 也能补厨师空岗；最后一条「没有同岗位候选」用例改成「NPC 默认厨师也能补服务员/保安空缺」（含 selectBestHirePlan 选保安岗 + autoHireStaff 实雇 1 次）。core 全量 1265/1265；web `vue-tsc -b` + `vite build` 通过。
+- 线上式实证（本机 3007 新 dist）：08:50:01 巡查日志 `餐厅自动雇佣 保安 悠悠：已雇佣 悠悠`，默认厨师 NPC 被派到保安岗；员工 7/7（厨师 3 / 服务员 3 / 保安 1）满员，与 3 灶台目标配比一致，后续巡查自动雇佣收敛不再雇人。

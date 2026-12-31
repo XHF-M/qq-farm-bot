@@ -63,7 +63,6 @@ const {
   <template v-else-if="recipes">
     <div class="rest-head">
       <div>
-        <h1 class="rest-head__title">菜谱</h1>
         <p class="rest-head__desc">{{ recipeStats.total }} 道全在配置里，有进度的是你碰过的。先筛「可研发」，再按菜系一列看下去。</p>
       </div>
       <div class="rest-head__tools">
@@ -265,27 +264,39 @@ const {
     <!-- 试做：选食材提交 TrialRecipe -->
     <Teleport to="body">
       <div v-if="trialTarget" class="rest-modal" role="dialog" aria-label="试做" @click.self="trialTarget = null">
-        <div class="rest-modal__panel">
+        <div class="rest-modal__panel rest-modal__panel--trial">
           <div class="rest-modal__head">
-            <h3>试做 · {{ trialTarget.name || trialTarget.dishId }}</h3>
+            <div>
+              <h3>试做 · {{ trialTarget.name || trialTarget.dishId }}</h3>
+              <p class="rest-modal__sub">勾选食材提交一次试做；失败累计到一定次数后可查看配方。</p>
+            </div>
             <button type="button" class="rest-modal__close" aria-label="关闭" @click="trialTarget = null">×</button>
           </div>
           <div class="rest-modal__body">
-            <p class="rest-modal__note">勾选食材提交一次试做；失败累计到一定次数后可查看配方。</p>
-            <input v-model="trialQuery" type="text" class="rest-search" placeholder="搜食材名 / ID" aria-label="搜食材">
-            <div class="rest-ing-grid">
+            <div class="rest-trial__bar">
+              <input
+                v-model="trialQuery"
+                type="text"
+                class="rest-search rest-trial__search"
+                placeholder="搜食材名 / ID"
+                aria-label="搜食材"
+              >
+              <span class="rest-trial__count">已选 <b>{{ trialSelected.length }}</b> / {{ recipes?.ingredients?.length || 0 }}</span>
+            </div>
+            <div v-if="trialIngredientOptions.length" class="rest-trial__grid">
               <button
                 v-for="item in trialIngredientOptions"
                 :key="item.ingredientId"
                 type="button"
-                class="rs-pill"
-                :class="trialSelected.includes(String(item.ingredientId)) ? 'is-accent' : 'is-line'"
+                class="rest-trial__chip"
+                :class="{ 'is-on': trialSelected.includes(String(item.ingredientId)) }"
+                :aria-pressed="trialSelected.includes(String(item.ingredientId))"
                 @click="toggleTrialIngredient(String(item.ingredientId))"
               >
                 {{ item.name || `#${item.ingredientId}` }}
               </button>
             </div>
-            <p class="rest-modal__note">已选 {{ trialSelected.length }} 种食材</p>
+            <p v-else class="rest-trial__empty">没有匹配「{{ trialQuery.trim() }}」的食材，换个关键词或清空搜索。</p>
           </div>
           <div class="rest-modal__foot">
             <button type="button" class="btn" @click="trialTarget = null">取消</button>

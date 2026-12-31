@@ -56,7 +56,6 @@ const overview = computed(() => overviewSource.value!)
 <template>
   <div class="rest-head">
     <div>
-      <h1 class="rest-head__title">营业</h1>
       <p class="rest-head__desc">会过期的先拿，能变现的顺手拿，要花成本的放最后。每个按钮旁边写着代价。</p>
     </div>
     <div class="rs-pills">
@@ -106,7 +105,7 @@ const overview = computed(() => overviewSource.value!)
           </button>
         </div>
       </div>
-      <p v-else class="rest-empty">没有到点的订单，下一次巡查 {{ patrolCountdown }} 后</p>
+      <p v-else class="rest-empty">自动营业中，无需手动招待 / 结算，收益持续入账；下一次巡查 {{ patrolCountdown }} 后</p>
     </div>
 
     <div class="rest-todo-group">

@@ -12,7 +12,10 @@ export {};
  *      只有 `max > 0`（如安保 max=1）才受单岗配额限制。上游旧实现把 0 当「没有位置」，
  *      导致厨师/服务员永远招不满。
  *   2. 候选人分两类来源：`source=1` 系统 NPC（按 cfg_id 认人，`target.gid=0`）、
- *      `source=2` 好友（没有 cfg_id，按 `target.gid` 认人，`working_job` 允许 0 = 未定）。
+ *      `source=2` 好友（没有 cfg_id，按 `target.gid` 认人）。候选的 `working_job` 只是
+ *      **默认岗位**：游戏里雇用时可以自由改工种（手动弹窗常驻 厨师/服务员/保安 选择，
+ *      HireStaffRequest.job 传哪个就落哪个），所以自动雇佣按空缺岗位自由派工，
+ *      不能拿 working_job 把候选挡在其它岗位外面（否则 NPC 全默认厨师，服务员/保安空缺永远补不上）。
  *   3. 特长（Buff）打分只看**增益**：同 type 已有更高等级 = 无增益；同 type 同等级但
  *      effectValue 更高 = 半档增益；全新 type = 整档增益。岗位对口（scopeRole 命中）优先。
  */
@@ -621,10 +624,8 @@ export function selectBestHirePlan(input: HirePlanInput): HirePlan | null {
         if (!tiers.length) continue;
 
         for (const open of openRoles) {
-            const workingJob = Number(candidate.job) || 0;
-            // NPC 必须正好缺这个岗；好友的 working_job 允许 0（未定），按岗位自由安排。
-            if (source === 1 && workingJob !== open.role) continue;
-            if (source === 2 && workingJob > 0 && workingJob !== open.role) continue;
+            // working_job 只是候选的默认岗位，雇用时可以自由改工种（见文件头第 2 条）：
+            // NPC 和好友都按空缺岗位派工，不再用 working_job 过滤。
             const score = evaluateStaffBuffsForRole(candidate.buffs, open.role, activeByType);
             for (const tier of tiers) {
                 rawChoices.push({
@@ -801,15 +802,39 @@ export async function autoHireStaff(deps: AutoHireDeps, options: AutoHireOptions
         });
         if (!plan) {
             if (!result.hired.length && !rebalanceNotices.length) {
-                const targets = computeRoleTargets({
-                    staffs: employ?.staffs || [],
-                    capacity: Number(employ?.capacity) || 0,
-                    quotas: employ?.quotas || [],
-                    layout: options.layout,
-                }, roles);
-                const curChef = (employ?.staffs || []).filter((s: any) => Number(s?.job ?? s?.role) === 1).length;
-                if (targets && curChef > targets[1]) {
-                    lastSkip = `当前厨师 ${curChef} 人已超过灶台数（${targets.stoveCount}），已停止继续雇佣厨师`;
+                const staffs = employ?.staffs || [];
+                const capacity = Number(employ?.capacity) || 0;
+                const quotas = employ?.quotas || [];
+                const targets = computeRoleTargets({ staffs, capacity, quotas, layout: options.layout }, roles);
+                const openRoles = [...new Set(roles)].filter((role: number) => {
+                    if (!staffVacancy(staffs, capacity, quotas, role)) return false;
+                    const count = staffs.filter((s: any) => Number(s?.job ?? s?.role) === role).length;
+                    return !targets || count < targets[role as 1 | 2 | 3];
+                });
+                const curChef = staffs.filter((s: any) => Number(s?.job ?? s?.role) === 1).length;
+                if (!openRoles.length) {
+                    lastSkip = targets && curChef > targets[1]
+                        ? `当前厨师 ${curChef} 人已超过灶台数（${targets.stoveCount}），已停止继续雇佣厨师`
+                        : '没有空缺岗位（按灶台配比与岗位配额已满）';
+                } else {
+                    // 有空岗但没选出人：把「钱不够」和「没有可用候选/时长档」分开说，别再糊成一句。
+                    // 岗位可自由改工种，所以不再按候选 working_job 过滤。
+                    const matching = (candidates || []).filter((c: any) => Number(c.hireState) === 1
+                        && (Number(c.source) === 1 || (options.allowFriend === true && Number(c.source) === 2)));
+                    let minShortWage = 0;
+                    for (const c of matching) {
+                        for (const tier of c.hireCosts || []) {
+                            if (!positive(tier?.tierId) || Number(tier?.hireSec) !== Number(hours) * 3600) continue;
+                            const wage = Number(tier?.count) || 0;
+                            if (!positive(wage)) continue;
+                            if (positive(options.coinLimit) && wage > Number(options.coinLimit)) continue;
+                            if (wage > availableCoins && (!minShortWage || wage < minShortWage)) minShortWage = wage;
+                        }
+                    }
+                    const roleText = openRoles.map((role: number) => STAFF_ROLE_NAMES[role] || `岗位 ${role}`).join('/');
+                    lastSkip = minShortWage > 0
+                        ? `美食金币不足：${roleText} 候选最低 ${minShortWage} 金币，当前可用 ${availableCoins}`
+                        : `空缺岗位（${roleText}）暂无可用候选或缺少 ${hours} 小时档位`;
                 }
             }
             break;

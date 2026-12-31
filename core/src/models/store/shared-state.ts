@@ -182,6 +182,16 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_auto_research: false,
         /** 餐厅：自动上架新菜（研发学会后自动补空槽位，或替换更弱的同类型菜，默认关） */
         restaurant_auto_list_dish: false,
+        /** 餐厅：策略换菜（按选菜策略换主餐/配餐各一个售价最低的已售罄槽，默认关） */
+        restaurant_auto_select_dish: false,
+        /** 餐厅：选菜策略（level 解锁等级 / exp 经验 / profit 利润 / preferred 指定菜品，默认 level） */
+        restaurant_dish_strategy: 'level',
+        /** 餐厅：指定菜品不可用时的备选策略（level / exp / profit / none=保留当前槽位，默认 none） */
+        restaurant_fallback_strategy: 'none',
+        /** 餐厅：指定主菜 dishId（0 = 不调整） */
+        restaurant_main_dish: 0,
+        /** 餐厅：指定配餐 dishId（0 = 不调整） */
+        restaurant_side_dish: 0,
         /** 餐厅：给指定好友送装饰花（每轮最多 3 束，亲密度满额跳过，默认关） */
         restaurant_auto_gift_decor: false,
         /** 餐厅：送花好友 gid 白名单（≤100；空数组 = 一个都不送，绝不退化成送全部好友） */
@@ -460,6 +470,17 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = restaurantHireLimit(srcAutomation[key]);
             continue;
         }
+        // 策略换菜（二期）：策略是字符串枚举、指定菜是数值 ID，不能被布尔兜底吃掉。
+        if (key === 'restaurant_dish_strategy' || key === 'restaurant_fallback_strategy'
+            || key === 'restaurant_main_dish' || key === 'restaurant_side_dish') {
+            const fallback = (DEFAULT_ACCOUNT_CONFIG.automation as any)[key];
+            try {
+                (automation as any)[key] = srcAutomation[key] === undefined
+                    ? fallback
+                    : normalizeRestaurantSetting(key, srcAutomation[key]);
+            } catch { (automation as any)[key] = fallback; }
+            continue;
+        }
         // 宠物犬出行顺序是数组，必须走专用归一化并复制，避免各账号共享同一个引用。
         if (key === 'travel_auto_dog_priority') {
             automation[key] = normalizeTravelDogPriority((srcAutomation as any)[key]);
@@ -568,6 +589,12 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                 (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
             } else if (k === 'restaurant_hire_roles' || k === 'restaurant_hire_hours' || k === 'restaurant_hire_limit') {
                 // 自动雇佣：岗位是数组、时长/工资上限是数值，落布尔兜底会被写成 true。
+                try {
+                    (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
+                } catch { /* 回退默认值 */ }
+            } else if (k === 'restaurant_dish_strategy' || k === 'restaurant_fallback_strategy'
+                || k === 'restaurant_main_dish' || k === 'restaurant_side_dish') {
+                // 策略换菜：字符串枚举 / 数值 ID，不能被布尔归一化写成 true/false。
                 try {
                     (cfg.automation as any)[k] = normalizeRestaurantSetting(k, v);
                 } catch { /* 回退默认值 */ }

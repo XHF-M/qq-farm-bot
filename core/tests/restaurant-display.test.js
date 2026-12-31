@@ -400,3 +400,27 @@ test('自动化快照：离线结算有内容才算 hasOfflineSettlement，全 0
     const emptyShell = await service.getRestaurantAutomationSnapshot();
     assert.equal(emptyShell.hasOfflineSettlement, false);
 });
+
+test('自动化快照：开启自动雇佣时 coin 读背包美食金币（profile.coin 恒为 0）', async () => {
+    const types = await buildTypes();
+    const { createRestaurantService } = require('../dist/services/restaurant');
+    const deps = createDeps(types, async (_service, method) => {
+        if (method === 'GetRestaurant') {
+            return {
+                body: encode(types, 'RestaurantGetRestaurantReply', {
+                    restaurant: { status: 2, profile: { name: '测试餐厅', level: 12, exp: 0, coin: 0 } },
+                }),
+            };
+        }
+        return { body: encode(types, 'RestaurantRecipeProgressOverview', {}) };
+    });
+    deps.getBag = async () => ({});
+    deps.getBagItems = () => [{ item_id: '1034', count: '996714' }];
+    const service = createRestaurantService(deps);
+
+    const withHire = await service.getRestaurantAutomationSnapshot({ hire: true });
+    assert.equal(withHire.coin, '996714', '自动雇佣预算要读背包美食金币');
+
+    const withoutHire = await service.getRestaurantAutomationSnapshot();
+    assert.equal(withoutHire.coin, '0', '没开自动雇佣不额外读背包');
+});

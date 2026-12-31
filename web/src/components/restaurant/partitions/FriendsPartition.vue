@@ -33,7 +33,6 @@ const overview = computed(() => overviewSource.value!)
 <template>
   <div class="rest-head">
     <div>
-      <h1 class="rest-head__title">好友</h1>
       <p class="rest-head__desc">只列已开店的餐厅。在架菜品、学徒与装修分来自对方快照；可学菜与学费在「偷学」页确认。</p>
     </div>
     <div class="rs-pills">

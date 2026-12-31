@@ -69,14 +69,28 @@ const overview = computed(() => overviewSource.value!)
     </div>
     <div class="rest-stove__figures">
       <div class="rest-stove__now">
-        <span class="rest-stove__label">现在能拿</span>
-        <strong class="rest-stove__num">{{ nowGain.offlineCoin }}</strong>
-        <span class="rest-stove__unit">金币</span>
-        <p class="rest-stove__sub">
-          {{ nowGain.orders ? `${nowGain.orders} 单到点未结算` : '没有到点订单' }}
-          <template v-if="overview.social?.trashes?.length"> · {{ overview.social.trashes.length }} 处垃圾</template>
-          <template v-if="restockSlotCount"> · {{ restockSlotCount }} 槽待补</template>
-        </p>
+        <!-- 方案 A：顾客由服务端按营业预测自动售卖，收益持续入账，没有「到点订单 / 离线结算」可领。
+             此时显示预测时薪，避免永远停在「现在能拿 0 金币 · 没有到点订单」显得没在赚钱。 -->
+        <template v-if="nowGain.orders || hasOfflineSettlement">
+          <span class="rest-stove__label">现在能拿</span>
+          <strong class="rest-stove__num">{{ nowGain.offlineCoin }}</strong>
+          <span class="rest-stove__unit">金币</span>
+          <p class="rest-stove__sub">
+            {{ nowGain.orders ? `${nowGain.orders} 单到点未结算` : '待领离线收益' }}
+            <template v-if="overview.social?.trashes?.length"> · {{ overview.social.trashes.length }} 处垃圾</template>
+            <template v-if="restockSlotCount"> · {{ restockSlotCount }} 槽待补</template>
+          </p>
+        </template>
+        <template v-else>
+          <span class="rest-stove__label">自动营业 · 每小时约</span>
+          <strong class="rest-stove__num">{{ overview.forecast?.coinPerHour || 0 }}</strong>
+          <span class="rest-stove__unit">金币</span>
+          <p class="rest-stove__sub">
+            收益自动入账，无需领取
+            <template v-if="overview.social?.trashes?.length"> · {{ overview.social.trashes.length }} 处垃圾</template>
+            <template v-if="restockSlotCount"> · {{ restockSlotCount }} 槽待补</template>
+          </p>
+        </template>
       </div>
       <dl class="rest-stove__stats">
         <div><dt>美食金币</dt><dd>{{ overview.wallet?.coin || 0 }}</dd></div>
@@ -138,7 +152,7 @@ const overview = computed(() => overviewSource.value!)
           </template>
         </dl>
         <p class="rest-hint">
-          离线期间照常营业，收益自动进餐厅金币，不用手动领
+          在线 / 离线都照常营业：按营业预测自动售卖，金币与经验自动入美食金币，不用手动领
         </p>
         <button
           v-if="hasOfflineSettlement"
@@ -202,7 +216,7 @@ const overview = computed(() => overviewSource.value!)
         <strong class="rest-now__clock" :title="patrolHint">{{ patrolCountdown }}</strong>
         <span class="rest-now__hint">
           <template v-if="readyOrders.length">{{ readyOrders.length }} 单已到点未结算，收益还在顾客桌上</template>
-          <template v-else>没有到点的订单</template>
+          <template v-else>自动营业中，收益持续入账</template>
         </span>
       </div>
     </div>
@@ -239,12 +253,13 @@ const overview = computed(() => overviewSource.value!)
         <div>
           <h2>出餐口</h2>
           <p class="rest-panel__sub">
-            主餐 / 配餐各一组，库存见底会停售。补货与结算在「营业」页
+            主餐 / 配餐各一组，按预测自动售卖，库存见底会停售。补货与结算在「营业」页
           </p>
         </div>
         <div class="rs-pills">
           <span class="rs-pill">{{ slotStats.ready }} 已上架</span>
           <span v-if="restockSlotCount" class="rs-pill is-warn">{{ restockSlotCount }} 待补货</span>
+          <span v-if="overview.forecast?.sellOutAtMs" class="rs-pill is-line">预计 {{ timeText(Number(overview.forecast.sellOutAtMs)) }} 售罄</span>
           <span class="rs-pill is-line">{{ slotStats.unlocked }} / {{ slotStats.total }} 已解锁</span>
         </div>
       </div>

@@ -311,6 +311,12 @@ export interface BattlePassActivityDto {
     paidClaimed: boolean
     freeRewards: Reward[]
     paidRewards: Reward[]
+    /** 免费轨道当前可领（双轨合并后与 paidCanClaim 各自独立） */
+    freeCanClaim: boolean
+    /** 进阶轨道当前可领 */
+    paidCanClaim: boolean
+    /** 档位阈值：conditions[0].target，0 表示旧口径无此字段 */
+    threshold: number
     canClaim: boolean
   }>
   claimableTierIds: number[]

@@ -36,6 +36,7 @@ const RESTAURANT_AUTOMATION_KEYS = [
     'restaurant_auto_claim_wage',
     'restaurant_auto_research',
     'restaurant_auto_list_dish',
+    'restaurant_auto_select_dish',
     'restaurant_auto_study_recall',
     'restaurant_auto_study_tuition',
     'restaurant_auto_study_expose',
@@ -63,7 +64,7 @@ const RESTAURANT_CLAIM_FLAG_KEYS = [
  */
 const RESTAURANT_SNAPSHOT_FLAG_KEYS = [
     'claimOffline', 'processOrders', 'cleanTrash', 'claimWage',
-    'restock', 'giftDecor', 'hire', 'research', 'listDish',
+    'restock', 'giftDecor', 'hire', 'research', 'listDish', 'selectDish',
     'studyRecall', 'studyTuition', 'studyExpose', 'studyDispatch', 'studyFast',
 ] as const;
 
@@ -102,7 +103,7 @@ function restaurantTaskClaimEnabled(automation: any = {}): boolean {
 const RESTAURANT_STUDY_FLAG_KEYS = ['studyRecall', 'studyTuition', 'studyExpose', 'studyDispatch', 'studyFast'] as const;
 
 function createRestaurantAutomation(deps: {
-    getSnapshot: (options?: { study?: boolean, research?: boolean }) => Promise<any>;
+    getSnapshot: (options?: { study?: boolean, research?: boolean, hire?: boolean }) => Promise<any>;
     processOrders: () => Promise<any>;
     restockAll: () => Promise<any>;
     cleanTrash: () => Promise<any>;
@@ -134,6 +135,13 @@ function createRestaurantAutomation(deps: {
     researchDish?: (dishId: string) => Promise<any>;
     /** 自动上架：把已学会但未上架的菜摆到同类型槽位（空槽优先，否则只替换更弱的菜）。 */
     listDish?: (dishId?: string) => Promise<any>;
+    /**
+     * 策略换菜（二期）：按选菜策略（level/exp/profit/preferred）每轮对主餐、配餐各换一个
+     * 售价最低的槽；库存护栏下旧菜没售完时只登记等待、不换。策略参数由调用方随 run 的 flags 传入。
+     */
+    selectDish?: (options?: { strategy?: string, fallbackStrategy?: string, mainDish?: number, sideDish?: number }) => Promise<any>;
+    /** 关闭策略换菜时清掉「等旧菜售完」登记，恢复自动补货。 */
+    clearSelectWaiting?: () => void;
     recallStudy?: (dispatchId: string) => Promise<any>;
     payStudyTuition?: (dispatchId: string) => Promise<any>;
     exposeLearner?: (hostGid: string, learnerGid: string, dispatchId: string) => Promise<any>;
@@ -146,7 +154,7 @@ function createRestaurantAutomation(deps: {
 }) {
     const {
         getSnapshot, restockAll, cleanTrash, claimWage, claimOffline, processOrders,
-        researchDish, listDish, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
+        researchDish, listDish, selectDish, clearSelectWaiting, recallStudy, payStudyTuition, exposeLearner, dispatchStudy, log,
         dailyShareState, claimDailyShare, giftDecor, scheduleStudyWake, autoHire, claimTasks,
     } = deps;
     const sleep = deps.sleep || ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
@@ -230,11 +238,11 @@ function createRestaurantAutomation(deps: {
      * @param options options.claimsOnly 为通知补领模式（F-39）：只跑 RESTAURANT_CLAIM_FLAG_KEYS 里的
      *   领取类动作，购买/补货/雇佣/研发/送花/偷学一律跳过；只领任务这类不需要快照的补领还会省掉那一轮读请求。
      */
-    async function run(rawFlags: Record<string, boolean>, options: RunOptions = {}): Promise<RunSummary> {
+    async function run(rawFlags: Record<string, any>, options: RunOptions = {}): Promise<RunSummary> {
         if (running) return summary();
         const claimsOnly = options.claimsOnly === true;
         // 补领轮只保留领取类 flag：调用方就算把整张开关表丢进来，也不会漏出补货/雇佣/研发这类动作。
-        const flags: Record<string, boolean> = claimsOnly
+        const flags: Record<string, any> = claimsOnly
             ? Object.fromEntries(RESTAURANT_CLAIM_FLAG_KEYS
                 .filter(key => rawFlags[key] === true)
                 .map(key => [key, true]))
@@ -242,12 +250,14 @@ function createRestaurantAutomation(deps: {
         const active = Object.keys(flags).filter(key => flags[key] === true);
         if (!active.length) return summary();
         const studyEnabled = !claimsOnly && RESTAURANT_STUDY_FLAG_KEYS.some(key => flags[key] === true);
-        // 自动上架也依赖快照里的菜谱数据（learned 但未上架的清单），所以跟研发共用 research 快照选项。
-        const researchEnabled = !claimsOnly && (flags.research === true || flags.listDish === true);
+        // 自动上架/策略换菜也依赖快照里的菜谱数据（learned 但未上架的清单），所以跟研发共用 research 快照选项。
+        const researchEnabled = !claimsOnly && (flags.research === true || flags.listDish === true || flags.selectDish === true);
         const needSnapshot = RESTAURANT_SNAPSHOT_FLAG_KEYS.some(key => flags[key] === true);
-        const snapshotOptions: { study?: boolean, research?: boolean } = {};
+        const snapshotOptions: { study?: boolean, research?: boolean, hire?: boolean } = {};
         if (studyEnabled) snapshotOptions.study = true;
         if (researchEnabled) snapshotOptions.research = true;
+        // 自动雇佣要用快照里的美食金币预算（快照读背包）；开了雇佣才让快照顺手读。
+        if (!claimsOnly && flags.hire === true) snapshotOptions.hire = true;
         claims = 0;
         failed = 0;
         completedSteps = 0;
@@ -371,11 +381,14 @@ function createRestaurantAutomation(deps: {
                     const threshold = Number(snapshot.restockThresholdPercent) || 0;
                     const fills = Array.isArray(snapshot.dishSlotFills) ? snapshot.dishSlotFills : [];
                     const detail = fills
-                        .map((slot: any) => `${slot.name || slot.slotId} ${slot.percent == null ? '?' : slot.percent}%(${slot.remaining}/${slot.capacity})`)
+                        .map((slot: any) => `${slot.name || slot.slotId} ${slot.percent == null ? '?' : slot.percent}%(${slot.remaining}/${slot.capacity})${slot.paused ? '·等售完换菜' : ''}`)
                         .join('、');
+                    const hasPaused = fills.some((slot: any) => slot.paused === true);
                     skip('全部补货', threshold > 0
                         ? `没有槽位降到补货阈值 ${threshold}% 以下${detail ? `：${detail}` : ''}`
-                        : `所有槽位都已满仓${detail ? `：${detail}` : ''}`);
+                        : hasPaused
+                            ? `其余槽位都已满仓，等售完换菜的槽位不补货${detail ? `：${detail}` : ''}`
+                            : `所有槽位都已满仓${detail ? `：${detail}` : ''}`);
                 }
             }
 
@@ -469,7 +482,8 @@ function createRestaurantAutomation(deps: {
             }
 
             // ---------- 自动上架 ----------
-            // 研发学会的菜（learned）如果还没上架，自动摆到同类型空槽位；没有空槽位时只替换更弱的菜。
+            // 研发学会的菜（learned）如果还没上架，自动摆到同类型空槽位；没有空槽位时只替换更弱的菜
+            // （库存护栏：旧菜还有库存的槽不换，等售完再换）。
             if (flags.listDish && listDish) {
                 const listable = Array.isArray(snapshot.listable) ? snapshot.listable : [];
                 if (listable.length > 0) {
@@ -486,6 +500,32 @@ function createRestaurantAutomation(deps: {
                 } else {
                     skip('自动上架', '没有已学会但未上架的菜');
                 }
+            }
+
+            // ---------- 策略换菜（二期） ----------
+            // 按选菜策略对主餐、配餐各换一个售价最低的槽（有已解锁空槽先填空槽）。
+            // 库存护栏：旧菜有库存时不换，只登记「等售完」，自动补货会同时跳过那个槽。
+            if (flags.selectDish && selectDish) {
+                const listable = Array.isArray(snapshot.listable) ? snapshot.listable : [];
+                if (listable.length > 0) {
+                    let result: any = null;
+                    const selectOptions = {
+                        strategy: flags.dishStrategy,
+                        fallbackStrategy: flags.fallbackStrategy,
+                        mainDish: flags.mainDish,
+                        sideDish: flags.sideDish,
+                    };
+                    if (await step('策略换菜', async () => { result = await selectDish(selectOptions); })) {
+                        if (result?.changed) done('策略换菜', result.detail || '完成');
+                        else skip('策略换菜', result?.detail || '没有更合适的已掌握菜品可换');
+                    }
+                    await sleep(RESTAURANT_STEP_SPACER_MS);
+                } else {
+                    skip('策略换菜', '没有已学会但未上架的菜');
+                }
+            } else if (!flags.selectDish && clearSelectWaiting) {
+                // 关掉策略换菜后清掉「等售完」登记，别让这些槽位一直不补货。
+                clearSelectWaiting();
             }
 
             // ---------- 偷学 ----------

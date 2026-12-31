@@ -392,3 +392,90 @@ test('餐厅自动化：领工资返回 changed=false 时记跳过、不计失�
     assert.ok(logs.some(row => row.meta?.result === 'skip' && row.meta?.action === '领工资'));
     assert.ok(!logs.some(row => row.meta?.result === 'fail'));
 });
+
+test('餐厅自动化：策略换菜有可上架菜时带策略参数调 selectDish；无候选时跳过', async () => {
+    const options = [];
+    const logs = [];
+    const automation = createRestaurantAutomation({
+        getSnapshot: async () => ({ created: true, listable: [{ dishId: '1903009' }], trashCount: 0 }),
+        processOrders: async () => ({}),
+        restockAll: async () => ({}),
+        cleanTrash: async () => ({}),
+        claimWage: async () => ({}),
+        claimOffline: async () => ({}),
+        selectDish: async (opts) => {
+            options.push(opts);
+            return { changed: true, detail: '主餐槽位1 四川泡菜 → 麻辣白菜（等级优先）' };
+        },
+        log: (_module, message) => logs.push(String(message)),
+        sleep: async () => {},
+    });
+    await automation.run({
+        selectDish: true,
+        dishStrategy: 'exp',
+        fallbackStrategy: 'none',
+        mainDish: 0,
+        sideDish: 0,
+    });
+    assert.deepEqual(options, [{ strategy: 'exp', fallbackStrategy: 'none', mainDish: 0, sideDish: 0 }]);
+    assert.ok(logs.some(row => row.includes('策略换菜')));
+
+    // 没有已学会未上架的菜：不调 selectDish
+    const idle = [];
+    const noCandidate = createRestaurantAutomation({
+        getSnapshot: async () => ({ created: true, listable: [], trashCount: 0 }),
+        processOrders: async () => ({}),
+        restockAll: async () => ({}),
+        cleanTrash: async () => ({}),
+        claimWage: async () => ({}),
+        claimOffline: async () => ({}),
+        selectDish: async () => { idle.push('called'); return { changed: false }; },
+        log: () => {},
+        sleep: async () => {},
+    });
+    await noCandidate.run({ selectDish: true });
+    assert.deepEqual(idle, []);
+});
+
+test('餐厅自动化：关闭策略换菜时清掉「等售完」登记', async () => {
+    let cleared = 0;
+    const automation = createRestaurantAutomation({
+        getSnapshot: async () => ({ created: true, trashCount: 0, readyOrderCount: 0, staffCount: 0 }),
+        processOrders: async () => ({}),
+        restockAll: async () => ({}),
+        cleanTrash: async () => ({}),
+        claimWage: async () => ({}),
+        claimOffline: async () => ({}),
+        selectDish: async () => ({ changed: false }),
+        clearSelectWaiting: () => { cleared += 1; },
+        log: () => {},
+        sleep: async () => {},
+    });
+    await automation.run({ selectDish: false, cleanTrash: true });
+    assert.equal(cleared, 1);
+});
+
+test('餐厅自动化：开了自动雇佣时快照带 hire 选项（用于读背包美食金币预算）', async () => {
+    const optionsSeen = [];
+    const automation = createRestaurantAutomation({
+        getSnapshot: async (options) => {
+            optionsSeen.push(options);
+            return { created: true, coin: '996714', staffCount: 1 };
+        },
+        processOrders: async () => ({}),
+        restockAll: async () => ({}),
+        cleanTrash: async () => ({}),
+        claimWage: async () => ({}),
+        claimOffline: async () => ({}),
+        autoHire: async () => ({ changed: false, detail: '没有空缺岗位' }),
+        log: () => {},
+        sleep: async () => {},
+    });
+    await automation.run({ hire: true });
+    assert.deepEqual(optionsSeen, [{ hire: true }]);
+
+    // 没开雇佣：快照不带 hire 选项，不白读背包
+    optionsSeen.length = 0;
+    await automation.run({ hire: false, cleanTrash: true });
+    assert.deepEqual(optionsSeen, [undefined]);
+});

@@ -58,7 +58,6 @@ const {
       <div class="rest-study__grid">
       <div class="rest-head">
         <div>
-          <h1 class="rest-head__title">偷学</h1>
           <p class="rest-head__desc">到点先召回，再决定今天学哪道。学费按实际学习时长结算。</p>
         </div>
         <button type="button" class="btn btn--sm btn--ghost" :disabled="busy" @click="refreshStudySilently()">刷新</button>

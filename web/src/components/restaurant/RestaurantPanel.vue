@@ -60,6 +60,7 @@ import {
   restockThresholdSaved,
 } from '@/utils/restaurant-restock.mjs'
 import { shouldRunRestaurantLoad } from '@/utils/restaurant-reload.mjs'
+import { groupOpeningTasksByDay } from '@/utils/restaurant-opening.mjs'
 // 面板样式已搬到 restaurant-panel.css（选择器统一 .rest 前缀，等效原 scoped），
 // 这样后续拆到 partitions/*.vue 的子组件内部 DOM 才能吃到样式。
 import './restaurant-panel.css'
@@ -385,6 +386,17 @@ const replaceCandidates = computed(() => {
   return rows.sort((a, b) => Number(b.isCurrentCuisine) - Number(a.isCurrentCuisine)
     || String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN'))
 })
+
+/** 确保菜谱已加载（自动化页「指定菜品」下拉要用）：和上架弹窗/菜谱页共用同一份 `recipes` 缓存。 */
+async function ensureRecipes() {
+  if (recipes.value) return
+  try {
+    recipes.value = await request<RestaurantRecipesDto>('/api/restaurant/recipes')
+  }
+  catch {
+    // 读失败不打断自动化页：下拉退化成只剩「不调整」
+  }
+}
 
 /** 打开上架/替换弹窗：没拉过菜谱就先拉一次（菜谱页和营业页共用 `recipes`）。 */
 async function openReplaceDish(slot: DishSlot) {
@@ -836,6 +848,8 @@ const RESTAURANT_AUTOMATION_SWITCH_KEYS = [
   'restaurant_auto_claim_wage',
   'restaurant_auto_research',
   'restaurant_auto_list_dish',
+  // 策略换菜（二期）：按选菜策略换主餐/配餐售价最低的已售罄槽，默认关
+  'restaurant_auto_select_dish',
   // 偷学四开关（真实经济/社交动作，默认全关）
   'restaurant_auto_study_recall',
   'restaurant_auto_study_tuition',
@@ -863,6 +877,35 @@ const HIRE_ROLES_KEY = 'restaurant_hire_roles'
 const HIRE_HOURS_KEY = 'restaurant_hire_hours'
 const HIRE_LIMIT_KEY = 'restaurant_hire_limit'
 const HIRE_FRIEND_KEY = 'restaurant_hire_friend'
+
+// ---- 策略换菜（二期）：选菜策略 + 指定菜品（口径同后端 core/src/services/restaurant/dish-policy.ts） ----
+const DISH_STRATEGY_KEY = 'restaurant_dish_strategy'
+const DISH_FALLBACK_KEY = 'restaurant_fallback_strategy'
+const MAIN_DISH_KEY = 'restaurant_main_dish'
+const SIDE_DISH_KEY = 'restaurant_side_dish'
+const DISH_STRATEGY_OPTIONS = [
+  { value: 'level', label: '等级优先（解锁等级最高）' },
+  { value: 'exp', label: '经验优先（每份经验最高）' },
+  { value: 'profit', label: '利润优先（卖价−成本最高）' },
+  { value: 'preferred', label: '指定菜品' },
+]
+const DISH_FALLBACK_OPTIONS = [
+  { value: 'none', label: '保留当前槽位' },
+  { value: 'level', label: '等级优先' },
+  { value: 'exp', label: '经验优先' },
+  { value: 'profit', label: '利润优先' },
+]
+function normalizeDishStrategy(value: unknown): string {
+  return ['level', 'exp', 'profit', 'preferred'].includes(String(value)) ? String(value) : 'level'
+}
+function normalizeDishFallback(value: unknown): string {
+  return ['level', 'exp', 'profit', 'none'].includes(String(value)) ? String(value) : 'none'
+}
+/** 指定菜品 dishId：0 或非负整数，非法回落 0（不调整）。 */
+function normalizeDishId(value: unknown): number {
+  const num = Math.floor(Number(value))
+  return Number.isFinite(num) && num >= 0 ? num : 0
+}
 
 /**
  * 送花好友名单（restaurant_decor_gift_gids）的文本框草稿。
@@ -950,6 +993,10 @@ const autoDirty = computed(() => RESTAURANT_AUTOMATION_SWITCH_KEYS.some(
   || normalizeHireHours(autoSettings.value[HIRE_HOURS_KEY]) !== normalizeHireHours(autoSettingsSaved.value[HIRE_HOURS_KEY])
   || normalizeHireLimit(autoSettings.value[HIRE_LIMIT_KEY]) !== normalizeHireLimit(autoSettingsSaved.value[HIRE_LIMIT_KEY])
   || (autoSettings.value[HIRE_FRIEND_KEY] === true) !== (autoSettingsSaved.value[HIRE_FRIEND_KEY] === true)
+  || normalizeDishStrategy(autoSettings.value[DISH_STRATEGY_KEY]) !== normalizeDishStrategy(autoSettingsSaved.value[DISH_STRATEGY_KEY])
+  || normalizeDishFallback(autoSettings.value[DISH_FALLBACK_KEY]) !== normalizeDishFallback(autoSettingsSaved.value[DISH_FALLBACK_KEY])
+  || normalizeDishId(autoSettings.value[MAIN_DISH_KEY]) !== normalizeDishId(autoSettingsSaved.value[MAIN_DISH_KEY])
+  || normalizeDishId(autoSettings.value[SIDE_DISH_KEY]) !== normalizeDishId(autoSettingsSaved.value[SIDE_DISH_KEY])
   || decorGiftTextDirty.value,
 )
 
@@ -975,6 +1022,10 @@ function pickRestaurantAutomation(source: Record<string, any> | null | undefined
   picked[HIRE_HOURS_KEY] = normalizeHireHours(source?.[HIRE_HOURS_KEY])
   picked[HIRE_LIMIT_KEY] = normalizeHireLimit(source?.[HIRE_LIMIT_KEY])
   picked[HIRE_FRIEND_KEY] = source?.[HIRE_FRIEND_KEY] === true
+  picked[DISH_STRATEGY_KEY] = normalizeDishStrategy(source?.[DISH_STRATEGY_KEY])
+  picked[DISH_FALLBACK_KEY] = normalizeDishFallback(source?.[DISH_FALLBACK_KEY])
+  picked[MAIN_DISH_KEY] = normalizeDishId(source?.[MAIN_DISH_KEY])
+  picked[SIDE_DISH_KEY] = normalizeDishId(source?.[SIDE_DISH_KEY])
   return picked
 }
 
@@ -1018,7 +1069,8 @@ const AUTO_SWITCH_GROUPS: Array<{
       { key: 'restaurant_auto_restock', label: '自动补货', hint: '已解锁、已上架，且库存百分比 ≤ 补货阈值（阈值 0 = 不满就补）的槽位' },
       { key: 'restaurant_auto_clean_trash', label: '自动清垃圾', hint: '垃圾数量大于 0' },
       { key: 'restaurant_auto_research', label: '自动研发新菜', hint: '没有菜品在研发中且可研发数量大于 0（按配方扣美食金币；要求先试配时自动揭示配方并试配）' },
-      { key: 'restaurant_auto_list_dish', label: '自动上架新菜', hint: '已学会但未上架的菜：优先补同类型空槽位，没空位时只替换更弱的菜' },
+      { key: 'restaurant_auto_list_dish', label: '自动上架新菜', hint: '已学会但未上架的菜：优先补同类型空槽位；没空位时只替换更弱且已售罄的菜（有库存等售完再换）' },
+      { key: 'restaurant_auto_select_dish', label: '策略换菜', hint: '已学会但未上架的菜里按选菜策略挑最优，换主餐/配餐售价最低且已售罄的槽；旧菜有库存时等售完再换（自动补货同时暂停该槽）' },
     ],
   },
   {
@@ -1048,7 +1100,7 @@ const AUTO_SWITCH_GROUPS: Array<{
     desc: '有空缺岗位时自动挑单次最优候选（特长增益 + 岗位对口优先），默认关闭',
     note: '涉及金币支出',
     items: [
-      { key: 'restaurant_auto_hire', label: '自动雇佣', hint: '有空缺岗位、候选人有匹配时长的档位、工资 ≤ 上限（0 = 不限）且 ≤ 当前可用美食金币' },
+      { key: 'restaurant_auto_hire', label: '自动雇佣', hint: '有空缺岗位、候选人有匹配时长的档位、工资 ≤ 上限（0 = 不限）且 ≤ 当前可用美食金币；候选可改工种，按缺口岗位派工' },
     ],
   },
   {
@@ -1091,6 +1143,14 @@ const autoChangedItems = computed(() => {
     labels.push('单次工资上限')
   if ((autoSettings.value[HIRE_FRIEND_KEY] === true) !== (autoSettingsSaved.value[HIRE_FRIEND_KEY] === true))
     labels.push('允许雇好友')
+  if (normalizeDishStrategy(autoSettings.value[DISH_STRATEGY_KEY]) !== normalizeDishStrategy(autoSettingsSaved.value[DISH_STRATEGY_KEY]))
+    labels.push('选菜策略')
+  if (normalizeDishFallback(autoSettings.value[DISH_FALLBACK_KEY]) !== normalizeDishFallback(autoSettingsSaved.value[DISH_FALLBACK_KEY]))
+    labels.push('指定菜备选策略')
+  if (normalizeDishId(autoSettings.value[MAIN_DISH_KEY]) !== normalizeDishId(autoSettingsSaved.value[MAIN_DISH_KEY]))
+    labels.push('指定主菜')
+  if (normalizeDishId(autoSettings.value[SIDE_DISH_KEY]) !== normalizeDishId(autoSettingsSaved.value[SIDE_DISH_KEY]))
+    labels.push('指定配餐')
   return labels
 })
 
@@ -1163,6 +1223,11 @@ function updateHireLimit(value: string | number | null | undefined) {
 
 /** 已保存的补货阈值（自动补货实际用的那个；草稿未保存时不参与判定预览）。 */
 const savedRestockThreshold = computed(() => clampRestockThreshold(autoSettingsSaved.value[RESTOCK_THRESHOLD_KEY]))
+
+/** 策略换菜参数（选菜策略 / 指定菜备选策略 / 指定主菜 / 指定配餐）：只改草稿，点保存才落盘。 */
+function updateDishPolicyField(key: string, value: string | number) {
+  autoSettings.value = { ...autoSettings.value, [key]: value }
+}
 
 /** 按已保存阈值算出的「这一轮自动补货会补几个槽位」，口径同后端 isRestockNeeded。 */
 const autoRestockDueCount = computed(() => dishSlots.value.filter(slot => slotRestockDue(slot, savedRestockThreshold.value)).length)
@@ -2102,6 +2167,24 @@ function claimOpeningTier(tierId: string) { void operateAction('claimOpeningTier
 function claimBattlePassAll() { void operateAction('claimBattlePassAll', {}, '已领取爆单计划奖励') }
 function claimBattlePassTier(tierId: number) { void operateAction('claimBattlePass', { tierId }, '已领取爆单计划奖励') }
 
+// 开业大吉按解锁天数分组：已完成的天默认收起、未完成默认展开，分组头可手动切换
+const openingDayExpanded = ref<Record<string, boolean>>({})
+const openingDayGroups = computed(() => groupOpeningTasksByDay(activities.value?.opening?.tasks || []))
+function isOpeningDayExpanded(group: { key: string, complete: boolean }) {
+  const override = openingDayExpanded.value[group.key]
+  return typeof override === 'boolean' ? override : !group.complete
+}
+function toggleOpeningDay(group: { key: string, complete: boolean }) {
+  openingDayExpanded.value = { ...openingDayExpanded.value, [group.key]: !isOpeningDayExpanded(group) }
+}
+watch([() => activities.value?.opening?.activityId, accountId], () => {
+  openingDayExpanded.value = {}
+})
+// 双轨合并后的档位：免费已领且（进阶已领或进阶未解锁）才算整档领完
+function battlePassTierClaimed(tier: { freeClaimed: boolean, paidClaimed: boolean }) {
+  return !!tier.freeClaimed && (!!tier.paidClaimed || !activities.value?.battlePass?.unlocked)
+}
+
 // ---- 菜谱：试做 / 揭示配方 ----
 const trialTarget = ref<RecipeRow | null>(null)
 const trialSelected = ref<string[]>([])
@@ -2738,6 +2821,14 @@ provide(RESTAURANT_PANEL_KEY, {
   toggleHireRole,
   setHireHours,
   updateHireLimit,
+  DISH_STRATEGY_KEY,
+  DISH_FALLBACK_KEY,
+  MAIN_DISH_KEY,
+  SIDE_DISH_KEY,
+  DISH_STRATEGY_OPTIONS,
+  DISH_FALLBACK_OPTIONS,
+  updateDishPolicyField,
+  ensureRecipes,
 })
 
 </script>
@@ -2910,7 +3001,6 @@ provide(RESTAURANT_PANEL_KEY, {
         <template v-else>
           <div class="rest-head">
             <div>
-              <h1 class="rest-head__title">我的任务</h1>
               <p class="rest-head__desc">成长任务是长线，日常任务每天 05:00 刷新。可领的先领，别等到过期。</p>
             </div>
             <div class="rs-pills">
@@ -2948,36 +3038,60 @@ provide(RESTAURANT_PANEL_KEY, {
                   一键领取
                 </button>
               </div>
-              <div v-if="activities.opening.tasks.length" class="rest-task-list">
-                <div
-                  v-for="task in activities.opening.tasks"
-                  :key="`ot-${task.taskId}`"
-                  class="rest-task"
-                  :class="{ 'is-claimable': task.canClaim, 'is-claimed': task.claimed }"
+              <div v-if="openingDayGroups.length" class="rest-opening-days">
+                <section
+                  v-for="group in openingDayGroups"
+                  :key="`oday-${group.key}`"
+                  class="rest-opening-day"
+                  :class="{ 'is-complete': group.complete }"
                 >
-                  <div class="rest-task__main">
-                    <strong>{{ task.desc || `任务 ${task.taskId}` }}</strong>
-                    <div class="rest-task__meta">
-                      <span class="rest-task__num">{{ task.progress }} / {{ task.target }}</span>
-                      <span v-if="task.rewards.length" class="rest-task__reward">
-                        +{{ task.rewards.map((r: any) => `${r.name}×${r.count}`).join(' · ') }}
-                      </span>
-                      <span class="rs-pill" :class="task.canClaim ? 'is-accent' : (task.claimed ? 'is-brand' : 'is-line')">
-                        {{ task.canClaim ? '待领取' : (task.claimed ? '已领取' : (task.locked ? '未解锁' : '进行中')) }}
-                      </span>
+                  <button
+                    type="button"
+                    class="rest-opening-day__head"
+                    :aria-expanded="isOpeningDayExpanded(group)"
+                    @click="toggleOpeningDay(group)"
+                  >
+                    <span class="rest-opening-day__arrow" :class="{ 'is-open': isOpeningDayExpanded(group) }" aria-hidden="true">
+                      <span class="i-carbon-chevron-right" />
+                    </span>
+                    <strong>{{ group.label }}</strong>
+                    <span class="rest-opening-day__meta">{{ group.claimedCount }}/{{ group.total }}</span>
+                    <span v-if="group.complete" class="rs-pill is-line">已完成</span>
+                    <span v-else-if="group.claimableCount" class="rs-pill is-accent">可领 {{ group.claimableCount }} 项</span>
+                    <span v-else class="rs-pill is-line">进行中</span>
+                  </button>
+                  <div v-show="isOpeningDayExpanded(group)" class="rest-task-list rest-opening-day__tasks">
+                    <div
+                      v-for="task in group.tasks"
+                      :key="`ot-${task.taskId}`"
+                      class="rest-task"
+                      :class="{ 'is-claimable': task.canClaim, 'is-claimed': task.claimed }"
+                    >
+                      <div class="rest-task__main">
+                        <strong>{{ task.desc || `任务 ${task.taskId}` }}</strong>
+                        <div class="rest-task__meta">
+                          <span class="rest-task__num">{{ task.progress }} / {{ task.target }}</span>
+                          <span v-if="task.rewards.length" class="rest-task__reward">
+                            +{{ task.rewards.map((r: any) => `${r.name}×${r.count}`).join(' · ') }}
+                          </span>
+                          <span class="rs-pill" :class="task.canClaim ? 'is-accent' : (task.claimed ? 'is-brand' : 'is-line')">
+                            {{ task.canClaim ? '待领取' : (task.claimed ? '已领取' : (task.locked ? '未解锁' : '进行中')) }}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        v-if="task.canClaim"
+                        type="button"
+                        class="btn btn--sm btn--primary"
+                        :disabled="busy"
+                        @click="claimOpeningTask(task.taskId)"
+                      >
+                        领取
+                      </button>
+                      <button v-else type="button" class="btn btn--sm" disabled>{{ task.claimed ? '已领' : '—' }}</button>
                     </div>
                   </div>
-                  <button
-                    v-if="task.canClaim"
-                    type="button"
-                    class="btn btn--sm btn--primary"
-                    :disabled="busy"
-                    @click="claimOpeningTask(task.taskId)"
-                  >
-                    领取
-                  </button>
-                  <button v-else type="button" class="btn btn--sm" disabled>{{ task.claimed ? '已领' : '—' }}</button>
-                </div>
+                </section>
               </div>
               <p v-else class="rest-empty">暂无开业大吉任务</p>
               <div v-if="activities.opening.tiers.length" class="chip-row" style="margin-top:12px">
@@ -3016,21 +3130,21 @@ provide(RESTAURANT_PANEL_KEY, {
               <div v-if="activities.battlePass.tiers.length" class="rest-task-list">
                 <div
                   v-for="tier in activities.battlePass.tiers"
-                  :key="`bp-${tier.groupId}-${tier.tierId}`"
+                  :key="`bp-${tier.tierId}`"
                   class="rest-task"
-                  :class="{ 'is-claimable': tier.canClaim, 'is-claimed': tier.freeClaimed && tier.paidClaimed }"
+                  :class="{ 'is-claimable': tier.canClaim, 'is-claimed': battlePassTierClaimed(tier) }"
                 >
                   <div class="rest-task__main">
-                    <strong>第 {{ tier.tierId }} 档</strong>
+                    <strong>第 {{ tier.tierId }} 档<template v-if="tier.threshold"> · {{ tier.threshold }} 分</template></strong>
                     <div class="rest-task__meta">
-                      <span v-if="tier.freeRewards.length" class="rest-task__reward">
-                        免费 {{ tier.freeRewards.map((r: any) => `${r.name}×${r.count}`).join(' · ') }}
+                      <span class="rest-task__reward">
+                        免费 {{ tier.freeRewards.length ? tier.freeRewards.map((r: any) => `${r.name}×${r.count}`).join(' · ') : '—' }}<template v-if="tier.freeClaimed">（已领）</template>
                       </span>
-                      <span v-if="tier.paidRewards.length" class="rest-task__reward">
-                        付费 {{ tier.paidRewards.map((r: any) => `${r.name}×${r.count}`).join(' · ') }}
+                      <span class="rest-task__reward">
+                        进阶 {{ tier.paidRewards.length ? tier.paidRewards.map((r: any) => `${r.name}×${r.count}`).join(' · ') : '—' }}<template v-if="tier.paidClaimed">（已领）</template><template v-else-if="!activities.battlePass.unlocked">（未解锁）</template>
                       </span>
-                      <span class="rs-pill" :class="tier.canClaim ? 'is-accent' : (tier.reached ? 'is-brand' : 'is-line')">
-                        {{ tier.canClaim ? '待领取' : (tier.reached ? '已达成' : '未达成') }}
+                      <span class="rs-pill" :class="tier.canClaim ? 'is-accent' : (battlePassTierClaimed(tier) ? 'is-brand' : 'is-line')">
+                        {{ tier.canClaim ? '待领取' : (battlePassTierClaimed(tier) ? '已领取' : (tier.reached ? '已达成' : '未达成')) }}
                       </span>
                     </div>
                   </div>
@@ -3043,7 +3157,7 @@ provide(RESTAURANT_PANEL_KEY, {
                   >
                     领取
                   </button>
-                  <button v-else type="button" class="btn btn--sm" disabled>{{ tier.freeClaimed ? '已领' : '—' }}</button>
+                  <button v-else type="button" class="btn btn--sm" disabled>{{ battlePassTierClaimed(tier) ? '已领' : '—' }}</button>
                 </div>
               </div>
               <p v-else class="rest-empty">暂无爆单计划档位</p>

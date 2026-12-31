@@ -837,17 +837,13 @@
   gap: 12px 16px;
   padding: 0 2px;}
 
-/* ---------- 营业 · 页头 ---------- */.rest .rest-head {display: flex;
+/* ---------- 营业 · 页头（标题由全局 PageHeader 提供，这里只放说明与操作） ---------- */.rest .rest-head {display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 12px 24px;
-  padding: 4px 2px 0;}.rest .rest-head__title {margin: 0;
-  color: var(--ui-ink);
-  font-size: 20px;
-  font-weight: var(--fw-700);
-  line-height: 1.3;}.rest .rest-head__desc {max-width: 60ch;
-  margin: 6px 0 0;
+  padding: 4px 2px 0;}.rest .rest-head__desc {max-width: 60ch;
+  margin: 0;
   color: var(--rest-muted-on-bg);
   font-size: 13px;
   line-height: 1.55;}
@@ -1022,9 +1018,11 @@
    既拿不到 --rest-* 变量，也匹配不到 `.rest .btn`。不补这一份，补货 / 替换 / 雇用三个弹窗的按钮
    会退化成纯文字、赤陶主色也会掉成默认绿。 */
 .rest-modal {--rest-accent: #b34f22;
+  --rest-accent-soft: #f7eae2;
   --rest-accent-fill: #b34f22;
   --rest-warn-text: #8a5a16;
   --rest-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;}.dark .rest-modal {--rest-accent: #e08a5c;
+  --rest-accent-soft: rgba(224, 138, 92, 0.14);
   --rest-accent-fill: #b34f22;
   --rest-warn-text: #e2ab5f;}.rest-modal .btn {display: inline-flex;
   align-items: center;
@@ -1050,6 +1048,111 @@
   white-space: nowrap;}.rest-modal__row > b {flex: 1 1 auto;
   text-align: right;
   white-space: normal;}
+
+/* ---------- 试做弹窗（Teleport 到 body，沿用上面的变量，不复用 .rest 作用域的 .rs-pill / .rest-search） ---------- */
+.rest-modal .rest-modal__panel--trial {width: 480px;}.rest-modal .rest-modal__sub {margin: 4px 0 0;
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.5;}
+.rest-modal .rest-search {width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 10px;
+  color: var(--ui-ink);
+  background: var(--ui-surface-solid);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;}.rest-modal .rest-search::placeholder {color: var(--ui-subtle);}.rest-modal .rest-search:focus {border-color: var(--rest-accent);}
+.rest-modal .rest-trial__bar {display: flex;
+  align-items: center;
+  gap: 10px;}.rest-modal .rest-trial__search {flex: 1 1 auto;
+  width: auto;
+  min-width: 0;}.rest-modal .rest-trial__count {flex: none;
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;}.rest-modal .rest-trial__count b {color: var(--rest-accent);
+  font-weight: 700;}
+.rest-modal .rest-trial__grid {display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  max-height: 244px;
+  padding: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border-strong) transparent;}.rest-modal .rest-trial__chip {display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 999px;
+  color: var(--ui-ink);
+  background: var(--ui-surface-solid);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s, color 0.12s;}.rest-modal .rest-trial__chip::before {content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.3;}.rest-modal .rest-trial__chip:hover:not(.is-on) {border-color: var(--rest-accent);
+  color: var(--rest-accent);
+  background: var(--rest-accent-soft);}.rest-modal .rest-trial__chip.is-on {border-color: var(--rest-accent-fill);
+  color: #fff;
+  background: var(--rest-accent-fill);
+  font-weight: 600;}.rest-modal .rest-trial__chip.is-on::before {content: '✓';
+  width: auto;
+  height: auto;
+  background: transparent;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 1;}
+.rest-modal .rest-trial__chip:focus-visible {outline: 2px solid var(--rest-accent);
+  outline-offset: 1px;}.rest-modal .rest-trial__empty {margin: 0;
+  padding: 26px 12px;
+  border: 1px dashed var(--ui-border-strong);
+  border-radius: 12px;
+  color: var(--ui-muted);
+  background: var(--ui-surface-soft);
+  font-size: 12.5px;
+  text-align: center;}
+
+/* 揭示配方 / 其它弹窗里若复用 .rs-pill / .rest-ing-grid，也补一份最小样式 */
+.rest-modal .rs-pills {display: flex;
+  flex-wrap: wrap;
+  gap: 6px;}.rest-modal .rs-pill {display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--ui-muted);
+  background: var(--ui-surface-soft);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;}.rest-modal .rs-pill.is-line {background: var(--ui-surface-solid);
+  box-shadow: inset 0 0 0 1px var(--ui-border-strong);}.rest-modal .rs-pill.is-accent {color: var(--rest-accent);
+  background: var(--rest-accent-soft);
+  font-weight: 600;}.rest-modal .rs-pill.is-warn {color: var(--rest-warn-text);
+  font-weight: 600;}.rest-modal .rs-pill.is-danger {color: var(--ui-danger);
+  font-weight: 600;}.rest-modal .rest-ing-grid {display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 244px;
+  padding: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
+  overflow-y: auto;}
 
 /* ============================================================
    好友 / 偷学 / 菜谱 / 雇员 / 装修 / 任务 / 自动化（v2 台账式续）
@@ -1582,6 +1685,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 24px;
   row-gap: 16px;}
+.rest .rest-auto-params--dish {margin-top: 16px;}
 .rest .rest-auto-param {min-width: 0;
   padding-top: 16px;
   border-top: 1px solid var(--ui-border);}
@@ -1668,3 +1772,46 @@
   .rest .rest-auto-headright {justify-content: flex-start;
     max-width: none;}
 }
+
+/* ---------- 开业大吉：按解锁天数分组折叠 ---------- */
+.rest .rest-opening-days {display: flex;
+  flex-direction: column;
+  gap: 8px;}
+.rest .rest-opening-day {border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-solid);
+  overflow: hidden;}
+.rest .rest-opening-day.is-complete {opacity: 0.86;}
+.rest .rest-opening-day__head {display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;}
+.rest .rest-opening-day__head:hover {background: var(--ui-surface-soft);}
+.rest .rest-opening-day__head:focus-visible {outline: 2px solid var(--rest-accent, var(--ui-primary));
+  outline-offset: -2px;}
+.rest .rest-opening-day__head > strong {color: var(--ui-ink);
+  font-size: 13px;
+  font-weight: var(--fw-600);}
+.rest .rest-opening-day__arrow {display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  color: var(--ui-muted);
+  transition: transform 0.18s ease;}
+.rest .rest-opening-day__arrow.is-open {transform: rotate(90deg);}
+.rest .rest-opening-day__meta {margin-right: auto;
+  color: var(--ui-muted);
+  font-family: var(--rest-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;}
+.rest .rest-opening-day__tasks {padding: 0 12px 10px;}

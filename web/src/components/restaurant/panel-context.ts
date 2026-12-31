@@ -271,6 +271,16 @@ export interface RestaurantPanelContext {
   toggleHireRole: (role: number) => void
   setHireHours: (hours: number) => void
   updateHireLimit: (value: string | number | null | undefined) => void
+  /** 策略换菜（二期）：选菜策略 / 指定菜备选策略 / 指定主配菜 dishId 的参数键与选项。 */
+  DISH_STRATEGY_KEY: string
+  DISH_FALLBACK_KEY: string
+  MAIN_DISH_KEY: string
+  SIDE_DISH_KEY: string
+  DISH_STRATEGY_OPTIONS: { value: string, label: string }[]
+  DISH_FALLBACK_OPTIONS: { value: string, label: string }[]
+  updateDishPolicyField: (key: string, value: string | number) => void
+  /** 确保菜谱已加载（「指定菜品」下拉的选项来源；和菜谱页共用缓存）。 */
+  ensureRecipes: () => Promise<void>
   // ---- 展示小工具 ----
   isOrderReady: (order: OpenOrder) => boolean
   orderCountdown: (order: OpenOrder) => string

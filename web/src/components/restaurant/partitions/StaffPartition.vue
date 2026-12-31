@@ -55,7 +55,6 @@ function otherRoles(job: number | string) {
   <template v-else-if="staff">
     <div class="rest-head">
       <div>
-        <h1 class="rest-head__title">雇员</h1>
         <p class="rest-head__desc">在岗 {{ staff.staffs.length }} / {{ staffLimitText(staff.limit) }}。工资不领不能调岗，招人前先看岗位空缺。</p>
       </div>
       <div class="rs-pills">

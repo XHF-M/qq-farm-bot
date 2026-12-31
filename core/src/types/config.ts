@@ -181,6 +181,16 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_research: boolean;
   /** 餐厅：自动上架新菜（研发学会后自动补空槽位，或替换更弱的同类型菜，默认关闭） */
   restaurant_auto_list_dish: boolean;
+  /** 餐厅：策略换菜（按选菜策略对主餐/配餐各换一个售价最低的已售罄槽，默认关闭） */
+  restaurant_auto_select_dish: boolean;
+  /** 餐厅：选菜策略（level / exp / profit / preferred，默认 level） */
+  restaurant_dish_strategy: string;
+  /** 餐厅：指定菜品不可用时的备选策略（level / exp / profit / none，默认 none） */
+  restaurant_fallback_strategy: string;
+  /** 餐厅：指定主菜 dishId（0 = 不调整） */
+  restaurant_main_dish: number;
+  /** 餐厅：指定配餐 dishId（0 = 不调整） */
+  restaurant_side_dish: number;
   /** 餐厅：给指定好友送装饰花（每轮最多 3 束，亲密度满额跳过，默认关闭） */
   restaurant_auto_gift_decor: boolean;
   /** 餐厅：送花好友 gid 白名单（≤100；空数组 = 一个都不送，绝不退化成送全部好友） */

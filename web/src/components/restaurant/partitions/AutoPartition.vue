@@ -10,6 +10,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RESTAURANT_PANEL_KEY } from '../panel-context'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import { HIRE_HOURS_OPTIONS, HIRE_LIMIT_MAX, HIRE_ROLE_LABELS, HIRE_ROLE_OPTIONS } from '@/utils/restaurant-hire.mjs'
@@ -53,7 +54,48 @@ const {
   setHireHours,
   toggleHireRole,
   updateHireLimit,
+  DISH_STRATEGY_KEY,
+  DISH_FALLBACK_KEY,
+  MAIN_DISH_KEY,
+  SIDE_DISH_KEY,
+  DISH_STRATEGY_OPTIONS,
+  DISH_FALLBACK_OPTIONS,
+  updateDishPolicyField,
+  ensureRecipes,
+  recipes,
 } = inject(RESTAURANT_PANEL_KEY)!
+
+// ---------- 策略换菜（二期）：选菜策略 / 指定菜（只改草稿，页面底部保存生效） ----------
+const dishPolicyStrategy = computed(() => String(autoSettings.value[DISH_STRATEGY_KEY] || 'level'))
+const dishPolicyFallback = computed(() => String(autoSettings.value[DISH_FALLBACK_KEY] || 'none'))
+// 「指定菜品」下拉的选项来自菜谱缓存；没拉过就按需拉一次（免得选项永远只有「不调整」）。
+watch(dishPolicyStrategy, (strategy) => {
+  if (strategy === 'preferred') void ensureRecipes()
+}, { immediate: true })
+const dishPolicyMainDish = computed(() => Number(autoSettings.value[MAIN_DISH_KEY]) || 0)
+const dishPolicySideDish = computed(() => Number(autoSettings.value[SIDE_DISH_KEY]) || 0)
+/** 指定菜品可选项：已学会的同类菜（没学会选了也没用）+ 「不调整」。 */
+function dishPolicyOptions(kind: 'main' | 'side') {
+  const typeName = kind === 'main' ? '主餐' : '配餐'
+  const seen = new Set<string>()
+  const rows = (recipes.value?.groups || [])
+    .flatMap(group => group.recipes || [])
+    .filter(row => row.learned && row.dishType === typeName)
+    .filter((row) => {
+      const id = String(row.dishId)
+      if (seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
+    .map(row => ({
+      value: Number(row.dishId),
+      label: `${row.name || row.dishId}${row.unlockLevel ? ` · Lv.${row.unlockLevel}` : ''}`,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'))
+  return [{ value: 0, label: '不调整' }, ...rows]
+}
+const dishPolicyMainOptions = computed(() => dishPolicyOptions('main'))
+const dishPolicySideOptions = computed(() => dishPolicyOptions('side'))
 
 const giftSearch = ref('')
 const giftSelectedSet = computed(() => new Set(decorGiftDraftGids.value.map(gid => String(gid))))
@@ -145,7 +187,6 @@ onBeforeUnmount(() => autoNavObserver?.disconnect())
   <template v-else-if="automation">
     <div class="rest-head">
       <div>
-        <h1 class="rest-head__title">自动化</h1>
         <p class="rest-head__desc">每个开关都写了执行前检测。检测不满足就不发包，也不会刷日志。</p>
       </div>
       <div class="rs-pills">
@@ -528,6 +569,67 @@ onBeforeUnmount(() => autoNavObserver?.disconnect())
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div class="rest-auto-params rest-auto-params--dish">
+              <div class="rest-auto-param">
+                <strong>选菜策略</strong>
+                <span class="rest-setting__hint">
+                  只对「策略换菜」生效：从已学会未上架的菜里按该维度挑最优，换主餐/配餐售价最低且已售罄的槽（不比当前强不换）
+                </span>
+                <div class="rest-auto-param__controls">
+                  <BaseSelect
+                    :model-value="dishPolicyStrategy"
+                    :options="DISH_STRATEGY_OPTIONS"
+                    :disabled="autoSettingsSaving"
+                    aria-label="选菜策略"
+                    @update:model-value="updateDishPolicyField(DISH_STRATEGY_KEY, String($event ?? 'level'))"
+                  />
+                </div>
+              </div>
+              <template v-if="dishPolicyStrategy === 'preferred'">
+                <div class="rest-auto-param">
+                  <strong>指定主菜</strong>
+                  <span class="rest-setting__hint">选「不调整」= 主餐这一类不换</span>
+                  <div class="rest-auto-param__controls">
+                    <BaseSelect
+                      :model-value="dishPolicyMainDish"
+                      :options="dishPolicyMainOptions"
+                      filterable
+                      :disabled="autoSettingsSaving"
+                      aria-label="指定主菜"
+                      @update:model-value="updateDishPolicyField(MAIN_DISH_KEY, Number($event ?? 0))"
+                    />
+                  </div>
+                </div>
+                <div class="rest-auto-param">
+                  <strong>指定配餐</strong>
+                  <span class="rest-setting__hint">选「不调整」= 配餐这一类不换</span>
+                  <div class="rest-auto-param__controls">
+                    <BaseSelect
+                      :model-value="dishPolicySideDish"
+                      :options="dishPolicySideOptions"
+                      filterable
+                      :disabled="autoSettingsSaving"
+                      aria-label="指定配餐"
+                      @update:model-value="updateDishPolicyField(SIDE_DISH_KEY, Number($event ?? 0))"
+                    />
+                  </div>
+                </div>
+                <div class="rest-auto-param">
+                  <strong>指定菜不可用时</strong>
+                  <span class="rest-setting__hint">指定菜没学会/已被别的槽占用/等级不够时怎么办；「保留当前槽位」= 不换</span>
+                  <div class="rest-auto-param__controls">
+                    <BaseSelect
+                      :model-value="dishPolicyFallback"
+                      :options="DISH_FALLBACK_OPTIONS"
+                      :disabled="autoSettingsSaving"
+                      aria-label="指定菜备选策略"
+                      @update:model-value="updateDishPolicyField(DISH_FALLBACK_KEY, String($event ?? 'none'))"
+                    />
+                  </div>
+                </div>
+              </template>
             </div>
           </section>
 

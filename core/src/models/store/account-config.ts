@@ -188,6 +188,10 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
             } else if (k === 'restaurant_hire_roles' || k === 'restaurant_hire_hours' || k === 'restaurant_hire_limit') {
                 // 自动雇佣：岗位是数组、时长/工资上限是数值，落布尔兜底会被写成 true。
                 (next.automation as any)[k] = normalizeRestaurantSetting(k, v);
+            } else if (k === 'restaurant_dish_strategy' || k === 'restaurant_fallback_strategy'
+                || k === 'restaurant_main_dish' || k === 'restaurant_side_dish') {
+                // 策略换菜：字符串枚举 / 数值 ID，不能被布尔归一化写成 true/false。
+                (next.automation as any)[k] = normalizeRestaurantSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
             } else if (k === 'close_friend_auto_interval_minutes') {

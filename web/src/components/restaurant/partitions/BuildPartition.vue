@@ -89,7 +89,6 @@ function rowHasDirection(row: LayoutDraftRow) {
   <template v-else-if="build">
     <div class="rest-head">
       <div>
-        <h1 class="rest-head__title">装修</h1>
         <p class="rest-head__desc">评分决定装修等级，等级决定能扩建到几级。家具按类型有上限，超了就摆不下。</p>
       </div>
       <div class="rs-pills">

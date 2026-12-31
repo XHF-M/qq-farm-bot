@@ -159,11 +159,14 @@ test('自动雇佣：好友候选要 allowFriend 且不能是自己/黑名单/�
         quotas: [{ job: 1, count: 1, max: 0 }, { job: 2, count: 0, max: 0 }, { job: 3, count: 0, max: 1 }],
         candidates: [FRIEND('9001')],
     }), null);
-    // working_job=0（未定）可以填补任何空岗；working_job 明确指向别的岗位时跳过
+    // working_job 只是默认岗位，雇用时可以改工种：job=0 或指向别的岗位都能按空岗派工
     const plan = selectBestHirePlan({ ...allow, candidates: [FRIEND('9001', { job: 0 })] });
     assert.equal(plan.source, 2);
     assert.equal(plan.targetId, '9001');
-    assert.equal(selectBestHirePlan({ ...allow, candidates: [FRIEND('9002', { job: 3 })] }), null);
+    const reassigned = selectBestHirePlan({ ...allow, candidates: [FRIEND('9002', { job: 3 })] });
+    assert.equal(reassigned.source, 2);
+    assert.equal(reassigned.targetId, '9002');
+    assert.equal(reassigned.role, 1, '好友默认保安也能雇成厨师（岗位可自由改）');
 });
 
 test('自动雇佣：档位按时长匹配（hire_sec = hours*3600），工资超上限或余额不足都不选', () => {
@@ -591,4 +594,90 @@ test('自动领工资：网关让路错误原样抛出，不当成 1054321 退�
     await assert.rejects(() => autoClaimWage(h.deps), err => err === yieldError);
     assert.equal(h.store['wage_cool:11'], undefined);
     assert.equal(isNoClaimableWageError(yieldError), false);
+});
+
+test('自动雇佣跳过原因：有空岗但金币不足时写清最低工资与当前可用金币', async () => {
+    const staffs = [{ job: 1, source: 1, cfgId: '1', name: '小树', buffs: [] }];
+    const candidates = [NPC_SEAT(41, [], { hireCosts: [{ tierId: 1, hireSec: 6 * 3600, count: 5430 }] })];
+    const result = await autoHireStaff({
+        readEmployState: async () => ({
+            staffs: staffs.slice(),
+            capacity: 7,
+            quotas: [
+                { job: 1, count: 1, max: 0 },
+                { job: 2, count: 0, max: 0 },
+                { job: 3, count: 0, max: 0 },
+            ],
+            todayBuffs: [],
+        }),
+        readCandidates: async () => candidates,
+        availableCoins: async () => 0,
+        hire: async () => { throw new Error('should not hire'); },
+        log: () => {},
+        sleep: async () => {},
+    }, { roles: [1, 2, 3], hours: 6, coinLimit: 0, allowFriend: false, layout: LAYOUT_STOVES(3) });
+    assert.equal(result.changed, false);
+    assert.match(result.detail, /美食金币不足/);
+    assert.match(result.detail, /5430/);
+    assert.match(result.detail, /当前可用 0/);
+});
+
+test('自动雇佣：NPC 默认岗位是厨师，服务员/保安有空缺时也能改工种补上', async () => {
+    // 复现：3 灶台目标 厨师 3 / 服务员 3 / 保安 1，在岗 3 厨师 + 1 服务员；
+    // 人才市场 NPC 候选全是 working_job=1（厨师），旧逻辑按 working_job 过滤导致永远补不上服务员/保安。
+    const staffs = [
+        { job: 1, source: 1, cfgId: '1', name: '厨师甲', buffs: [] },
+        { job: 1, source: 1, cfgId: '2', name: '厨师乙', buffs: [] },
+        { job: 1, source: 1, cfgId: '3', name: '厨师丙', buffs: [] },
+        { job: 2, source: 1, cfgId: '4', name: '服务甲', buffs: [] },
+    ];
+    const candidates = [NPC_SEAT(42, [], { hireCosts: [{ tierId: 1, hireSec: 6 * 3600, count: 5430 }] })];
+
+    const plan = selectBestHirePlan({
+        staffs,
+        capacity: 7,
+        quotas: [
+            { job: 1, count: 3, max: 0 },
+            { job: 2, count: 1, max: 0 },
+            { job: 3, count: 0, max: 0 },
+        ],
+        candidates,
+        activeByType: new Map(),
+        roles: [1, 2, 3],
+        hours: 6,
+        coinLimit: 0,
+        availableCoins: 999999,
+        layout: LAYOUT_STOVES(3),
+    });
+    assert.ok(plan, '厨师岗已满但有服务员/保安空岗，NPC 应能被派去补缺');
+    assert.equal(plan.cfgId, 42);
+    assert.equal(plan.role, 3, '保安 0 人空缺优先于服务员（同分按岗位人数少的先补）');
+    assert.equal(plan.roleName, '保安');
+
+    const hired = [];
+    const result = await autoHireStaff({
+        readEmployState: async () => ({
+            staffs: staffs.slice(),
+            capacity: 7,
+            quotas: [
+                { job: 1, count: 3, max: 0 },
+                { job: 2, count: 1, max: 0 },
+                { job: 3, count: 0, max: 0 },
+            ],
+            todayBuffs: [],
+        }),
+        readCandidates: async () => candidates.filter(row => !staffs.some(s => String(s.cfgId) === String(row.cfgId))),
+        availableCoins: async () => 999999,
+        hire: async (p) => {
+            hired.push(p);
+            staffs.push({ job: p.role, source: p.source, cfgId: String(p.cfgId), buffs: [] });
+            return { notice: '' };
+        },
+        log: () => {},
+        sleep: async () => {},
+    }, { roles: [1, 2, 3], hours: 6, coinLimit: 0, allowFriend: false, layout: LAYOUT_STOVES(3) });
+    assert.equal(result.changed, true);
+    assert.equal(hired.length, 1);
+    assert.equal(hired[0].role, 3);
+    assert.match(result.detail, /保安/);
 });

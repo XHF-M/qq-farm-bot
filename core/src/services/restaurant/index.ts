@@ -7,6 +7,7 @@ const { getDataFile } = require('../../config/runtime-paths');
 const { readJsonFile, writeJsonFileAtomic } = require('../json-db');
 const { TRIAL_ROUND_LIMIT, maxTrialsFor, learnRequiredCount, ingredientCombinations, combinationKey } = require('./trial-probe');
 const { attachFurnitureGeometry } = require('./furniture-geometry');
+const { planDishSwaps } = require('./dish-policy');
 const {
     restaurantRestockThresholdPercent,
     dishSlotFillPercent,
@@ -188,6 +189,19 @@ function createRestaurantService(deps: any) {
     };
 
     /**
+     * 策略换菜「等旧菜售完」的槽位：slotId -> 旧菜 dishId。
+     * 只在本服务实例的内存里（进程重启丢失只会多补一轮旧菜，不会卡死换菜）。
+     * 被记下的槽位：自动补货（restockAll / 快照补货预检）跳过，等旧菜卖完再由策略换菜换掉；
+     * 每次 autoSelectRestaurantDishes 先清空重填，关闭策略换菜时由调用方 clearRestaurantSelectWaiting。
+     */
+    const selectWaiting: Map<string, string> = new Map();
+    /** 槽位是否在「等旧菜售完再换菜」：是则自动补货跳过它（旧菜不售罄就永远换不掉）。 */
+    const isSelectWaitingSlot = (slotId: unknown, dishId: unknown) => {
+        const waitingDish = selectWaiting.get(String(slotId));
+        return !!waitingDish && waitingDish === String(dishId);
+    };
+
+    /**
      * 通用 RPC：所有餐厅方法都是「空/简单请求 → 全量或增量回包」。
      * 不做容错解码——proto 是从客户端生成器里精确导出的，字段号不会错，
      * 真出错说明服务端换协议了，应当直接报出来而不是吞掉。
@@ -308,6 +322,9 @@ function createRestaurantService(deps: any) {
             avatar: String(item?.avatar_url || ''),
             level: str(item?.level),
             source: 'scene3',
+            // GameFriend.host_type（field 11）：0 真人 / 1 系统 NPC(BOT) / 3 人形。
+            // 系统 NPC 的餐厅查询与偷学必须直接走 host_type=1，别先拿 0 去撞 1005030。
+            hostType: Number(item?.host_type) === 1 ? 1 : 0,
         })).filter((item: any) => !!item.gid && item.gid !== '0');
         scene3FriendsCache = { at: nowMs, rows };
         return rows;
@@ -321,6 +338,7 @@ function createRestaurantService(deps: any) {
     /** 好友餐厅读取失败的码 → 说人话。都不是错误登录态问题，不用弹红。 */
     const FRIEND_UNAVAILABLE_TEXT: Record<number, string> = {
         1054003: '对方还没开餐厅',
+        1005029: '同玩互动已关闭或任一方关闭同玩开关',
         1005030: '非双方同玩好友',
         1054102: '非双向好友或已拉黑',
     };
@@ -401,17 +419,32 @@ function createRestaurantService(deps: any) {
                 avatar: item.avatar,
                 level: item.level,
                 source: item.source,
-                hostType: 0,
+                // 系统 NPC（scene3 好友列表里 host_type=1）直接按 BOT 口径查，不再先拿 0 试错。
+                hostType: Number(item.hostType) === 1 ? 1 : 0,
                 restaurant: null,
                 unavailableCode: 0,
                 unavailableReason: '',
             };
+            const isBotHost = row.hostType === 1;
+            // 系统 NPC 的访客视图：要先切进它的餐厅场景（EnterScene host_type=1）再读，
+            // 直接 VisitorView 会被当成真人好友去查同玩门槛（1005029 同玩互动已关闭 / 1005030 非双方同玩好友），
+            // 读完立刻退回自己场景。真人不进场景，沿用原来的一次直读。
+            const readVisitor = async (hostType: number) => {
+                if (hostType !== 1) return openRestaurantVisit(gid, 0);
+                await enterHostScene(gid, 1).catch(() => null);
+                try {
+                    return await openRestaurantVisit(gid, 1);
+                } finally {
+                    await leaveHostScene(gid, 1).catch(() => null);
+                }
+            };
+            const botRetryCodes = new Set([1005029, 1005030, 1000020]);
             try {
-                const view = await openRestaurantVisit(gid, 0);
+                const view = await readVisitor(row.hostType);
                 row.restaurant = summarizeVisitorView(view);
-                if ((!row.restaurant || !row.restaurant.name) && item.source === 'scene3') {
-                    // 系统 NPC / 机器人餐厅的 host_type 是 1（BOT），真人口径 0 会被拒
-                    const botView = await openRestaurantVisit(gid, 1).catch(() => null);
+                if ((!row.restaurant || !row.restaurant.name) && item.source === 'scene3' && !isBotHost) {
+                    // 来源没标 host_type 的旧口径兜底：真人视图空视图时再试一次 BOT
+                    const botView = await readVisitor(1).catch(() => null);
                     row.restaurant = summarizeVisitorView(botView);
                     if (row.restaurant && row.restaurant.name) row.hostType = 1;
                 }
@@ -422,11 +455,11 @@ function createRestaurantService(deps: any) {
                 }
             } catch (error: any) {
                 const code = Number(error?.code) || 0;
-                // 系统 NPC / 机器人餐厅的 host_type=1(BOT)，用 0 读会抛 1005030 / 1000020。
-                // 之前只在「返回空视图」时回退，异常路径直接落进 catch 导致 NPC 永远不显示。
-                if (code === 1005030 || code === 1000020 || (item.source === 'scene3' && code === 1054003)) {
+                // 来源没标 host_type 的兜底：系统 NPC / 机器人餐厅的 host_type=1(BOT)，
+                // 用 0 读会抛 1005029 / 1005030 / 1000020。已按 BOT 查过就不必再试。
+                if (!isBotHost && (botRetryCodes.has(code) || (item.source === 'scene3' && code === 1054003))) {
                     try {
-                        const botView = await openRestaurantVisit(gid, 1);
+                        const botView = await readVisitor(1);
                         const botSummary = summarizeVisitorView(botView);
                         if (botSummary && botSummary.name) {
                             row.restaurant = botSummary;
@@ -1647,7 +1680,9 @@ function createRestaurantService(deps: any) {
             const dto = dishSlotsDto(restaurant?.dish_slots, num(restaurant?.profile?.level));
             const targets: any[] = [...(dto.mainSlots || []), ...(dto.sideSlots || [])]
                 .filter((item: any) => item.unlocked && item.dishId && item.dishId !== '0'
-                    && Number(item.capacity) > Number(item.remaining));
+                    && Number(item.capacity) > Number(item.remaining)
+                    // 等旧菜售完再换菜的槽位不补货，否则旧菜一直满仓、策略换菜永远换不掉。
+                    && !isSelectWaitingSlot(item.slotId, item.dishId));
             const slots: any[] = [];
             const costMap = new Map<string, any>();
             const failures: string[] = [];
@@ -1924,6 +1959,8 @@ function createRestaurantService(deps: any) {
      *   1. 同类型（主餐/配餐）已解锁槽位里优先填空槽位（slotId 小的优先）；
      *   2. 没有空槽位时，只有新菜解锁等级更高（同等级比卖价更高）才替换，且挑最弱的一个
      *      （解锁等级最低、卖价最低）换，不会拿低级菜把高级菜顶掉；
+     *   2.1 库存护栏（2026-12-31）：旧菜还有库存（remaining > 0）的槽位一律不替换 —— ReplaceDish
+     *      会丢掉旧菜剩余库存，等旧菜售罄（remaining === 0）后再换；
      *   3. 每次调用最多上架一道（一次 ReplaceDish），下一轮巡查再看还有没有。
      * 本身不进 serializeMutation —— replaceRestaurantDish 自己会进。
      */
@@ -1942,6 +1979,8 @@ function createRestaurantService(deps: any) {
             .filter((row: any) => !only || only === '0' || String(row.dishId) === only)
             .sort((a: any, b: any) => (Number(b.unlockLevel) || 0) - (Number(a.unlockLevel) || 0));
         if (!learned.length) return { skipped: true, reason: '没有已学会但未上架的菜' };
+        /** 被库存护栏挡下的槽位说明（有库存的旧菜槽不换，等售完）。 */
+        let stockBlocked = '';
         for (const dish of learned) {
             const type = Number(dish.dishTypeCode) || DISH_SLOT_TYPE.MAIN;
             const sameType = slots.filter((slot: any) => Number(slot.slotType) === type);
@@ -1966,8 +2005,17 @@ function createRestaurantService(deps: any) {
                         || (Number(metaA?.sellPrice?.count || 0) - Number(metaB?.sellPrice?.count || 0));
                 });
                 if (weaker.length) {
-                    target = weaker[0];
-                    replaced = dishById.get(String(target.dishId)) || null;
+                    // 库存护栏：旧菜还有库存（remaining > 0）的槽位不替换 —— ReplaceDish 会丢掉旧菜
+                    // 剩余库存，等旧菜售罄（remaining === 0）再换；全部有库存时本轮跳过。
+                    const sellable = weaker.filter((slot: any) => !(Number(slot.remaining) > 0));
+                    if (!sellable.length) {
+                        stockBlocked = weaker
+                            .map((slot: any) => `${dishById.get(String(slot.dishId))?.name || slot.dishId} 剩 ${Number(slot.remaining) || 0} 份`)
+                            .join('、');
+                    } else {
+                        target = sellable[0];
+                        replaced = dishById.get(String(target.dishId)) || null;
+                    }
                 }
             }
             if (!target) continue;
@@ -1983,7 +2031,77 @@ function createRestaurantService(deps: any) {
                 slot: reply?.slot || null,
             };
         }
-        return { skipped: true, reason: '同类型槽位都已被更强的菜占着，没有可替换的槽位' };
+        return {
+            skipped: true,
+            reason: stockBlocked
+                ? `槽位旧菜还没售完（${stockBlocked}），售完后再换`
+                : '同类型槽位都已被更强的菜占着，没有可替换的槽位',
+            waitingForSellout: !!stockBlocked,
+        };
+    }
+
+    /**
+     * 策略换菜（二期，2026-12-31）：按选菜策略对主餐、配餐各换一个槽 ——
+     * 只换每类售价最低的槽（有已解锁空槽时先填空槽），从「已掌握但未上架」的菜里挑得分最高的
+     * （level 解锁等级 / exp 经验 / profit 利润 / preferred 指定菜品），不比当前槽位强就不换；
+     * 策略计算在 ./dish-policy.ts。库存护栏：目标槽旧菜还有库存时不换，登记进 selectWaiting，
+     * 自动补货同时跳过这些槽，等旧菜售完下一轮再换（不丢库存）。
+     * 每次每类最多 1 次 ReplaceDish；不抛业务错误以外的东西，由调用方 step 统一记账。
+     */
+    async function autoSelectRestaurantDishes(options: any = {}) {
+        const strategy = str(options?.strategy) || 'level';
+        const fallbackStrategy = str(options?.fallbackStrategy) || 'none';
+        const mainDish = str(options?.mainDish) || '0';
+        const sideDish = str(options?.sideDish) || '0';
+        const restaurant = await readRestaurant();
+        if (!restaurant) return { changed: false, detail: '餐厅还没开业', decisions: [], waiting: [] };
+        const dto = restaurantDto(restaurant, { coin: '0', bpPoint: '0', takeout: [] }, null);
+        const slots = dto.dishSlots?.all || [];
+        const placed = new Set(slots
+            .filter((slot: any) => slot.dishId && slot.dishId !== '0')
+            .map((slot: any) => String(slot.dishId)));
+        const progress = await readRecipeProgress();
+        const learned = (Array.isArray(progress?.recipes) ? progress.recipes : [])
+            .filter((row: any) => row.learned && !placed.has(String(row.dishId)))
+            .map((row: any) => ({
+                dishId: String(row.dishId),
+                name: row.name || '',
+                dishTypeCode: Number(row.dishTypeCode) || 0,
+                unlockLevel: Number(row.unlockLevel) || 0,
+            }));
+        const plan = planDishSwaps({
+            slots,
+            learned,
+            level: Number(dto.profile?.level) || 0,
+            strategy,
+            fallbackStrategy,
+            mainDish,
+            sideDish,
+        });
+        // 本轮「等旧菜售完」的槽位重新登记（上一轮的先清掉：菜换了/售罄了/没有候选了都不该再挡补货）。
+        selectWaiting.clear();
+        for (const wait of plan.waiting) selectWaiting.set(String(wait.slotId), String(wait.dishId));
+        const details: string[] = [];
+        for (const decision of plan.decisions) {
+            await replaceRestaurantDish(decision.slotId, decision.replacementDishId);
+            selectWaiting.delete(String(decision.slotId));
+            details.push(`${decision.kindName}槽位${decision.slotId} ${decision.currentName} → ${decision.replacementName}（${decision.reason}）`);
+        }
+        return {
+            changed: details.length > 0,
+            detail: details.length
+                ? details.join('；')
+                : plan.waiting.length
+                    ? `等旧菜售完再换：${plan.waiting.map((wait: any) => `${wait.name} 剩 ${wait.remaining} 份`).join('、')}`
+                    : '没有更合适的已掌握菜品可换',
+            decisions: plan.decisions,
+            waiting: plan.waiting,
+        };
+    }
+
+    /** 关闭策略换菜时清掉「等售完」登记，恢复这些槽位的自动补货。 */
+    function clearRestaurantSelectWaiting() {
+        selectWaiting.clear();
     }
 
     /**
@@ -2545,11 +2663,20 @@ function createRestaurantService(deps: any) {
 
     /** 自动化用：一次读全，判断哪些动作可做。 */
     async function getRestaurantAutomationSnapshot(
-        options: { study?: boolean, research?: boolean, restockThresholdPercent?: number } = {},
+        options: { study?: boolean, research?: boolean, restockThresholdPercent?: number, hire?: boolean } = {},
     ) {
         const restaurant = await readRestaurant();
         if (!restaurant) return { created: false };
         const dto = restaurantDto(restaurant, { coin: '0', bpPoint: '0', takeout: [] }, null);
+        // 自动雇佣的可用预算要读背包里的美食金币：`RestaurantProfile.coin` 服务端一直是 0，
+        // 真实余额只在背包 COIN_ITEM_ID 里（与主面板 wallet.coin 同源）。
+        // 只有开了自动雇佣（options.hire）才多读这一次背包，别让其它巡查白花流量。
+        let hireCoin: string | null = null;
+        if (options?.hire) {
+            await sleep(RPC_STEP_GAP_MS);
+            const wallet = await readWallet();
+            hireCoin = str(wallet?.coin);
+        }
         const openOrders = Array.isArray(restaurant?.open_orders) ? restaurant.open_orders : [];
         const tables = tablePlaceIds(restaurant, dto.limits.totalLimit || 8);
         const occupiedPlaces = new Set(openOrders.map((order: any) => str(order?.place_id)));
@@ -2567,16 +2694,21 @@ function createRestaurantService(deps: any) {
         const restockThresholdPercent = resolveRestockThresholdPercent(options);
         const restockSlots = (dto.dishSlots.all || [])
             .filter((slot: any) => slot.unlocked && slot.dishId && slot.dishId !== '0' && Number(slot.capacity) > 0)
-            .map((slot: any) => ({
-                slotId: slot.slotId,
-                dishId: slot.dishId,
-                name: slot.name,
-                remaining: slot.remaining,
-                capacity: slot.capacity,
-                /** 库存百分比（整数）；用它解释「为什么这轮不补」。 */
-                percent: dishSlotFillPercent(slot.remaining, slot.capacity),
-                needsRestock: isRestockNeeded(slot.remaining, slot.capacity, restockThresholdPercent),
-            }));
+            .map((slot: any) => {
+                // 策略换菜正在等这道菜售完：不补货（否则永远不售罄），日志里标出来。
+                const paused = isSelectWaitingSlot(slot.slotId, slot.dishId);
+                return {
+                    slotId: slot.slotId,
+                    dishId: slot.dishId,
+                    name: slot.name,
+                    remaining: slot.remaining,
+                    capacity: slot.capacity,
+                    /** 库存百分比（整数）；用它解释「为什么这轮不补」。 */
+                    percent: dishSlotFillPercent(slot.remaining, slot.capacity),
+                    paused,
+                    needsRestock: !paused && isRestockNeeded(slot.remaining, slot.capacity, restockThresholdPercent),
+                };
+            });
         const restockNeededSlots = restockSlots.filter((slot: any) => slot.needsRestock);
         // 未领工资按 GetEmploymentRecords.pending_rewards 判定；读失败返回 null，
         // 自动化按「未知 → 照常尝试」处理，不能因为一次读失败就永远不领。
@@ -2664,7 +2796,7 @@ function createRestaurantService(deps: any) {
         return {
             created: true,
             level: dto.profile?.level || 0,
-            coin: dto.profile?.coin || '0',
+            coin: hireCoin ?? (dto.profile?.coin || '0'),
             openOrderCount: openOrders.length,
             readyOrderCount: readyOrders.length,
             customerLimit: dto.limits.totalLimit,
@@ -2811,11 +2943,15 @@ function createRestaurantService(deps: any) {
         const knownFriends: any[] = getEffectiveKnownQqFriendGids() || [];
         const fromFriends: string[] = knownFriends.map((gid: any) => str(gid));
         let scene3Gids: string[] = [];
+        /** 场景 3 好友里带 host_type=1 的系统 NPC：偷学/拜访直接走 BOT 口径，不先拿真人口径去撞错误。 */
+        const scene3HostTypes = new Map<string, number>();
         const selfGid = str(require('../../utils/network').getUserState?.()?.gid);
         try {
-            scene3Gids = (await fetchScene3Friends())
-                .filter((item: any) => item.gid !== selfGid)
-                .map((item: any) => item.gid);
+            for (const item of await fetchScene3Friends()) {
+                if (!item.gid || item.gid === selfGid) continue;
+                scene3Gids.push(item.gid);
+                if (Number(item.hostType) === 1) scene3HostTypes.set(item.gid, 1);
+            }
         } catch { /* 场景 3 好友拉取失败时照旧跑农场好友 */ }
         const hosts: string[] = [...fromCaller, ...fromFriends, ...scene3Gids]
             .filter((gid: string, index: number, list: string[]) => !!gid && gid !== '0' && list.indexOf(gid) === index);
@@ -2847,7 +2983,11 @@ function createRestaurantService(deps: any) {
             ...taskEntries,
             ...[...plan.primary, ...plan.fallback]
                 .filter((entry: any) => !taskGids.has(entry.gid))
-                .map((entry: any) => ({ gid: entry.gid, hostType: 0, taskRecipeId: 0 })),
+                .map((entry: any) => ({
+                    gid: entry.gid,
+                    hostType: scene3HostTypes.get(entry.gid) ? 1 : 0,
+                    taskRecipeId: 0,
+                })),
         ];
         const markBusy = (hostGid: string) => {
             marks[hostGid] = social.withStudyHostBusy(marks[hostGid], nowMs + STUDY_HOST_COOLDOWN_MS, nowMs);
@@ -2891,7 +3031,8 @@ function createRestaurantService(deps: any) {
                 if (!taskRecipeId && until > nowMs) continue;
                 tried += 1;
                 let candidates: any[] = [];
-                let hostType = 0;
+                // 场景 3 好友列表已标明 host_type=1 的系统 NPC 直接按 BOT 口径查，少打一次必错的真人查询。
+                let hostType = Number(entry.hostType) === 1 ? 1 : 0;
                 if (taskRecipeId) {
                     hostType = 1;
                     try {
@@ -2910,7 +3051,7 @@ function createRestaurantService(deps: any) {
                     }
                 } else {
                     try {
-                        const result = await getRestaurantStudyCandidates(hostGid, 0);
+                        const result = await getRestaurantStudyCandidates(hostGid, hostType);
                         candidates = result.candidates || [];
                     } catch (error: any) {
                         // 偷师未开放（餐厅等级不足，可能是自己或对方）：按跳过处理，不记失败也不触发退避。
@@ -2921,7 +3062,13 @@ function createRestaurantService(deps: any) {
                             });
                             continue;
                         }
-                        // 系统 NPC/BOT 餐厅用 host_type=0 会抛 1005030，回退 BOT 再试一次
+                        if (hostType === 1) {
+                            // 已按 BOT 口径查过，不再回退真人；直接记为失败并压冷却。
+                            lastReason = `读取系统 NPC 餐厅可学菜失败：${error?.message || error}`;
+                            markBusy(hostGid);
+                            continue;
+                        }
+                        // 来源没标 host_type 的 NPC/BOT 餐厅：真人口径 0 会抛 1005030，回退 BOT 再试一次
                         try {
                             const botResult = await getRestaurantStudyCandidates(hostGid, 1);
                             candidates = botResult.candidates || [];
@@ -2990,7 +3137,7 @@ function createRestaurantService(deps: any) {
                 ? (lastReason || (locked ? '好友的菜都学不了（偷师未开放或无可学空间）' : '没有可派学的好友菜'))
                 : (hosts.length
                     ? (prune > 0
-                        ? `可学的好友都在冷却中（档案跳过 ${prune} 位：菜系学完 ${plan.skippedCuisineDone}、等级不够 ${plan.skippedHostLevelLow}、学完 ${plan.skippedExhausted}、未开放 ${plan.skippedLocked}）`
+                        ? `暂无可派学的好友（档案跳过 ${prune} 位：菜系学完 ${plan.skippedCuisineDone}、等级不够 ${plan.skippedHostLevelLow}、学完 ${plan.skippedExhausted}、未开放 ${plan.skippedLocked}）`
                         : '可学的好友都在冷却中')
                     : '没有可派学的好友（先同步好友列表）');
             return {
@@ -3043,6 +3190,8 @@ function createRestaurantService(deps: any) {
             sceneRun(() => speedUpRestaurantResearch(dishId, count))
         ),
         autoListRestaurantDish: (dishId?: unknown) => sceneRun(() => autoListRestaurantDish(dishId)),
+        autoSelectRestaurantDishes: (options?: any) => sceneRun(() => autoSelectRestaurantDishes(options)),
+        clearRestaurantSelectWaiting: () => clearRestaurantSelectWaiting(),
         cleanRestaurantTrash: () => sceneRun(() => cleanRestaurantTrash()),
         claimRestaurantWage: (employmentIds?: unknown) => sceneRun(() => claimRestaurantWage(employmentIds)),
         /** 雇佣记录（含可领奖励与待结算汇总），自动领工资退避用。 */
@@ -3085,7 +3234,7 @@ function createRestaurantService(deps: any) {
          * 面板和日志都看不出是谁。ensureFriendsCached() 自带缓存判定，命中时是纯内存读，
          * 不会每轮都发协议；预热失败也不能挡住巡查本身。
          */
-        getRestaurantAutomationSnapshot: async (options?: { study?: boolean, research?: boolean }, deadline?: number) => {
+        getRestaurantAutomationSnapshot: async (options?: { study?: boolean, research?: boolean, restockThresholdPercent?: number, hire?: boolean }, deadline?: number) => {
             await require('../friend').ensureFriendsCached().catch(() => null);
             return sceneRun(() => getRestaurantAutomationSnapshot(options), readQuery(deadline));
         },

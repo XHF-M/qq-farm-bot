@@ -982,6 +982,9 @@ function runRestaurantTickBody(): Promise<void> {
             giftDecor: (snapshot: any) => require('../services/restaurant/auto-social').runGiftDecor(snapshot, automation),
             researchDish: (dishId: any) => restaurant.researchRestaurantDish(dishId),
             listDish: (dishId?: any) => restaurant.autoListRestaurantDish(dishId),
+            // 策略换菜（二期）：按选菜策略换主餐/配餐售价最低的已售罄槽；等售完登记由 restaurant 服务自己管。
+            selectDish: (options?: any) => restaurant.autoSelectRestaurantDishes(options),
+            clearSelectWaiting: () => restaurant.clearRestaurantSelectWaiting(),
             recallStudy: (dispatchId: any) => restaurant.recallRestaurantStudy(dispatchId),
             payStudyTuition: (dispatchId: any) => restaurant.payRestaurantStudyTuition(dispatchId),
             exposeLearner: (hostGid: any, learnerGid: any, dispatchId: any) => (
@@ -1036,6 +1039,11 @@ function runRestaurantTickBody(): Promise<void> {
         claimWage: automation.restaurant_auto_claim_wage === true,
         research: automation.restaurant_auto_research === true,
         listDish: automation.restaurant_auto_list_dish === true,
+        selectDish: automation.restaurant_auto_select_dish === true,
+        dishStrategy: automation.restaurant_dish_strategy,
+        fallbackStrategy: automation.restaurant_fallback_strategy,
+        mainDish: automation.restaurant_main_dish,
+        sideDish: automation.restaurant_side_dish,
         studyRecall: automation.restaurant_auto_study_recall === true,
         studyTuition: automation.restaurant_auto_study_tuition === true,
         studyExpose: automation.restaurant_auto_study_expose === true,

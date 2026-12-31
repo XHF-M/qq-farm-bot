@@ -43,6 +43,22 @@ export const RESTAURANT_RESTOCK_THRESHOLD_MIN = 0;
 export const RESTAURANT_RESTOCK_THRESHOLD_MAX = 99;
 
 /**
+ * 策略换菜（二期，2026-12-31，参考上游 muyuewang auto-dishes.ts 口径）。
+ *
+ * `restaurant_auto_select_dish` 开关默认关；策略键默认 level（与上游默认一致）：
+ *   - restaurant_dish_strategy：level / exp / profit / preferred
+ *   - restaurant_fallback_strategy：指定菜不可用时 level / exp / profit / none（默认 none=保留当前槽位）
+ *   - restaurant_main_dish / restaurant_side_dish：指定菜品 dishId，0 = 该类不调整
+ */
+export const RESTAURANT_AUTO_SELECT_DISH_KEY = 'restaurant_auto_select_dish';
+export const RESTAURANT_DISH_STRATEGY_KEY = 'restaurant_dish_strategy';
+export const RESTAURANT_FALLBACK_STRATEGY_KEY = 'restaurant_fallback_strategy';
+export const RESTAURANT_MAIN_DISH_KEY = 'restaurant_main_dish';
+export const RESTAURANT_SIDE_DISH_KEY = 'restaurant_side_dish';
+export const RESTAURANT_DISH_STRATEGIES = ['level', 'exp', 'profit', 'preferred'];
+export const RESTAURANT_DISH_FALLBACK_STRATEGIES = ['level', 'exp', 'profit', 'none'];
+
+/**
  * 指定好友送花（F-24）的配置口径。
  *
  * `restaurant_decor_gift_gids` 只认显式配置的好友 gid（最多 100 个），
@@ -185,7 +201,27 @@ export function restaurantHireLimit(value: unknown): number {
     return Math.min(RESTAURANT_HIRE_LIMIT_MAX, Math.floor(limit));
 }
 
-export function normalizeRestaurantSetting(key: string, value: unknown): boolean | number | string[] | number[] {
+export function normalizeRestaurantSetting(key: string, value: unknown): boolean | number | string | string[] | number[] {
+    if (key === 'restaurant_dish_strategy') {
+        if (!RESTAURANT_DISH_STRATEGIES.includes(String(value))) {
+            throw Object.assign(new Error('餐厅选菜策略只能是 level / exp / profit / preferred'), { code: 'INVALID_CONFIG' });
+        }
+        return String(value);
+    }
+    if (key === 'restaurant_fallback_strategy') {
+        if (!RESTAURANT_DISH_FALLBACK_STRATEGIES.includes(String(value))) {
+            throw Object.assign(new Error('餐厅指定菜备选策略只能是 level / exp / profit / none'), { code: 'INVALID_CONFIG' });
+        }
+        return String(value);
+    }
+    if (key === 'restaurant_main_dish' || key === 'restaurant_side_dish') {
+        // 指定菜 dishId：0 = 不调整；非法值（布尔/小数/负数）直接判非法，不走布尔兜底。
+        const number = typeof value === 'boolean' || value === null || value === '' ? Number.NaN : Number(value);
+        if (!Number.isInteger(number) || number < 0) {
+            throw Object.assign(new Error('餐厅指定菜品必须是 0（不调整）或菜品的数字 ID'), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
     if (key === RESTAURANT_DECOR_GIFT_GIDS_KEY) {
         // 好友列表：只保留合法 gid，非法项静默丢弃（保存面板表单时不该因为一个错 gid 整单失败）。
         return restaurantDecorGiftGids(value);

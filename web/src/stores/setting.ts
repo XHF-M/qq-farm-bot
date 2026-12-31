@@ -184,6 +184,16 @@ export interface AutomationConfig {
   restaurant_auto_research?: boolean
   /** 餐厅：自动上架新菜（已学会未上架的菜补空槽位或替换更弱的同类型菜） */
   restaurant_auto_list_dish?: boolean
+  /** 餐厅：策略换菜（按选菜策略换主餐/配餐售价最低的已售罄槽，旧菜有库存先等售完） */
+  restaurant_auto_select_dish?: boolean
+  /** 餐厅：选菜策略（level / exp / profit / preferred） */
+  restaurant_dish_strategy?: string
+  /** 餐厅：指定菜品不可用时的备选策略（level / exp / profit / none） */
+  restaurant_fallback_strategy?: string
+  /** 餐厅：指定主菜 dishId（0 = 不调整） */
+  restaurant_main_dish?: number
+  /** 餐厅：指定配餐 dishId（0 = 不调整） */
+  restaurant_side_dish?: number
   /** 餐厅偷学：自动召回（到点结算学分） */
   restaurant_auto_study_recall?: boolean
   /** 餐厅偷学：自动交学费（落账 pending 学分） */

@@ -625,12 +625,152 @@ test('claimBattlePassAll：未解锁档位组的 claimable 预览不触发领取
     });
     const activities = await service.getRestaurantActivities();
     assert.equal(activities.battlePass.claimableCount, 0);
-    assert.equal(activities.battlePass.tiers.find(t => t.groupId === 2).canClaim, false);
+    // 双轨合并后同一 tierId 只剩一行：免费轨道已领（paid_claimed 记该轨道已领），进阶组未解锁不误判可领
+    assert.equal(activities.battlePass.tiers.length, 1);
+    assert.equal(activities.battlePass.tiers[0].freeCanClaim, false);
+    assert.equal(activities.battlePass.tiers[0].paidCanClaim, false);
+    assert.equal(activities.battlePass.tiers[0].canClaim, false);
     await assert.rejects(
         () => service.operateRestaurantAction('claimBattlePassAll', {}),
         err => err.code === 'RESTAURANT_NOTHING_TO_CLAIM',
     );
     assert.deepEqual(calls.map(c => c.method), ['List', 'List']);
+});
+
+test('爆单计划：按 groups 双轨读 reward、同档合并，计划等级取免费组，阈值取 conditions.target', async () => {
+    const { service } = await createService({
+        List: () => ({
+            activities: [{
+                activity: { activity_id: 2026123002, name: '爆单计划', begin_time: 1798400000, end_time: 1799000000 },
+                growth_fund: {
+                    unlocked: false,
+                    level: 0,
+                    score: 30,
+                    // 顶层 legacy tiers 只带普通档奖励，且同样放在 reward 字段；旧实现会把它误当进阶奖励展示。
+                    tiers: [
+                        { tier_id: 1, group_id: 1, state: 2, reached: true, reward: [{ id: 1036, count: 50 }] },
+                        { tier_id: 2, group_id: 1, state: 2, reached: true, reward: [{ id: 80041, count: 1 }] },
+                        { tier_id: 3, group_id: 1, state: 2, reached: true, reward: [{ id: 6021, count: 1 }] },
+                    ],
+                    groups: [
+                        {
+                            group_id: 1, unlocked: true, level: 3,
+                            tiers: [
+                                {
+                                    tier_id: 1, group_id: 1, state: 2, reached: true, reward: [{ id: 1036, count: 50 }],
+                                    conditions: [{ type: 'score', current_value: 10, target_value: 10, reached: true }],
+                                },
+                                { tier_id: 2, group_id: 1, state: 2, reached: true, reward: [{ id: 80041, count: 1 }] },
+                                { tier_id: 3, group_id: 1, state: 2, reached: true, reward: [{ id: 6021, count: 1 }] },
+                            ],
+                        },
+                        {
+                            group_id: 2, unlocked: false,
+                            tiers: [
+                                { tier_id: 1, group_id: 2, state: 1, reward: [{ id: 101673, count: 1 }] },
+                                { tier_id: 2, group_id: 2, state: 1, reward: [{ id: 6022, count: 1 }] },
+                                { tier_id: 3, group_id: 2, state: 1, reward: [{ id: 1036, count: 50 }] },
+                            ],
+                        },
+                    ],
+                },
+            }],
+        }),
+    });
+    const activities = await service.getRestaurantActivities();
+    const bp = activities.battlePass;
+    assert.ok(bp);
+    assert.equal(bp.level, 3, '计划等级取免费组 level，而不是顶层恒为 0 的 level');
+    assert.equal(bp.unlocked, false, '仅免费组解锁时整体不算已解锁进阶');
+    assert.equal(bp.tiers.length, 3, '同一等级的免费/进阶轨道合并为一行');
+    assert.deepEqual(bp.tiers.map(t => t.freeRewards.map(r => [r.id, r.count])), [
+        [['1036', '50']],
+        [['80041', '1']],
+        [['6021', '1']],
+    ]);
+    assert.deepEqual(bp.tiers.map(t => t.paidRewards.map(r => [r.id, r.count])), [
+        [['101673', '1']],
+        [['6022', '1']],
+        [['1036', '50']],
+    ]);
+    assert.ok(bp.tiers.every(t => t.freeCanClaim && !t.paidCanClaim));
+    assert.equal(bp.claimableCount, 3);
+    assert.equal(bp.tiers[0].threshold, 10);
+});
+
+test('爆单计划：免费档已领、进阶组已解锁时只看进阶轨道可领', async () => {
+    const { service } = await createService({
+        List: () => ({
+            activities: [{
+                activity: { activity_id: 2026123003, name: '爆单计划' },
+                growth_fund: {
+                    unlocked: true,
+                    groups: [
+                        {
+                            group_id: 1, unlocked: true, level: 1,
+                            tiers: [{ tier_id: 1, group_id: 1, state: 3, reached: true, free_claimed: true, reward: [{ id: 1036, count: 50 }] }],
+                        },
+                        {
+                            group_id: 2, unlocked: true, level: 1,
+                            tiers: [{ tier_id: 1, group_id: 2, state: 2, reached: true, reward: [{ id: 101673, count: 1 }] }],
+                        },
+                    ],
+                },
+            }],
+        }),
+    });
+    const activities = await service.getRestaurantActivities();
+    const bp = activities.battlePass;
+    assert.equal(bp.unlocked, true);
+    assert.equal(bp.level, 1);
+    assert.equal(bp.tiers.length, 1);
+    assert.equal(bp.tiers[0].freeClaimed, true);
+    assert.equal(bp.tiers[0].paidClaimed, false);
+    assert.equal(bp.tiers[0].freeCanClaim, false);
+    assert.equal(bp.tiers[0].paidCanClaim, true);
+    assert.equal(bp.tiers[0].canClaim, true);
+    assert.equal(bp.claimableCount, 1);
+});
+
+test('claimBattlePassAll：同档免费/进阶两轨都可领时按轨道各发一次领取请求', async () => {
+    const requestedTierIds = [];
+    const { service, calls } = await createService({
+        List: () => ({
+            activities: [{
+                activity: { activity_id: 2026123004, name: '爆单计划', begin_time: 1798400000, end_time: 1799000000 },
+                growth_fund: {
+                    unlocked: true,
+                    groups: [
+                        {
+                            group_id: 1, unlocked: true, level: 1,
+                            tiers: [{ tier_id: 1, group_id: 1, state: 2, reached: true, reward: [{ id: 1036, count: 50 }] }],
+                        },
+                        {
+                            group_id: 2, unlocked: true, level: 1,
+                            tiers: [{ tier_id: 1, group_id: 2, state: 2, reached: true, reward: [{ id: 101673, count: 1 }] }],
+                        },
+                    ],
+                },
+            }],
+        }),
+        Operate: (req) => {
+            const tierId = Number(req.growth_fund_claim?.tier_id);
+            requestedTierIds.push(tierId);
+            return {
+                activity_id: req.activity_id,
+                operate_type: 76,
+                growth_fund_claim: {
+                    claimed_tiers: [{ group_id: 1, tier_id: tierId }],
+                    awards: [{ id: 1036, count: 1 }],
+                },
+            };
+        },
+    });
+    const result = await service.operateRestaurantAction('claimBattlePassAll', {});
+    const operateCalls = calls.filter(c => c.method === 'Operate');
+    assert.equal(operateCalls.length, 2, '合并后的单档里免费+进阶两条轨道都要各发一次领取请求');
+    assert.deepEqual(requestedTierIds, [1, 1]);
+    assert.equal(result.claimed, 2);
 });
 
 test('visitFriend：EnterScene → 访客视图 → 学菜候选 → LeaveScene', async () => {

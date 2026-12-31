@@ -26,7 +26,6 @@ const {
   <template v-else-if="mall">
     <div class="rest-head">
       <div>
-        <h1 class="rest-head__title">商城</h1>
         <p class="rest-head__desc">餐厅礼包商店与限时商店，限购与折扣按服务端实时数据。</p>
       </div>
       <div class="rs-pills">
