@@ -182,15 +182,17 @@ node tools/extract-capture-evidence.mjs \
 ## ⑤ 对既有文档的两处修正
 
 1. **`expires_at` 不是固定 +6.7 小时**。本抓包 6021 的 `expires_at=1798765810`，相对摆放时刻是 **+24.01h**。
-   `core/src/services/restaurant/auto-social.ts:24` 那条「≈ 摆放时刻 +6.7 小时」只在 2026-12-30 那批样本上成立，
-   不能当常量用，更不能拿它算花位释放时间。
+   旧注释那条「≈ 摆放时刻 +6.7 小时」只在 2026-12-30 那批样本上成立，不能当常量用，更不能拿它算花位释放时间。
+   已按本节改准（F-66，`core/src/services/restaurant/auto-social.ts:25`）。
 2. **日限是 `limit:"100"` 不是 1000**。本抓包 4 个连接里的 `type=602106` 条目全是 100
-   （`28:8`、`116:7`、`127:8`、`214:13`）。`auto-social.ts:26` 注释里的 `limit:"1000"` 疑为笔误，
-   已报给玩法后端复核（我不改该文件的车道）。
+   （`28:8`、`116:7`、`127:8`、`214:13`）。旧注释里的 `limit:"1000"` 是笔误，
+   已按本节改准（F-66，`core/src/services/restaurant/auto-social.ts:37`），并写明三色共享每日 100 次。
 
 ---
 
 ## ⑥ 给 F-65 的口径提醒（`remaining` 缺失不能一律当 0）
+
+> 状态：F-65 已修（`e3b3be46`，三态门 `limited`/`unlimited`/`unknown`），本节保留作证据记录。
 
 `core/src/services/close-friend.ts:450` 现在把 `reply.remaining` 经 `num()`（`:136-139`，`toNum(undefined)=0`）
 压成数字，于是**装饰花查额度永远得 0** → `auto-social.ts` 的 `remaining <= 0` 分支把它判成「本周已满」并跳过。

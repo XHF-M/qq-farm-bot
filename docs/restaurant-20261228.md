@@ -253,8 +253,9 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
   `VisitService.Enter` host 不是同一个人）。
 - 回包分流：装饰花奖励走 `items`（`1104` 餐厅经验 ×30），互动道具走 `social_reward`（`1101` 种植经验 ×30）。
 - 有效期不是同一个数：装饰花 `expires_at` = 摆放时刻 **+24.01h**（`214:196`）；小兔子看
-  `FarmSocialEventsNotify.expire_time − timestamp` = **72h**（`196:136`）。`auto-social.ts:24` 注释里的「≈ +6.7 小时」
-  只对 2026-12-30 那批样本成立，别当常量用。
+  `FarmSocialEventsNotify.expire_time − timestamp` = **72h**（`196:136`）。旧注释里的「≈ +6.7 小时」
+  只对 2026-12-30 那批样本成立，别当常量用；该处已按本节改准（F-66，
+  `core/src/services/restaurant/auto-social.ts:25`）。
 
 ### 9.2 定论：装饰花 6021/6022/6023 没有周亲密度限额，只有日限
 
@@ -272,5 +273,5 @@ HTTP 接口（全部要 `x-admin-token` + `x-account-id`）：
 1. 送花流程**不该**用 `CheckIntimacyWeeklyLimit` 判「本周已满」——装饰花没有这个维度，回包本来就不填 `remaining`；
    把它读成 0 会让送花永远走「已满跳过」（已开 F-65 由社交后端修）。
 2. `remaining` 缺失在 proto3 下有**两种**含义：装饰花=没有该维度；6011 这类互动道具=已归零。只能按 `item_id` 分类解释。
-3. 日限口径以本抓包为准是 `limit:"100"`（4 个连接里 `type=602106` 全是 100）；`auto-social.ts:26` 注释写的 `1000`
-   疑为笔误，已报玩法后端复核。
+3. 日限口径以本抓包为准是 `limit:"100"`（4 个连接里 `type=602106` 全是 100）；旧注释写的 `1000` 是笔误，
+   已按本节改准（F-66，`core/src/services/restaurant/auto-social.ts:37`），并写明三色共享每日 100 次。

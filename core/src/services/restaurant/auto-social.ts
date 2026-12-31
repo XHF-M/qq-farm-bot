@@ -10,9 +10,10 @@ export {};
  *
  * 真机证据（tools/capture-20261230/README.md §⑤）：送花不在 CloseFriendService，
  * 链路是「VisitService.EnterScene 进好友餐厅 → ItemService.Use 带 use_config_id →
- * VisitService.LeaveScene」，每周余量查 CheckIntimacyWeeklyLimit（intimacy/intimacy_next）。
+ * VisitService.LeaveScene」。
  *
- * 真机校准（17:33 那批抓包，§⑧）：
+ * 真机校准（2026-12-31 09:09 抓包，出处 tools/capture-20261231/ 与
+ * docs/restaurant-20261228.md §9；旧样本口径已被推翻，别改回去）：
  * - 摆放成功的判定看 `UseReply`（core/src/proto/itempb.proto:42-54）：
  *   `used_items` 有量，或 `restaurant`（= restaurantpb.RestaurantItemUseResult，
  *   itempb.proto:51）里有 `social_items` / `remaining_capacity`（proto 注释写明是「剩余摆放次数」）。
@@ -20,11 +21,25 @@ export {};
  *   `dish_slots.main_slot[]` 的菜品份量（实测 2039/2050）。
  * - `GetRestaurantVisitorView` 的 `social` 只有 `mooch_status`/`trashes`/`social_items`/
  *   `can_clean_trash`，没有 `remaining_capacity`。`social_items` 条目结构
- *   `{instance_id,item_id,placer_gid,expires_at,use_config_id,x,y,placer_avatar_url}`，
- *   同一个 placer 在同一个餐厅实测恒为 3 条（≈ 每人每餐厅 3 束的硬上限），`expires_at` ≈ 摆放时刻 +6.7 小时。
- * - 每日次数不是限制：`itempb.ItemUseDailyNotify` 按 use_config_id 分组
- *   （`{type:"602106", item_ids:["602106","602206","602306"], current:"3", limit:"1000"}`）。
- *   「送不出去」只会是背包里没有 6021/6022/6023，或亲密度/花位满了，与每日次数无关。
+ *   `{instance_id,item_id,placer_gid,expires_at,use_config_id,x,y,placer_avatar_url}`。
+ *   `expires_at` 实测 = 摆放时刻 **+24.01 小时**（6021 于 09:10 摆放 → 次日 09:10:10 到期）；
+ *   早先写的「+6.7 小时」只对 2026-12-30 那批样本成立，不能拿来算花位释放。
+ *   花位上限至今没有证据：12-30 那批「同一 placer 恒 3 条」只是同一批未过期花的快照
+ *   （三条 `expires_at` 相同），不是「每人每餐厅 3 束」的硬上限（用户 2026-12-30 已纠正）。
+ * - 送花回包形态：`used_items` + `items[{id:"1104",count:"30"}]`（餐厅经验）+
+ *   `restaurant.social_items[{instance_id:"41", item_id:"6021", use_config_id:"602106",
+ *   x:"18", y:"18", expires_at, placer_gid, placer_avatar_url}]`；
+ *   **没有 `social_reward`、也没有任何亲密度推送**（那是 6011 这类农场互动道具才有，见下）。
+ * - 装饰花 6021/6022/6023 **没有周亲密度限额**：`CheckIntimacyWeeklyLimit(item_id=6021)`
+ *   回包本来就不填 `remaining`（只有 uid/period_start/period_end/flag），这不是「余量 0」
+ *   ——proto3 不序列化零值，所以「缺字段」必须按 item_id 分类解释，不能只看字段在不在。
+ *   它真正的限额维度是**日限**：`itempb.ItemUseDailyNotify` 按 use_config_id 分组
+ *   （`{type:"602106", item_ids:["602106","602206","602306"], current:"3", limit:"100"}`），
+ *   三色花共享每天 100 次（4 个连接全一致；早先注释写「不是限制」「limit 1000」都不对）。
+ *   只有 6011 这类农场互动道具才有周额度（自然周，周一起：抓包里 `remaining:"18"`，
+ *   反向那发 `weekly_gained:8` 后字段消失 = 8−8 归零被 proto3 省略）。
+ * - 所以「送不出去」只可能是背包里没有 6021/6022/6023、花位满了，或日限 100 打满——
+ *   跟「周亲密度」无关，别再把缺 `remaining` 当满额跳过（判定见下方 WeeklyIntimacyGate 三态门）。
  */
 
 const network = require('../../utils/network');
