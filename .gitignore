@@ -58,6 +58,7 @@ cleanup.bat
 protocol-captures/
 # F-27 抓包中间产物（整包解码 dump，1MB+，可由 tools/decode-reqable-capture.mjs 重生成，不入库）
 /tools/capture-20261230/frames.jsonl
+/tools/capture-20261231/frames.jsonl
 /docs/performance-analysis/
 
 # 资源嗅探代理生成的根证书与 URL 日志（仅本机使用，绝不入库）

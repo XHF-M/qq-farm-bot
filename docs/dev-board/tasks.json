@@ -1243,8 +1243,8 @@
         "F-44"
       ],
       "note": "F-44 已落地的后端接口：GET /api/currency-ledger（分页/游标）、GET /api/currency-ledger/export（CSV，BOM + 公式注入转义）、GET /api/operation-ledger、GET /api/operation-ledger/export（农场/牧场两本）。前端要：流水列表（时间/方向/金额/余额/归因 reason/归因来源）、经营与未归因拆分视图、按 reason/keyword 筛选、导出按钮（走浏览器下载，不要自己拼 CSV）、以及 operation-ledger 两本账的切换。排在 F-43 之后。",
-      "status": "todo",
-      "startedAt": null,
+      "status": "doing",
+      "startedAt": "2026-12-31",
       "doneAt": null
     },
     {
@@ -1360,6 +1360,41 @@
       "dependsOn": [],
       "note": "质量医生在 F-57 回归用例（cac66cba）里报的三条生产侧发现，交 F-44 车道修。\n1. core/src/services/ledger-export.ts:11 的 csvCell 正则是 /^[=+@]/，漏了 - ：CSV 公式注入还能从「-1+1」进来。要改成覆盖 - 号（注意：纯负数金额是否也该转义，一并想清楚并在用例里定死口径）。\n2. formatDateTime（ledger-export.ts:24-38）每格新建 Intl.DateTimeFormat，5 万行导出耗时 8.1 秒；按 timeZone 缓存实例即可。\n3. 同函数非法时区兜底只返回日期，注释里说的「本地时间」没输出——要么改代码输出本地时间，要么改注释对齐实际，但得在用例里锁住行为。\n4. 顺带（质量医生的建议，你定要不要做）：网络层 5 秒归因窗口没有可注入测试缝，只能源码断言兜住；可考虑导出 __getRecentCompletedForTest() 之类的测试钩子，让行为用例能真跑。\n验收：先补失败用例（CSV 的 - 开头转义、时区缓存复用、非法时区行为），再修；核心全量不降。\n【完成 2026-12-30】4c7160da：三条全修——csvCell 覆盖 - 号（纯数字 -1200/-12.5 不转义，口径写进用例）、formatDateTime 按 timeZone 缓存实例（老写法 50k 次构造 6114ms → 整张 50k 行导出 654ms）、非法时区降级到 CONFIG.timeZone 仍输出完整「YYYY-MM-DD HH:mm:ss」。\n22cd7c82：道具商店归因改走 buildLedgerAttribution（farm.manual|auto.buy_props:<id>），currency-ledger 读取时把新键与历史 farm.props.buy:<id> 一起折到 farm.buy_props:<id>，历史流水不分裂。\n43307511：可选第 4 条做了——network.ts 抽出 trimRecentCompletedRequests + 三个 __*ForTest 钩子，新增 2 条行为用例跑通 5 秒裁剪/40 条上限/方向过滤。\n验证：core tsc --noEmit 0；全量 1195/1195/0；eslint 改动文件 0。",
       "crossLane": true
+    },
+    {
+      "id": "F-64",
+      "type": "docs",
+      "lane": "proto-net",
+      "owner": "通信协议",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "title": "归档 2026-12-31 真机抓包（好友送花 6021 / 小兔子 6011 / CheckIntimacyWeeklyLimit）并补文档",
+      "scope": [
+        "tools/capture-20261231/",
+        "docs/"
+      ],
+      "dependsOn": [],
+      "note": "用户 2026-12-31 09:11 报「我已抓包 给好友送花」。抓包在 C:/Users/Administrator/AppData/Roaming/Reqable/capture，\n已用 /c/Users/Administrator/.omo/codegraph/node.exe tools/decode-reqable-capture.mjs 解到 tools/capture-20261231/（14 个 websocket 文件 / 2024 帧；147 帧 gate 解失败，属非 gate 帧）。\n\n三条证据（本地已解出，字段原样抄录）：\n1) 好友餐厅摆装饰花：VisitService.EnterScene{host_gid,global_scene_id:3,reason:2} → ItemService.Use{item:{id:\"6021\",count:\"1\"},target:{host_gid,use_config_id:\"602106\"}} → VisitService.LeaveScene{host_gid,global_scene_id:3}。\n   UseReply: used_items[{id:\"6021\",count:\"1\"}] + items[{id:\"1104\",count:\"30\"}] + restaurant.social_items[{instance_id:\"41\",item_id:\"6021\",placer_gid,expires_at:\"1798765810\",use_config_id:\"602106\",x:\"18\",y:\"18\",placer_avatar_url}]。\n2) 小兔子（农场级放置道具，不是花）：ItemService.Use{item:{id:\"6011\",count:\"1\",uid:\"11160\"},target:{host_gid,use_config_id:\"0\"}} → UseReply used_items 6011×1 + social_reward{item_id:\"6011\",items:[{id:\"1101\",count:\"30\"}]}。\n3) CheckIntimacyWeeklyLimit 两次回包差异是关键（见 F-65）：item_id=6011 → {uid, remaining:\"18\", period_start:\"1798387200\", period_end:\"1798992000\", flag:\"1\"}；item_id=6021 → {uid, period_start, period_end, flag}，**没有 remaining 字段**。\n\n交付：tools/capture-20261231/README.md（gid/昵称/头像打码）+ rpc-index.txt 入库，frames.jsonl 不入库（.gitignore 已加）；\n在既有协议文档补一节，写清「餐厅装饰花没有周亲密度限额」这条结论及其证据帧。\n规矩：路径限定 git add；抓包原文件与 frames.jsonl 绝不入库。",
+    "crossLane": true
+    },
+    {
+      "id": "F-65",
+      "type": "fix",
+      "lane": "social",
+      "owner": "社交后端",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "title": "致命：周亲密度「字段缺失」被当 0，装饰花送花永远走「已满跳过」",
+      "scope": [
+        "core/src/services/close-friend.ts",
+        "core/src/services/restaurant/auto-social.ts",
+        "core/tests/"
+      ],
+      "dependsOn": [],
+      "note": "真机抓包（2026-12-31，见 F-64）证明：CheckIntimacyWeeklyLimit(item_id=6021) 回包 **没有 remaining 字段**（只有 uid/period_start/period_end/flag），\n而 item_id=6011 的回包有 remaining=\"18\"。\n\n现在这条链路会把送花全部挡掉：\n1. core/src/services/close-friend.ts:450 `const remaining = num(reply.remaining);`，num() 见 :133-136，toNum(undefined)=0 → remaining 变成 0；\n2. core/src/services/restaurant/auto-social.ts 的 weeklyRemaining() 只判 Number.isFinite(remaining)，拿到 0 而非 null；\n3. runGiftDecor 里 `remaining <= 0` → 打「本周亲密度已满，跳过」并 continue → 装饰花一束都送不出去。\ncore/src/core/worker.ts:983 的挂载没注入 deps.fetchWeeklyIntimacy，走真实 close-friend 实现，所以线上必然如此。\n\n修的口径（用抓包定死，不要猜）：\n- 回包「没有 remaining 字段」= 该道具没有周亲密度限额 → 可送（不是 0、不是已满）。\n- 「有 remaining 且 <= 0」才是已满 → 跳过。\n- 「RPC 抛错 / 解不出」仍是未知 → 记 warn 后照常尝试（保留现有行为）。\n建议 fetchWeeklyIntimacy 返回 remaining: number|null 并另给 hasRemaining 布尔；注意 close-friend 内部 :537 的展示逻辑不能因 null 崩。\n\n验收：先补失败用例（remaining 缺失 → 照常发 Use；remaining=0 → 跳过；RPC 抛错 → 照常尝试），再改代码；\ncore tsc --noEmit 0；全量不降（当前 1195/1195/0）；eslint 只跑自己改动文件。",
+    "crossLane": true
     }
   ]
 }
