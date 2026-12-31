@@ -123,17 +123,7 @@ const {
               已保存 {{ decorGiftSavedGids.length }} 个；改完点保存生效，去重与非法值后端会再兜一次
             </span>
           </div>
-          <div class="rest-stepper">
-            <button
-              type="button"
-              class="btn btn--sm btn--primary"
-              :disabled="!autoDirty || autoSettingsSaving"
-              :title="autoDirty ? '保存自动化改动' : '没有未保存的改动'"
-              @click="saveAutoSettings"
-            >
-              {{ autoSettingsSaving ? '保存中…' : '保存' }}
-            </button>
-          </div>
+          <!-- F-59：这里不再单独放保存按钮，整页只有底部那一个保存条。 -->
         </div>
         <BaseTextarea
           :model-value="decorGiftText"
@@ -307,15 +297,7 @@ const {
               @update:model-value="updateAutoNumber('restaurant_check_max_minutes', $event)"
             />
             <span class="rest-setting__hint">分钟</span>
-            <button
-              type="button"
-              class="btn btn--sm btn--primary"
-              :disabled="!autoDirty || autoSettingsSaving"
-              :title="autoDirty ? '保存自动化改动' : '没有未保存的改动'"
-              @click="saveAutoSettings"
-            >
-              {{ autoSettingsSaving ? '保存中…' : '保存' }}
-            </button>
+            <!-- F-59：保存入口统一收到底部保存条。 -->
           </div>
         </div>
       </section>

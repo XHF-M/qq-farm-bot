@@ -15,6 +15,7 @@ import { auditTravelWhitelist, cleanedTravelWhitelist, normalizeTravelWhitelist 
 import RanchCubPriority from './RanchCubPriority.vue'
 import RestaurantAutomationCard from './RestaurantAutomationCard.vue'
 import TravelDogPriority from './TravelDogPriority.vue'
+import AutomationSaveBar from './AutomationSaveBar.vue'
 
 export type AutomationSettingsFormModel = Pick<
   SettingsState,
@@ -39,6 +40,8 @@ const props = withDefaults(defineProps<{
   panel?: 'automation' | 'strategy'
   /** 页面级统一保存时隐藏表单自带的底部按钮。 */
   hideSave?: boolean
+  /** 未保存的改动项数（-1 = 不显示计数，沿用整块保存条）。 */
+  unsavedCount?: number
   ranchAnimalOptions?: Array<{ value: number, label: string, kind: string }>
   ranchAnimalOptionsLoading?: boolean
   ranchAnimalOptionsError?: string
@@ -47,11 +50,12 @@ const props = withDefaults(defineProps<{
   saving: boolean
   fertilizerLandTypeOptions: Array<{ label: string, value: string }>
   fertilizerOptions: Array<{ label: string, value: string }>
-}>(), { inRanch: false, panel: 'automation', ranchAnimalOptions: () => [], accountId: '', connected: false })
+}>(), { inRanch: false, panel: 'automation', ranchAnimalOptions: () => [], accountId: '', connected: false, unsavedCount: -1 })
 
 const emit = defineEmits<{
   save: []
   reloadAnimals: []
+  reset: []
 }>()
 
 const settings = defineModel<AutomationSettingsFormModel>({ required: true })
@@ -1159,11 +1163,16 @@ function updateRanchFeedPercent(key: string, value?: string | number | null) {
       </div>
     </div>
 
-    <div v-if="!hideSave" class="flex justify-end gap-2 border-t pt-3 dark:border-gray-700">
-      <BaseButton variant="primary" size="sm" :loading="saving" @click="emit('save')">
-        保存自动控制
-      </BaseButton>
-    </div>
+    <AutomationSaveBar
+      v-if="!hideSave"
+      :count="unsavedCount < 0 ? 0 : unsavedCount"
+      :always-visible="unsavedCount < 0"
+      :saving="saving"
+      :show-reset="unsavedCount >= 0"
+      label="保存自动控制"
+      @save="emit('save')"
+      @reset="emit('reset')"
+    />
   </div>
 </template>
 

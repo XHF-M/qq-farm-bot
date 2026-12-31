@@ -24,6 +24,7 @@ import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
 import api from '@/api'
+import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
@@ -894,6 +895,9 @@ const autoDirty = computed(() => RESTAURANT_AUTOMATION_SWITCH_KEYS.some(
   || (autoSettings.value[HIRE_FRIEND_KEY] === true) !== (autoSettingsSaved.value[HIRE_FRIEND_KEY] === true)
   || decorGiftTextDirty.value,
 )
+
+// F-59：自动化草稿没保存就切菜单会丢掉刚填的值，离开页面前先让用户确认。
+useUnsavedEditGuard(autoDirty)
 
 /** 把布尔开关 + 2 个巡查间隔分钟数 + 1 个补货阈值 + 送花名单从账号配置里摘出来，缺省值跟后端一致（10 / 20 / 0 / []）。 */
 function pickRestaurantAutomation(source: Record<string, any> | null | undefined) {
