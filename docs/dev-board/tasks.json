@@ -1395,6 +1395,25 @@
       "dependsOn": [],
       "note": "修复：fetchWeeklyIntimacy 用 hasOwnProperty 判 remaining 是否真的下发（proto3 0 会被省略），缺字段→hasRemaining:false/remaining:null；auto-social.ts 三态 weeklyGate（limited/unlimited/unknown），缺字段照常送、<=0 才跳过、抛错照常试；close-friend-auto.ts 同步判定。core tests 1199/1199/0（+4），tsc/eslint 新增代码干净。",
       "crossLane": true
+    },
+    {
+      "id": "F-66",
+      "type": "docs",
+      "lane": "proto-net",
+      "owner": "通信协议",
+      "status": "todo",
+      "startedAt": null,
+      "doneAt": null,
+      "title": "auto-social.ts 文件头注释过时：expires_at 应 +24h、日限 100 且三色共享、装饰花无周亲密度限额",
+      "scope": [
+        "core/src/services/restaurant/auto-social.ts",
+        "docs/restaurant-20261228.md"
+      ],
+      "dependsOn": [
+        "F-64"
+      ],
+      "crossLane": true,
+      "note": "F-64 抓包定论已有，但 core/src/services/restaurant/auto-social.ts 文件头 20-32 行还是旧口径：\n- expires_at 写 ≈+6.7h → 实为 +24h（2026-12-31 抓包 6021 落位）；\n- ItemUseDailyNotify limit 写 \"1000\" → 实为 \"100\"（4 个连接一致），且三种颜色共享每日 100 次；\n- 应写明装饰花 6021/6022/6023 没有周亲密度限额（CheckIntimacyWeeklyLimit(item_id=6021) 回包就没有 remaining 字段，不是 0），周额度只有 6011 这类农场互动道具才有（自然周，周一起）；\n- 回包形态补 used_items + items 1104×30 + restaurant.social_items，且无 social_reward/亲密度推送。\n只改注释与文档，不动逻辑；依据 docs/restaurant-20261228.md §9 与 tools/capture-20261231/。"
     }
   ]
 }
