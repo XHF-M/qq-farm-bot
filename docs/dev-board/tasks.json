@@ -1242,10 +1242,10 @@
       "dependsOn": [
         "F-44"
       ],
-      "note": "F-44 已落地的后端接口：GET /api/currency-ledger（分页/游标）、GET /api/currency-ledger/export（CSV，BOM + 公式注入转义）、GET /api/operation-ledger、GET /api/operation-ledger/export（农场/牧场两本）。前端要：流水列表（时间/方向/金额/余额/归因 reason/归因来源）、经营与未归因拆分视图、按 reason/keyword 筛选、导出按钮（走浏览器下载，不要自己拼 CSV）、以及 operation-ledger 两本账的切换。排在 F-43 之后。",
-      "status": "doing",
+      "note": "2790db35 流水页 Ledger.vue + ledger-view.mjs 纯函数 + 18 条用例；typecheck 0 / web test 208 / build 绿",
+      "status": "done",
       "startedAt": "2026-12-31",
-      "doneAt": null
+      "doneAt": "2026-12-31"
     },
     {
       "id": "F-57",
@@ -1299,9 +1299,9 @@
       "type": "feat",
       "lane": "web-panel",
       "owner": "面板前端",
-      "status": "todo",
-      "startedAt": null,
-      "doneAt": null,
+      "status": "done",
+      "startedAt": "2026-12-31",
+      "doneAt": "2026-12-31",
       "title": "自动化页所有选项改为统一一个保存条/保存按钮（去掉每个分组各自的保存按钮）",
       "scope": [
         "web/src/"
@@ -1309,7 +1309,7 @@
       "dependsOn": [
         "F-58"
       ],
-      "note": "用户要求（2026-12-30 22:43）：所有自动化的所有选项修改完，只要一个保存按钮，不要每个单独一个。\n现状：web/src/components/settings/AutomationSettingsForm.vue:1163 自己有保存按钮并 emit save；web/src/components/restaurant/RestaurantPanel.vue 也有保存条（:1060 注释：只改本地草稿、出现保存条再点保存）；web/src/views/Settings.vue:2268 与 web/src/views/RanchStrategy.vue:159/175 各有一套。\n目标：整页只有一个落盘入口，任何改动汇总到同一份草稿，未保存时统一提示（含「有 N 项未保存」），路由离开前提示；保存一次落盘全部。F-58 回存已修，可以做这条。"
+      "note": "用户收窄范围（2026-12-31 09:59）：F-59 只改餐厅玩法的自动化，不动设置页/牧场策略。已提交 27f8251a（AutomationSaveBar.vue + automation-draft.mjs + AutoPartition 统一保存条，保留 AutomationSettingsForm/RanchStrategy 的改动未回滚——待用户确认后决定是否回退）。"
     },
     {
       "id": "F-60",
